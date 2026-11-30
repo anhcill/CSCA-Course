@@ -1623,9 +1623,39 @@ export const bulkUpdateTeacherSalaryVisibility = async ({ visible, teacherIds = 
   })
 );
 
-export const adminTeacherSalariesExportUrl = ({ format = "xlsx", search = "", rateStatus = "all", paymentStatus = "all" } = {}) => {
+export const fetchAdminTeacherAttendanceLogs = async ({
+  teacherId = "",
+  from = "",
+  to = "",
+  search = "",
+  attendanceStatus = "all",
+} = {}) => {
+  const params = new URLSearchParams();
+  if (teacherId) params.set("teacherId", String(teacherId));
+  if (from) params.set("from", from);
+  if (to) params.set("to", to);
+  if (search && search.trim()) params.set("search", search.trim());
+  if (attendanceStatus && attendanceStatus !== "all") params.set("attendanceStatus", attendanceStatus);
+  const query = params.toString();
+  return request(`/admin/teacher-salaries/attendance-logs${query ? `?${query}` : ""}`);
+};
+
+export const adminTeacherSalariesExportUrl = ({
+  format = "xlsx",
+  scope = "full",
+  teacherId = "",
+  from = "",
+  to = "",
+  search = "",
+  rateStatus = "all",
+  paymentStatus = "all",
+} = {}) => {
   const params = new URLSearchParams();
   if (format) params.set("format", format);
+  if (scope && scope !== "full") params.set("scope", scope);
+  if (teacherId) params.set("teacherId", String(teacherId));
+  if (from) params.set("from", from);
+  if (to) params.set("to", to);
   if (search && search.trim()) params.set("search", search.trim());
   if (rateStatus && rateStatus !== "all") params.set("rateStatus", rateStatus);
   if (paymentStatus && paymentStatus !== "all") params.set("paymentStatus", paymentStatus);

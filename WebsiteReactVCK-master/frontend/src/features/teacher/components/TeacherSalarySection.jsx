@@ -1,66 +1,81 @@
-
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
-  Wallet,
-  TrendingUp,
-  Clock,
+  AlertCircle,
+  Calendar,
   CalendarCheck,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Clock,
   Coins,
-  CheckCircle2,
-  Calendar,
-  AlertCircle,
   HelpCircle,
-  Sparkles,
   RefreshCw,
+  ScanFace,
   Search,
-  ArrowRight,
+  ShieldCheck,
+  TrendingUp,
+  Wallet,
 } from "lucide-react";
+
+const PAYMENT_STATUS_META = {
+  paid: {
+    label: "Đã thanh toán",
+    className: "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-emerald-300",
+  },
+  processing: {
+    label: "Đang xử lý",
+    className: "border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-800/70 dark:bg-blue-950/60 dark:text-sky-300",
+  },
+  hold: {
+    label: "Tạm giữ",
+    className: "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-800/70 dark:bg-rose-950/60 dark:text-rose-300",
+  },
+  pending: {
+    label: "Chưa thanh toán",
+    className: "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/60 dark:text-amber-300",
+  },
+};
+
+const formatVnd = (amount) => `${Number(amount || 0).toLocaleString("vi-VN")} ₫`;
 
 export default function TeacherSalarySection({ salaryData, onRefresh, refreshing = false }) {
   const [expandedClassId, setExpandedClassId] = useState(null);
   const [showFormulaModal, setShowFormulaModal] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
 
-  const { summary, classes = [] } = salaryData || {};
+  const { summary, settlement, teacher, classes = [] } = salaryData || {};
   const hourlyRate = Number(summary?.hourlyRate || 0);
-
-  const formatVnd = (amount) => {
-    return Number(amount || 0).toLocaleString("vi-VN") + " ₫";
-  };
+  const netSalary = Number(summary?.netAccruedSalary ?? summary?.accruedSalary ?? 0);
+  const paymentMeta = PAYMENT_STATUS_META[summary?.paymentStatus] || PAYMENT_STATUS_META.pending;
 
   const toggleClassExpand = (classId) => {
     setExpandedClassId((prev) => (prev === classId ? null : classId));
   };
 
-  // Lọc lớp theo từ khóa tìm kiếm
   const filteredClasses = useMemo(() => {
     if (!searchQuery.trim()) return classes;
     const q = searchQuery.toLowerCase().trim();
-    return classes.filter((cls) => {
-      const matchTitle = String(cls.title || "").toLowerCase().includes(q);
-      const matchCode = String(cls.code || "").toLowerCase().includes(q);
-      const matchCourse = String(cls.courseTitle || "").toLowerCase().includes(q);
-      return matchTitle || matchCode || matchCourse;
-    });
+    return classes.filter((cls) => (
+      String(cls.title || "").toLowerCase().includes(q)
+      || String(cls.code || "").toLowerCase().includes(q)
+      || String(cls.courseTitle || "").toLowerCase().includes(q)
+    ));
   }, [classes, searchQuery]);
 
-  // Trích xuất các buổi dạy sắp tới để hiển thị ở widget cột phải (tương tự Lịch kiểm tra sắp tới ở bài tập)
   const upcomingTeachingSessions = useMemo(() => {
     const now = Date.now();
-    const allSessions = classes.flatMap((cls) =>
-      (cls.sessions || []).map((s) => ({
-        ...s,
-        classCode: cls.code,
-        classTitle: cls.title,
-        effectiveHourlyRate: cls.effectiveHourlyRate,
-        avgDurationHours: cls.avgDurationHours,
-      }))
-    );
-
-    return allSessions
+    return classes
+      .flatMap((cls) =>
+        (cls.sessions || []).map((s) => ({
+          ...s,
+          classId: cls.classId,
+          classCode: cls.code,
+          classTitle: cls.title,
+          effectiveHourlyRate: cls.effectiveHourlyRate,
+          avgDurationHours: cls.avgDurationHours,
+        })),
+      )
       .filter((s) => {
         const time = s.startTime ? new Date(s.startTime).getTime() : 0;
         return !s.isCompleted && time >= now - 60 * 60 * 1000;
@@ -69,50 +84,56 @@ export default function TeacherSalarySection({ salaryData, onRefresh, refreshing
       .slice(0, 4);
   }, [classes]);
 
-  if (!summary) {
-    return null;
-  }
+  if (!summary) return null;
+
+  const faceStatusLabel =
+    teacher?.faceEnrollmentStatus === "approved"
+      ? "Face ID đã kích hoạt"
+      : teacher?.faceEnrollmentStatus === "pending_approval"
+        ? "Face ID chờ xác nhận"
+        : "Chưa đăng ký Face ID";
 
   return (
-    <div className="space-y-2.5">
-      {/* Thanh công cụ điều khiển gọn gàng chuẩn phong cách học viên (Sleek Frosted Pill Bar) */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/80 dark:border-slate-800 bg-white/92 dark:bg-slate-900/90 px-3.5 py-2 shadow-[0_6px_25px_rgba(32,78,120,0.06)] dark:shadow-none backdrop-blur-md">
-        {/* Cụm huy hiệu bên trái */}
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 px-3 py-1.5 text-xs font-bold text-emerald-800 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800 font-mono">
-            <Wallet className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-            Thù lao giảng dạy
-          </span>
-          <span className="inline-flex items-center gap-1 rounded-xl bg-amber-50 dark:bg-amber-950/50 px-2.5 py-1.5 text-xs font-bold text-amber-800 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800">
-            <Sparkles className="w-3 h-3 text-amber-500" />
-            Tự động tính theo buổi dạy thực tế
-          </span>
-        </div>
-
-        {/* Cụm đơn giá & tác vụ bên phải */}
+    <div className="space-y-4">
+      {/* Compact Header Action Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-white/80 bg-white/95 px-4 py-2.5 shadow-[0_6px_25px_rgba(32,78,120,0.06)] backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95 dark:shadow-none">
         <div className="flex flex-wrap items-center gap-2">
           {hourlyRate > 0 ? (
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/90 dark:bg-slate-800 border border-emerald-200 dark:border-emerald-800/60 shadow-2xs">
-              <Coins className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-              <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase font-mono">Mức lương:</span>
-              <span className="text-xs sm:text-sm font-black text-[#102f63] dark:text-emerald-300 font-mono">
-                {formatVnd(hourlyRate)}/h
-              </span>
-            </div>
+            <span className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200/80 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300">
+              <Coins className="h-3.5 w-3.5" />
+              Đơn giá: <span className="font-mono font-black">{formatVnd(hourlyRate)}/h</span>
+            </span>
           ) : (
-            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 text-xs font-bold">
-              <AlertCircle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-              <span>Chưa thiết lập lương/h</span>
-            </div>
+            <span className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
+              <AlertCircle className="h-3.5 w-3.5" />
+              Chưa thiết lập đơn giá/h
+            </span>
           )}
 
+          <span className={`inline-flex items-center rounded-xl border px-2.5 py-1.5 text-xs font-bold ${paymentMeta.className}`}>
+            {paymentMeta.label}
+          </span>
+
+          <Link
+            to="/lms/teach/settings#face-enrollment"
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition ${
+              teacher?.faceEnrollmentStatus === "approved"
+                ? "border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:border-indigo-800/70 dark:bg-indigo-950/50 dark:text-sky-300"
+                : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+            }`}
+          >
+            <ScanFace className="h-3.5 w-3.5" />
+            <span>{faceStatusLabel}</span>
+          </Link>
+        </div>
+
+        <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => setShowFormulaModal(true)}
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition"
-            title="Xem công thức tính toán"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
           >
-            <HelpCircle className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+            <HelpCircle className="h-3.5 w-3.5 text-slate-500" />
             <span>Công thức</span>
           </button>
 
@@ -121,296 +142,231 @@ export default function TeacherSalarySection({ salaryData, onRefresh, refreshing
               type="button"
               onClick={onRefresh}
               disabled={refreshing}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-xs font-bold text-white shadow-xs transition active:scale-95 disabled:opacity-50"
-              title="Cập nhật số liệu"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-xs transition hover:bg-blue-700 active:scale-95 disabled:opacity-50"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`} />
-              <span>{refreshing ? "Đang tính..." : "Làm mới"}</span>
+              <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
+              <span>{refreshing ? "Đang tải..." : "Làm mới"}</span>
             </button>
           )}
         </div>
       </div>
 
-      {/* Bố cục 2 cột chuẩn học viên (Cột trái: KPI + Lớp học; Cột phải: Widget tóm tắt & Lịch dạy) */}
-      <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_260px] xl:grid-cols-[minmax(0,1fr)_280px]">
-        {/* CỘT TRÁI */}
+      {/* 4 Clean Non-Duplicated KPI Cards */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-emerald-600 via-teal-700 to-sky-800 p-4 text-white shadow-sm">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-100">
+              Thực lĩnh quyết toán
+            </span>
+            <Wallet className="h-4 w-4 text-emerald-100" />
+          </div>
+          <p className="mt-2 font-mono text-xl sm:text-2xl font-black tracking-tight">
+            {formatVnd(netSalary)}
+          </p>
+          <p className="mt-1 truncate text-[11px] text-emerald-100/90">
+            Lương dạy {formatVnd(summary.accruedSalary)}
+            {(summary.bonusAmount > 0 || summary.deductionAmount > 0)
+              ? ` · +${formatVnd(summary.bonusAmount)} / -${formatVnd(summary.deductionAmount)}`
+              : ""}
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-white/80 bg-white/95 p-4 shadow-[0_6px_25px_rgba(32,78,120,0.06)] dark:border-slate-800 dark:bg-slate-900/95 dark:shadow-none">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Buổi & Giờ đủ công
+            </span>
+            <CalendarCheck className="h-4 w-4 text-emerald-500" />
+          </div>
+          <div className="mt-2 flex items-baseline gap-1.5 font-mono">
+            <span className="text-xl sm:text-2xl font-black text-[#102f63] dark:text-white">
+              {summary.completedSessions}
+            </span>
+            <span className="text-xs font-bold text-slate-400">/ {summary.totalSessions} buổi</span>
+            <span className="ml-auto rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-black text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+              {summary.progressPct}%
+            </span>
+          </div>
+          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-sky-500 transition-all duration-500"
+              style={{ width: `${Math.min(100, Math.max(0, summary.progressPct))}%` }}
+            />
+          </div>
+          <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+            {summary.completedHours}h / {summary.totalHours}h kế hoạch
+          </p>
+        </div>
+
+        <div className={`rounded-2xl border p-4 shadow-[0_6px_25px_rgba(32,78,120,0.06)] dark:shadow-none ${
+          (summary.attendancePendingSessions || 0) > 0
+            ? "border-amber-200 bg-amber-50/70 dark:border-amber-900/60 dark:bg-amber-950/25"
+            : "border-white/80 bg-white/95 dark:border-slate-800 dark:bg-slate-900/95"
+        }`}>
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Đối soát chấm công
+            </span>
+            <ShieldCheck className={`h-4 w-4 ${(summary.attendancePendingSessions || 0) > 0 ? "text-amber-500" : "text-indigo-500"}`} />
+          </div>
+          <p className={`mt-2 font-mono text-xl sm:text-2xl font-black ${
+            (summary.attendancePendingSessions || 0) > 0
+              ? "text-amber-700 dark:text-amber-300"
+              : "text-[#102f63] dark:text-white"
+          }`}>
+            {(summary.attendancePendingSessions || 0) > 0
+              ? `${summary.attendancePendingSessions} thiếu`
+              : "Đủ công"}
+          </p>
+          <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+            {summary.lateSessionsCount || 0} muộn · {summary.earlyLeaveSessionsCount || 0} về sớm
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-white/80 bg-white/95 p-4 shadow-[0_6px_25px_rgba(32,78,120,0.06)] dark:border-slate-800 dark:bg-slate-900/95 dark:shadow-none">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Dự kiến toàn khóa
+            </span>
+            <TrendingUp className="h-4 w-4 text-blue-500" />
+          </div>
+          <p className="mt-2 font-mono text-xl sm:text-2xl font-black text-[#102f63] dark:text-white">
+            {formatVnd(summary.projectedSalary)}
+          </p>
+          <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+            Còn {summary.remainingSessions} buổi chưa diễn ra
+          </p>
+        </div>
+      </div>
+
+      {/* Main 2-Column Content */}
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
+        {/* Left: Classes & Per-Session Breakdown */}
         <div className="space-y-3 min-w-0">
-          {/* 4 Thẻ KPI Chỉ Số Thu Nhập Gọn Gàng */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-            {/* KPI 1: Lương tạm tính đã dạy */}
-            <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-emerald-600 via-teal-700 to-sky-800 text-white p-3.5 shadow-sm border border-white/30 dark:border-white/10 backdrop-blur-md">
-              <div className="absolute right-0 top-0 translate-x-2 -translate-y-2 opacity-15 pointer-events-none">
-                <Coins className="w-16 h-16 text-white" />
-              </div>
-              <div className="flex items-center justify-between mb-1">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-100 font-mono">
-                  Lương tạm tính
-                </span>
-                <span className="inline-flex items-center px-1.5 py-0.2 rounded-full text-[8px] font-black bg-white/20 text-white border border-white/30">
-                  ĐÃ DẠY
-                </span>
-              </div>
-              <p className="text-xl sm:text-2xl font-black tracking-tight leading-tight font-mono">
-                {formatVnd(summary.accruedSalary)}
-              </p>
-              <p className="text-[10px] text-emerald-100/90 mt-1 truncate font-medium">
-                {summary.completedSessions} buổi ({summary.completedHours}h đã dạy)
-              </p>
-            </div>
-
-            {/* KPI 2: Tổng lương dự kiến */}
-            <div className="rounded-2xl border border-white/80 dark:border-slate-800 bg-white/95 dark:bg-slate-900/90 p-3.5 shadow-[0_6px_25px_rgba(32,78,120,0.06)] dark:shadow-none backdrop-blur-md">
-              <div className="flex items-center justify-between mb-1">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 font-mono">
-                  Lương dự kiến
-                </span>
-                <TrendingUp className="w-3.5 h-3.5 text-blue-500 dark:text-blue-400" />
-              </div>
-              <p className="text-lg sm:text-xl font-black text-[#102f63] dark:text-white leading-tight font-mono">
-                {formatVnd(summary.projectedSalary)}
-              </p>
-              <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 truncate font-medium">
-                Toàn khóa {summary.totalSessions} buổi ({summary.totalHours}h)
-              </p>
-            </div>
-
-            {/* KPI 3: Tiến độ buổi dạy */}
-            <div className="rounded-2xl border border-white/80 dark:border-slate-800 bg-white/95 dark:bg-slate-900/90 p-3.5 shadow-[0_6px_25px_rgba(32,78,120,0.06)] dark:shadow-none backdrop-blur-md">
-              <div className="flex items-center justify-between mb-1">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 font-mono">
-                  Tiến độ buổi dạy
-                </span>
-                <CalendarCheck className="w-3.5 h-3.5 text-emerald-500 dark:text-emerald-400" />
-              </div>
-              <div className="flex items-baseline gap-1">
-                <span className="text-lg sm:text-xl font-black text-[#102f63] dark:text-white leading-tight font-mono">
-                  {summary.completedSessions}
-                </span>
-                <span className="text-[11px] font-bold text-slate-400 dark:text-slate-500">/ {summary.totalSessions} buổi</span>
-                <span className="ml-auto text-[10px] font-black text-emerald-700 dark:text-emerald-300 font-mono bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 px-1.5 py-0.2 rounded-full">
-                  {summary.progressPct}%
-                </span>
-              </div>
-              <div className="mt-2 h-1.5 w-full bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-gradient-to-r from-emerald-500 via-teal-500 to-sky-500 rounded-full transition-all duration-500"
-                  style={{ width: `${Math.min(100, Math.max(0, summary.progressPct))}%` }}
-                />
-              </div>
-            </div>
-
-            {/* KPI 4: Số giờ hoàn thành */}
-            <div className="rounded-2xl border border-white/80 dark:border-slate-800 bg-white/95 dark:bg-slate-900/90 p-3.5 shadow-[0_6px_25px_rgba(32,78,120,0.06)] dark:shadow-none backdrop-blur-md">
-              <div className="flex items-center justify-between mb-1">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 font-mono">
-                  Giờ giảng dạy
-                </span>
-                <Clock className="w-3.5 h-3.5 text-violet-500 dark:text-violet-400" />
-              </div>
-              <div className="flex items-baseline gap-1">
-                <span className="text-lg sm:text-xl font-black text-[#102f63] dark:text-white leading-tight font-mono">
-                  {summary.completedHours}
-                </span>
-                <span className="text-[11px] font-bold text-slate-400 dark:text-slate-500">/ {summary.totalHours} giờ</span>
-              </div>
-              <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 truncate font-medium">
-                Còn lại {summary.remainingSessions} buổi chưa diễn ra
-              </p>
-            </div>
-          </div>
-
-          {/* Dải chi tiết Chấm công Ra/Vào & Quyết toán thực nhận */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 rounded-2xl border border-white/80 dark:border-slate-800 bg-white/90 dark:bg-slate-900/90 p-3 text-xs shadow-2xs backdrop-blur-md">
-            <div className="rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-100 dark:border-emerald-900/50 px-3 py-2">
-              <p className="text-[10px] font-bold uppercase text-emerald-700 dark:text-emerald-400 font-mono">Thực lĩnh sau thưởng/phạt</p>
-              <p className="mt-0.5 text-sm font-black text-emerald-700 dark:text-emerald-300 font-mono">
-                {formatVnd(summary.netAccruedSalary ?? summary.accruedSalary)}
-              </p>
-              <p className="text-[10px] text-slate-500 font-mono">
-                Thưởng +{formatVnd(summary.bonusAmount || 0)} · Trừ -{formatVnd(summary.deductionAmount || 0)}
-              </p>
-            </div>
-
-            <div className={`rounded-xl border px-3 py-2 ${
-              (summary.attendancePendingSessions || 0) > 0
-                ? "bg-amber-50/80 border-amber-200 dark:bg-amber-950/30 dark:border-amber-900/60"
-                : "bg-slate-50/80 border-slate-100 dark:bg-slate-800/50 dark:border-slate-800"
-            }`}>
-              <p className="text-[10px] font-bold uppercase text-slate-500 dark:text-slate-400 font-mono">Thiếu chấm công Ra/Vào</p>
-              <p className={`mt-0.5 text-sm font-black font-mono ${
-                (summary.attendancePendingSessions || 0) > 0 ? "text-amber-700 dark:text-amber-400" : "text-slate-800 dark:text-white"
-              }`}>
-                {summary.attendancePendingSessions || 0} buổi
-              </p>
-              <p className="text-[10px] text-slate-500">
-                {(summary.attendancePendingSessions || 0) > 0 ? "Chờ Admin xác nhận" : "Tất cả đã đối soát"}
-              </p>
-            </div>
-
-            <div className="rounded-xl bg-slate-50/80 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800 px-3 py-2">
-              <p className="text-[10px] font-bold uppercase text-slate-500 dark:text-slate-400 font-mono">Đi muộn / Về sớm</p>
-              <p className="mt-0.5 text-sm font-black text-slate-800 dark:text-white font-mono">
-                {summary.lateSessionsCount || 0} muộn · {summary.earlyLeaveSessionsCount || 0} sớm
-              </p>
-              <p className="text-[10px] text-slate-500">Tính theo giờ thực tế</p>
-            </div>
-
-            <div className="rounded-xl bg-indigo-50/60 dark:bg-indigo-950/30 border border-indigo-100 dark:border-indigo-900/50 px-3 py-2">
-              <p className="text-[10px] font-bold uppercase text-indigo-700 dark:text-sky-400 font-mono">Khuôn mặt chấm công</p>
-              <p className="mt-0.5 text-xs font-black text-indigo-900 dark:text-white">
-                {salaryData?.teacher?.faceEnrollmentStatus === "approved"
-                  ? "Đã duyệt & khóa"
-                  : salaryData?.teacher?.faceEnrollmentStatus === "pending_approval"
-                    ? "Đang chờ duyệt"
-                    : "Chưa đăng ký"}
-              </p>
-              <Link to="/lms/teach/settings" className="text-[10px] font-bold text-indigo-600 hover:underline dark:text-sky-400">
-                Xem trong Cài đặt →
-              </Link>
-            </div>
-          </div>
-
-          {/* Tiêu đề danh sách lớp & Ô tìm kiếm */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 px-1">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1">
             <div className="flex items-center gap-2">
-              <h3 className="text-sm sm:text-base font-black text-[#102f63] dark:text-white flex items-center gap-2">
-                Chi tiết thù lao theo từng lớp học
+              <h3 className="text-sm sm:text-base font-black text-[#102f63] dark:text-white">
+                Chi tiết buổi dạy & chấm công
               </h3>
-              <span className="inline-flex items-center rounded-full bg-sky-50 dark:bg-sky-950/50 border border-sky-200 dark:border-sky-800 px-2.5 py-0.5 text-[10px] font-bold text-sky-700 dark:text-sky-300">
+              <span className="rounded-full border border-sky-200 bg-sky-50 px-2.5 py-0.5 text-[10px] font-bold text-sky-700 dark:border-sky-800 dark:bg-sky-950/50 dark:text-sky-300">
                 {classes.length} lớp
               </span>
             </div>
 
             {classes.length > 2 && (
               <div className="relative w-full sm:w-56">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400 dark:text-slate-500" />
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Tìm lớp, khóa học..."
-                  className="h-8 w-full rounded-xl border border-slate-200/90 dark:border-slate-700 bg-white/90 dark:bg-slate-950/80 pl-9 pr-3 text-xs text-slate-800 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 outline-none transition focus:border-blue-400 dark:focus:border-sky-500 focus:bg-white dark:focus:bg-slate-900"
+                  className="h-8 w-full rounded-xl border border-slate-200 bg-white/95 pl-9 pr-3 text-xs text-slate-800 placeholder:text-slate-400 outline-none focus:border-blue-400 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                 />
               </div>
             )}
           </div>
 
-          {/* Danh sách các thẻ lớp học (Accordion Card) */}
           {filteredClasses.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-white/80 dark:border-slate-800 bg-white/80 dark:bg-slate-900/60 p-8 text-center text-xs text-slate-500 dark:text-slate-400 shadow-sm backdrop-blur-md">
+            <div className="rounded-2xl border border-dashed border-slate-200 bg-white/90 p-8 text-center text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-400">
               {classes.length === 0
                 ? "Hiện bạn chưa được phân công phụ trách lớp học nào."
-                : "Không tìm thấy lớp học nào khớp với từ khóa tìm kiếm."}
+                : "Không tìm thấy lớp học phù hợp."}
             </div>
           ) : (
             <div className="space-y-2.5">
               {filteredClasses.map((cls) => {
                 const isExpanded = expandedClassId === cls.classId;
-                const completedCount = cls.completedSessions;
-                const totalCount = cls.totalSessions;
-
                 return (
                   <div
                     key={cls.classId}
-                    className="group overflow-hidden rounded-2xl border border-white/80 dark:border-slate-800 bg-white/95 dark:bg-slate-900/90 shadow-[0_6px_25px_rgba(32,78,120,0.06)] dark:shadow-none backdrop-blur-md transition-all duration-300 hover:border-sky-300 dark:hover:border-sky-600"
+                    className="overflow-hidden rounded-2xl border border-white/85 bg-white/95 shadow-[0_6px_25px_rgba(32,78,120,0.06)] transition hover:border-sky-300 dark:border-slate-800 dark:bg-slate-900/95 dark:shadow-none dark:hover:border-sky-700"
                   >
-                    {/* Hàng tiêu đề lớp học (Clickable) */}
-                    <div
+                    <button
+                      type="button"
                       onClick={() => toggleClassExpand(cls.classId)}
-                      className="p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer hover:bg-sky-50/40 dark:hover:bg-slate-800/50 transition select-none"
+                      className="flex w-full flex-col justify-between gap-3 p-4 text-left transition hover:bg-slate-50/70 sm:flex-row sm:items-center dark:hover:bg-slate-800/50"
                     >
                       <div className="min-w-0 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="px-2 py-0.5 rounded-lg text-[10px] font-black uppercase tracking-wider bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 font-mono">
+                          <span className="rounded-lg border border-sky-200 bg-sky-50 px-2 py-0.5 font-mono text-[10px] font-black uppercase text-sky-700 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-300">
                             {cls.code}
                           </span>
-                          <h4 className="text-sm sm:text-base font-black text-[#102f63] dark:text-white truncate">
+                          <h4 className="truncate text-sm sm:text-base font-black text-[#102f63] dark:text-white">
                             {cls.title}
                           </h4>
                           {cls.hasCustomRate && (
-                            <span className="px-2 py-0.2 rounded-full text-[9px] font-bold bg-purple-50 dark:bg-purple-950/50 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800">
+                            <span className="rounded-full border border-purple-200 bg-purple-50 px-2 py-0.5 text-[9px] font-bold text-purple-700 dark:border-purple-800 dark:bg-purple-950/50 dark:text-purple-300">
                               Đơn giá riêng
                             </span>
                           )}
                         </div>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                          {cls.courseTitle} · {cls.avgDurationHours}h / buổi · Mức thù lao:{" "}
-                          <strong className="text-emerald-600 dark:text-emerald-400 font-mono font-bold">
+                        <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+                          {cls.courseTitle} · Đơn giá{" "}
+                          <strong className="font-mono text-emerald-600 dark:text-emerald-400">
                             {formatVnd(cls.effectiveHourlyRate)}/h
                           </strong>
                         </p>
                       </div>
 
-                      <div className="flex items-center justify-between sm:justify-end gap-4 sm:gap-6 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100 dark:border-slate-800">
-                        {/* Tiến độ dạy */}
+                      <div className="flex items-center justify-between gap-5 border-t border-slate-100 pt-2 sm:justify-end sm:border-t-0 sm:pt-0 dark:border-slate-800">
                         <div className="text-left sm:text-right">
-                          <p className="text-[10px] uppercase font-bold text-slate-400 dark:text-slate-500 font-mono">Tiến độ dạy</p>
-                          <p className="text-xs sm:text-sm font-black text-[#102f63] dark:text-slate-100">
-                            {completedCount} / {totalCount} buổi
+                          <p className="text-[10px] font-bold uppercase text-slate-400">Đủ công</p>
+                          <p className="text-xs sm:text-sm font-black text-slate-900 dark:text-white">
+                            {cls.completedSessions} / {cls.totalSessions} buổi
                           </p>
-                          <p className="text-[10px] text-slate-400 dark:text-slate-500">
-                            ({cls.completedHours}h / {cls.totalHours}h)
+                          <p className="font-mono text-[10px] text-slate-400">
+                            {cls.completedHours}h / {cls.totalHours}h
                           </p>
                         </div>
 
-                        {/* Lương tạm tính của lớp */}
                         <div className="text-right">
-                          <p className="text-[10px] uppercase font-bold text-slate-400 dark:text-slate-500 font-mono">Lương tạm tính</p>
-                          <p className="text-sm sm:text-base font-black text-emerald-600 dark:text-emerald-400 font-mono">
+                          <p className="text-[10px] font-bold uppercase text-slate-400">Lương lớp</p>
+                          <p className="font-mono text-sm sm:text-base font-black text-emerald-600 dark:text-emerald-400">
                             {formatVnd(cls.accruedSalary)}
                           </p>
-                          <p className="text-[10px] text-slate-400 dark:text-slate-500 font-mono">
+                          <p className="font-mono text-[10px] text-slate-400">
                             Dự kiến: {formatVnd(cls.projectedSalary)}
                           </p>
                         </div>
 
-                        {/* Nút Chevron */}
-                        <div className="p-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 group-hover:bg-sky-100 dark:group-hover:bg-slate-700 group-hover:text-sky-700 dark:group-hover:text-sky-300 transition">
-                          {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                        </div>
+                        <span className="rounded-xl bg-slate-100 p-1.5 text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                          {isExpanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                        </span>
                       </div>
-                    </div>
+                    </button>
 
-                    {/* Bảng chi tiết từng buổi học (Khi mở rộng) */}
                     {isExpanded && (
-                      <div className="border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/40 p-3 sm:p-4 space-y-2.5">
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 text-xs rounded-xl border border-sky-100 dark:border-sky-900/50 bg-sky-50/70 dark:bg-sky-950/30 px-3 py-2">
-                          <p className="font-bold text-[#102f63] dark:text-sky-200 flex items-center gap-1.5">
-                            <Calendar className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
-                            <span>Chi tiết từng buổi học ({cls.sessions.length} buổi)</span>
-                          </p>
-                          <div className="text-[11px] text-[#244866] dark:text-sky-300 font-mono">
-                            Công thức: <strong>{cls.avgDurationHours}h × {formatVnd(cls.effectiveHourlyRate)}/h = {formatVnd(Math.round(cls.avgDurationHours * cls.effectiveHourlyRate))}</strong> / buổi đã dạy
-                          </div>
-                        </div>
-
+                      <div className="border-t border-slate-100 bg-slate-50/50 p-3.5 sm:p-4 dark:border-slate-800 dark:bg-slate-950/40">
                         {cls.sessions.length === 0 ? (
-                          <p className="text-xs text-slate-400 dark:text-slate-500 italic py-2 text-center">Chưa có buổi học nào được tạo trong lịch.</p>
+                          <p className="py-3 text-center text-xs italic text-slate-400">
+                            Lớp này chưa có buổi học nào.
+                          </p>
                         ) : (
-                          <div className="overflow-x-auto rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xs">
-                            <table className="min-w-full divide-y divide-slate-100 dark:divide-slate-800 text-left text-xs">
-                              <thead className="bg-slate-50/80 dark:bg-slate-800/80 uppercase font-mono text-[10px] text-slate-400 dark:text-slate-400 font-bold">
+                          <div className="overflow-x-auto rounded-xl border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900">
+                            <table className="min-w-full divide-y divide-slate-100 text-left text-xs dark:divide-slate-800">
+                              <thead className="bg-slate-50/90 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:bg-slate-800/70 dark:text-slate-400">
                                 <tr>
-                                  <th className="py-2.5 px-3">#</th>
-                                  <th className="py-2.5 px-3">Tên buổi học</th>
-                                  <th className="py-2.5 px-3">Thời gian</th>
-                                  <th className="py-2.5 px-3 text-center">Thời lượng</th>
-                                  <th className="py-2.5 px-3">Chấm công Ra / Vào</th>
-                                  <th className="py-2.5 px-3 text-center">Trạng thái</th>
-                                  <th className="py-2.5 px-3 text-right">Thù lao buổi dạy</th>
+                                  <th className="px-3 py-2.5">#</th>
+                                  <th className="px-3 py-2.5">Buổi dạy</th>
+                                  <th className="px-3 py-2.5">Ngày & Giờ kế hoạch</th>
+                                  <th className="px-3 py-2.5">Chấm công thực tế</th>
+                                  <th className="px-3 py-2.5 text-center">Thời lượng</th>
+                                  <th className="px-3 py-2.5 text-center">Trạng thái</th>
+                                  <th className="px-3 py-2.5 text-right">Thành tiền</th>
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                                 {cls.sessions.map((sess) => {
                                   const startDate = sess.startTime ? new Date(sess.startTime) : null;
                                   const endDate = sess.endTime ? new Date(sess.endTime) : null;
-                                  const dateFormatted = startDate && !Number.isNaN(startDate.getTime())
-                                    ? startDate.toLocaleDateString("vi-VN", { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric" })
+                                  const dateStr = startDate && !Number.isNaN(startDate.getTime())
+                                    ? startDate.toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric" })
                                     : "Chưa định";
-                                  const timeFormatted = startDate && !Number.isNaN(startDate.getTime())
+                                  const startHm = startDate && !Number.isNaN(startDate.getTime())
                                     ? startDate.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })
                                     : "";
-                                  const endFormatted = endDate && !Number.isNaN(endDate.getTime())
+                                  const endHm = endDate && !Number.isNaN(endDate.getTime())
                                     ? endDate.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })
                                     : "";
                                   const fa = sess.faceAttendance || {};
@@ -419,7 +375,7 @@ export default function TeacherSalarySection({ salaryData, onRefresh, refreshing
                                       ? new Date(val).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })
                                       : "--:--"
                                   );
-                                  const actualDurationText = (() => {
+                                  const actualDuration = (() => {
                                     if (!fa.checkInAt || !fa.checkOutAt) return null;
                                     const mins = Math.max(0, Math.round((new Date(fa.checkOutAt) - new Date(fa.checkInAt)) / 60000));
                                     const h = Math.floor(mins / 60);
@@ -430,18 +386,18 @@ export default function TeacherSalarySection({ salaryData, onRefresh, refreshing
                                   return (
                                     <tr
                                       key={sess.id}
-                                      className={`hover:bg-sky-50/40 dark:hover:bg-slate-800/50 transition ${
+                                      className={
                                         sess.isAttendancePending
                                           ? "bg-amber-50/40 dark:bg-amber-950/15"
                                           : sess.isCompleted
-                                            ? "bg-emerald-50/20 dark:bg-emerald-950/20"
+                                            ? "bg-emerald-50/20 dark:bg-emerald-950/15"
                                             : ""
-                                      }`}
+                                      }
                                     >
-                                      <td className="py-2.5 px-3 font-mono font-bold text-slate-400 dark:text-slate-500">
+                                      <td className="px-3 py-2.5 font-mono font-bold text-slate-400">
                                         {sess.sessionNumber}
                                       </td>
-                                      <td className="py-2.5 px-3 font-bold text-slate-900 dark:text-white max-w-[200px] truncate">
+                                      <td className="px-3 py-2.5 font-bold text-slate-900 dark:text-white max-w-[190px] truncate">
                                         <Link
                                           to={`/lms/teach/classes/${cls.classId}/sessions/${sess.id}`}
                                           className="hover:text-blue-600 hover:underline dark:hover:text-sky-400"
@@ -449,80 +405,62 @@ export default function TeacherSalarySection({ salaryData, onRefresh, refreshing
                                           {sess.title}
                                         </Link>
                                       </td>
-                                      <td className="py-2.5 px-3 text-slate-600 dark:text-slate-300 font-mono text-[11px]">
-                                        {dateFormatted} {timeFormatted && `(${timeFormatted}${endFormatted ? `–${endFormatted}` : ""})`}
+                                      <td className="px-3 py-2.5 whitespace-nowrap font-mono text-[11px] text-slate-600 dark:text-slate-300">
+                                        {dateStr}{" "}
+                                        {startHm && <span className="text-slate-400">({startHm}–{endHm})</span>}
                                       </td>
-                                      <td className="py-2.5 px-3 text-center font-mono font-bold text-[#102f63] dark:text-slate-200">
-                                        {sess.durationHours}h
-                                        {actualDurationText && (
-                                          <span className="block text-[9px] font-normal text-slate-400">
-                                            Thực tế: {actualDurationText}
-                                          </span>
-                                        )}
-                                      </td>
-                                      <td className="py-2.5 px-3 text-[11px]">
+                                      <td className="px-3 py-2.5 whitespace-nowrap font-mono text-[11px]">
                                         {!fa.required && !fa.hasRecord ? (
-                                          <span className="text-slate-400">Không bắt buộc</span>
+                                          <span className="font-sans text-slate-400">Không bắt buộc</span>
                                         ) : (
-                                          <div className="space-y-0.5 font-mono">
-                                            <div className="flex flex-wrap items-center gap-1">
-                                              <span>Vào: <strong>{fmtHm(fa.checkInAt)}</strong></span>
-                                              {fa.lateMinutes > 0 && (
-                                                <span className="rounded bg-amber-100 px-1 text-[9px] font-bold text-amber-800">
-                                                  Muộn {fa.lateMinutes}p
-                                                </span>
-                                              )}
-                                              <span className="text-slate-300">|</span>
-                                              <span>Ra: <strong>{fmtHm(fa.checkOutAt)}</strong></span>
-                                              {fa.earlyLeaveMinutes > 0 && (
-                                                <span className="rounded bg-amber-100 px-1 text-[9px] font-bold text-amber-800">
-                                                  Sớm {fa.earlyLeaveMinutes}p
-                                                </span>
-                                              )}
-                                            </div>
-                                            <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
-                                              {fa.adminOverrideStatus === "approved" && (
-                                                <span className="font-sans font-bold text-emerald-700">Admin đã duyệt</span>
-                                              )}
-                                              {fa.adminOverrideStatus === "rejected" && (
-                                                <span className="font-sans font-bold text-rose-600">Admin từ chối</span>
-                                              )}
-                                              {fa.checkInFaceSimilarity != null && (
-                                                <span className="text-slate-400">
-                                                  Khớp {fa.checkInFaceSimilarity}%
-                                                </span>
-                                              )}
-                                            </div>
+                                          <div className="flex flex-wrap items-center gap-1.5">
+                                            <span>Vào: <strong>{fmtHm(fa.checkInAt)}</strong></span>
+                                            {fa.lateMinutes > 0 && (
+                                              <span className="rounded bg-amber-100 px-1 text-[9px] font-bold text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
+                                                +{fa.lateMinutes}p
+                                              </span>
+                                            )}
+                                            <span className="text-slate-300 dark:text-slate-600">|</span>
+                                            <span>Ra: <strong>{fmtHm(fa.checkOutAt)}</strong></span>
+                                            {fa.earlyLeaveMinutes > 0 && (
+                                              <span className="rounded bg-amber-100 px-1 text-[9px] font-bold text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
+                                                -{fa.earlyLeaveMinutes}p
+                                              </span>
+                                            )}
                                           </div>
                                         )}
                                       </td>
-                                      <td className="py-2.5 px-3 text-center">
+                                      <td className="px-3 py-2.5 text-center whitespace-nowrap font-mono font-bold text-slate-800 dark:text-slate-200">
+                                        {sess.durationHours}h
+                                        {actualDuration && (
+                                          <span className="block text-[9px] font-normal text-slate-400">
+                                            TT: {actualDuration}
+                                          </span>
+                                        )}
+                                      </td>
+                                      <td className="px-3 py-2.5 text-center whitespace-nowrap">
                                         {sess.isAttendancePending ? (
-                                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
-                                            Thiếu Ra/Vào
+                                          <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/60 dark:text-amber-300">
+                                            <Clock className="h-3 w-3" /> Thiếu vào/ra
                                           </span>
                                         ) : sess.isCompleted ? (
-                                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                                            <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400" /> Đã hoàn thành
-                                          </span>
-                                        ) : sess.isLive ? (
-                                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 animate-pulse">
-                                            Đang diễn ra
+                                          <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-emerald-300">
+                                            <CheckCircle2 className="h-3 w-3" /> Đủ công
                                           </span>
                                         ) : (
-                                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
+                                          <span className="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-500 dark:bg-slate-800 dark:text-slate-400">
                                             Chưa diễn ra
                                           </span>
                                         )}
                                       </td>
-                                      <td className="py-2.5 px-3 text-right font-mono font-black">
+                                      <td className="px-3 py-2.5 text-right whitespace-nowrap font-mono font-black">
                                         {sess.isCompleted ? (
                                           <span className="text-emerald-600 dark:text-emerald-400">
                                             +{formatVnd(sess.earnedAmount)}
                                           </span>
                                         ) : (
-                                          <span className="text-slate-400 dark:text-slate-500 text-[11px]">
-                                            Dự kiến: {formatVnd(sess.projectedAmount)}
+                                          <span className="text-[11px] font-medium text-slate-400">
+                                            {formatVnd(sess.projectedAmount)}
                                           </span>
                                         )}
                                       </td>
@@ -542,192 +480,148 @@ export default function TeacherSalarySection({ salaryData, onRefresh, refreshing
           )}
         </div>
 
-        {/* CỘT PHẢI (Các Card Widget Chuẩn Phong Cách Học Viên) */}
+        {/* Right: Clean Settlement Summary & Upcoming Sessions */}
         <div className="space-y-3">
-          {/* Widget 1: Tóm tắt định mức thù lao */}
-          <div className="rounded-2xl border border-white/80 dark:border-slate-800 bg-white/95 dark:bg-slate-900/90 p-3.5 shadow-[0_6px_25px_rgba(32,78,120,0.06)] dark:shadow-none backdrop-blur-md">
-            <div className="flex items-center gap-1.5 pb-2 border-b border-slate-100 dark:border-slate-800">
-              <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400">
-                <Coins className="h-3.5 w-3.5" />
+          <div className="rounded-2xl border border-white/85 bg-white/95 p-4 shadow-[0_6px_25px_rgba(32,78,120,0.06)] dark:border-slate-800 dark:bg-slate-900/95 dark:shadow-none space-y-3">
+            <div className="flex items-center gap-2 border-b border-slate-100 pb-2.5 dark:border-slate-800">
+              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400">
+                <Coins className="h-4 w-4" />
               </span>
-              <h3 className="text-xs font-bold text-slate-800 dark:text-white">Định mức thù lao</h3>
+              <h3 className="text-xs font-black text-slate-900 dark:text-white">Tóm tắt quyết toán</h3>
             </div>
 
-            <div className="mt-3 space-y-2">
-              <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-700/60 flex items-center justify-between">
-                <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">Lương giờ tiêu chuẩn</span>
-                <span className="text-xs font-black text-emerald-700 dark:text-emerald-400 font-mono">
-                  {hourlyRate > 0 ? `${formatVnd(hourlyRate)}/h` : "Chưa đặt"}
+            <div className="space-y-2 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500 dark:text-slate-400">Lương giờ dạy</span>
+                <span className="font-mono font-bold text-slate-900 dark:text-white">
+                  {formatVnd(summary.accruedSalary)}
                 </span>
               </div>
-
-              <div className="space-y-1.5 text-xs text-slate-600 dark:text-slate-300 pt-1">
-                <div className="flex justify-between items-center text-[11px]">
-                  <span className="text-slate-400 dark:text-slate-500">Đã tích lũy:</span>
-                  <span className="font-bold text-emerald-600 dark:text-emerald-400 font-mono">{formatVnd(summary.accruedSalary)}</span>
-                </div>
-                <div className="flex justify-between items-center text-[11px]">
-                  <span className="text-slate-400 dark:text-slate-500">Dự kiến khóa:</span>
-                  <span className="font-bold text-[#102f63] dark:text-slate-200 font-mono">{formatVnd(summary.projectedSalary)}</span>
-                </div>
-                <div className="flex justify-between items-center text-[11px]">
-                  <span className="text-slate-400 dark:text-slate-500">Số buổi hoàn thành:</span>
-                  <span className="font-bold text-slate-700 dark:text-slate-300">{summary.completedSessions} / {summary.totalSessions} buổi</span>
-                </div>
-                <div className="flex justify-between items-center text-[11px]">
-                  <span className="text-slate-400 dark:text-slate-500">Thời lượng đã dạy:</span>
-                  <span className="font-bold text-slate-700 dark:text-slate-300">{summary.completedHours}h / {summary.totalHours}h</span>
-                </div>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500 dark:text-slate-400">Thưởng / Phụ cấp</span>
+                <span className="font-mono font-bold text-blue-600 dark:text-sky-400">
+                  +{formatVnd(summary.bonusAmount || 0)}
+                </span>
               </div>
-
-              <button
-                type="button"
-                onClick={() => setShowFormulaModal(true)}
-                className="mt-2 w-full flex items-center justify-center gap-1 py-1.5 rounded-xl bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 dark:hover:bg-blue-900/50 text-blue-700 dark:text-blue-300 text-xs font-bold transition"
-              >
-                <span>Xem công thức chi tiết</span>
-                <ArrowRight className="w-3 h-3" />
-              </button>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500 dark:text-slate-400">Khấu trừ</span>
+                <span className="font-mono font-bold text-rose-600 dark:text-rose-400">
+                  -{formatVnd(summary.deductionAmount || 0)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between border-t border-slate-100 pt-2 dark:border-slate-800">
+                <span className="font-black text-slate-900 dark:text-white">Thực lĩnh</span>
+                <span className="font-mono text-sm font-black text-emerald-600 dark:text-emerald-400">
+                  {formatVnd(netSalary)}
+                </span>
+              </div>
             </div>
+
+            {settlement?.notes && (
+              <div className="rounded-xl bg-slate-50 p-2.5 text-[11px] text-slate-600 dark:bg-slate-800/70 dark:text-slate-300">
+                <p className="font-bold text-slate-500 dark:text-slate-400">Ghi chú quyết toán:</p>
+                <p className="mt-0.5 leading-relaxed">{settlement.notes}</p>
+              </div>
+            )}
           </div>
 
-          {/* Widget 2: Buổi dạy sắp tới (Đồng bộ với Lịch kiểm tra sắp tới ở màn học viên) */}
-          <div className="rounded-2xl border border-white/80 dark:border-slate-800 bg-white/95 dark:bg-slate-900/90 p-3.5 shadow-[0_6px_25px_rgba(32,78,120,0.06)] dark:shadow-none backdrop-blur-md">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
-              <div className="flex items-center gap-1.5">
-                <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400">
-                  <Calendar className="h-3.5 w-3.5" />
+          <div className="rounded-2xl border border-white/85 bg-white/95 p-4 shadow-[0_6px_25px_rgba(32,78,120,0.06)] dark:border-slate-800 dark:bg-slate-900/95 dark:shadow-none">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5 dark:border-slate-800">
+              <div className="flex items-center gap-2">
+                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-sky-400">
+                  <Calendar className="h-4 w-4" />
                 </span>
-                <h3 className="text-xs font-bold text-slate-800 dark:text-white">Buổi dạy sắp tới</h3>
+                <h3 className="text-xs font-black text-slate-900 dark:text-white">Buổi dạy sắp tới</h3>
               </div>
               <Link
                 to="/lms/teach/calendar"
-                className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 transition hover:text-blue-700 dark:hover:text-blue-300 hover:underline"
+                className="text-[11px] font-bold text-blue-600 hover:underline dark:text-sky-400"
               >
-                Xem lịch &gt;
+                Lịch dạy →
               </Link>
             </div>
 
-            <div className="mt-2.5 space-y-2">
+            <div className="mt-3 space-y-2">
               {upcomingTeachingSessions.length === 0 ? (
-                <div className="py-4 text-center">
-                  <CalendarCheck className="mx-auto h-5 w-5 text-blue-400 opacity-80" />
-                  <p className="mt-1 text-[11px] font-bold text-slate-700 dark:text-slate-300">Chưa có buổi dạy kế tiếp</p>
-                  <p className="text-[10px] text-slate-400 dark:text-slate-500">Các buổi dạy mới được phân công sẽ hiện tại đây</p>
-                </div>
+                <p className="py-4 text-center text-[11px] text-slate-400">
+                  Chưa có buổi dạy kế tiếp
+                </p>
               ) : (
                 upcomingTeachingSessions.map((sess) => {
                   const d = sess.startTime ? new Date(sess.startTime) : null;
                   const dayNum = d ? String(d.getDate()).padStart(2, "0") : "--";
-                  const monthLabel = d ? `THG ${d.getMonth() + 1}` : "";
-                  const timeFormatted = d ? d.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }) : "";
-                  const estFee = Math.round((sess.avgDurationHours || 2) * (sess.effectiveHourlyRate || hourlyRate));
+                  const monthLabel = d ? `T${d.getMonth() + 1}` : "";
+                  const timeStr = d ? d.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }) : "";
+                  const estFee = Math.round((sess.durationHours || sess.avgDurationHours || 2) * (sess.effectiveHourlyRate || hourlyRate));
 
                   return (
-                    <div
+                    <Link
                       key={sess.id}
-                      className="group flex items-center justify-between gap-2 text-xs rounded-xl p-1 -mx-1 hover:bg-blue-50/60 dark:hover:bg-slate-800/60 transition"
+                      to={`/lms/teach/classes/${sess.classId}/sessions/${sess.id}`}
+                      className="flex items-center justify-between gap-2 rounded-xl p-1.5 -mx-1.5 transition hover:bg-slate-50 dark:hover:bg-slate-800/60"
                     >
                       <div className="flex items-center gap-2 min-w-0">
-                        {/* Box Ngày vuông vắn nhỏ gọn */}
-                        <div className="flex h-8 w-8 flex-col items-center justify-center rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-100 dark:border-slate-700 shrink-0 group-hover:border-blue-200 dark:group-hover:border-blue-700 transition">
-                          <span className="text-xs font-extrabold text-blue-600 dark:text-blue-400 leading-none">
-                            {dayNum}
-                          </span>
-                          <span className="mt-0.5 text-[8px] font-bold uppercase text-slate-400 dark:text-slate-500 leading-none">
-                            {monthLabel}
-                          </span>
+                        <div className="flex h-8 w-8 shrink-0 flex-col items-center justify-center rounded-lg border border-slate-200/80 bg-slate-50 dark:border-slate-700 dark:bg-slate-800">
+                          <span className="text-xs font-black text-blue-600 dark:text-sky-400 leading-none">{dayNum}</span>
+                          <span className="mt-0.5 text-[8px] font-bold text-slate-400 leading-none">{monthLabel}</span>
                         </div>
                         <div className="min-w-0">
-                          <p className="font-bold text-slate-800 dark:text-slate-200 truncate text-[11px] group-hover:text-blue-700 dark:group-hover:text-blue-400">
+                          <p className="truncate text-[11px] font-bold text-slate-800 dark:text-slate-100">
                             {sess.title}
                           </p>
-                          <p className="text-[10px] text-slate-400 dark:text-slate-500 truncate">
-                            {sess.classCode} · {timeFormatted} ({sess.durationHours || 2}h)
+                          <p className="truncate text-[10px] text-slate-400">
+                            {sess.classCode} · {timeStr} ({sess.durationHours || 2}h)
                           </p>
                         </div>
                       </div>
-                      <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 font-mono shrink-0">
+                      <span className="shrink-0 font-mono text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
                         +{formatVnd(estFee)}
                       </span>
-                    </div>
+                    </Link>
                   );
                 })
               )}
             </div>
           </div>
-
-          {/* Widget 3: Thẻ châm ngôn sư phạm (Motto Card) */}
-          <div className="relative overflow-hidden rounded-2xl border border-white/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-[0_6px_25px_rgba(32,78,120,0.06)] dark:shadow-none backdrop-blur-md">
-            <div
-              className="absolute inset-0 bg-cover bg-center transition-transform duration-700 hover:scale-105"
-              style={{
-                backgroundImage: "url('/student-campus-spring.webp')",
-                backgroundPosition: "right 20% center",
-              }}
-            />
-            <div className="absolute inset-0 bg-gradient-to-r from-white/95 via-white/80 to-transparent dark:from-slate-900/95 dark:via-slate-900/80 dark:to-transparent sm:from-white/90 sm:via-white/50 dark:sm:from-slate-900/90 dark:sm:via-slate-900/50" />
-            <div className="relative z-10 flex min-h-[95px] flex-col justify-center p-3.5">
-              <p className="font-['Dancing_Script',cursive] text-lg font-bold leading-tight text-[#102f63] dark:text-sky-300">
-                Truyền lửa tri thức
-              </p>
-              <p className="font-['Dancing_Script',cursive] text-lg font-bold leading-tight text-[#102f63] dark:text-sky-300">
-                Vững bước tương lai
-              </p>
-              <p className="mt-1 font-['Ma_Shan_Zheng',cursive] text-xs tracking-wider text-slate-600 dark:text-slate-400">
-                学而不厌，诲人不倦。
-              </p>
-            </div>
-          </div>
         </div>
       </div>
 
-      {/* Modal Công Thức Tính Lương */}
+      {/* Formula Modal */}
       {showFormulaModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-fade-in">
-          <div className="bg-white/95 dark:bg-slate-900 rounded-2xl max-w-lg w-full p-5 sm:p-6 border border-white/80 dark:border-slate-800 shadow-2xl backdrop-blur-xl space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
-              <h3 className="text-base font-black text-[#102f63] dark:text-white flex items-center gap-2">
-                <Coins className="w-5 h-5 text-emerald-600 dark:text-emerald-400" /> Cách tính lương giảng dạy
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+          onClick={() => setShowFormulaModal(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-3xl border border-white/80 bg-white p-5 shadow-2xl dark:border-slate-700 dark:bg-slate-900 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
+              <h3 className="flex items-center gap-2 text-sm font-black text-[#102f63] dark:text-white">
+                <Coins className="h-4 w-4 text-emerald-600" />
+                Cách tính thù lao giảng dạy
               </h3>
               <button
                 type="button"
                 onClick={() => setShowFormulaModal(false)}
-                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
                 ✕
               </button>
             </div>
-
-            <div className="space-y-3 text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-              <div className="p-3.5 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 space-y-1 font-mono text-xs">
-                <p className="font-bold text-emerald-800 dark:text-emerald-300">Công thức tính lương tạm thời:</p>
-                <p className="text-slate-800 dark:text-slate-200">
-                  Lương tạm tính = Số buổi đã hoàn thành × Số giờ của mỗi buổi × Lương theo giờ
-                </p>
+            <div className="space-y-3 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/80 p-3 font-mono text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200">
+                {summary.formulaNote || "Thực nhận = (Số buổi đủ công × Số giờ × Đơn giá) + Thưởng - Khấu trừ"}
               </div>
-
-              <div className="space-y-1.5">
-                <h4 className="font-bold text-[#102f63] dark:text-white">Ví dụ cụ thể:</h4>
-                <ul className="list-disc pl-5 space-y-1 text-xs text-[#244866] dark:text-slate-300">
-                  <li>Khóa học có kế hoạch <strong>20 buổi</strong>. Mỗi buổi học kéo dài <strong>2 giờ</strong>.</li>
-                  <li>Mức thù lao theo giờ của giảng viên là: <strong>{formatVnd(hourlyRate || 250000)}/h</strong>.</li>
-                  <li>Thù lao mỗi buổi dạy = 2 giờ × {formatVnd(hourlyRate || 250000)} = <strong>{formatVnd((hourlyRate || 250000) * 2)}</strong>.</li>
-                  <li>Nếu bạn đã dạy được <strong>2 buổi</strong>: Lương tạm tính tích lũy = 2 buổi × {formatVnd((hourlyRate || 250000) * 2)} = <strong>{formatVnd((hourlyRate || 250000) * 4)}</strong>.</li>
-                  <li>Tổng lương dự kiến khi hoàn thành đủ 20 buổi = 20 buổi × {formatVnd((hourlyRate || 250000) * 2)} = <strong>{formatVnd((hourlyRate || 250000) * 40)}</strong>.</li>
-                </ul>
-              </div>
-
-              <div className="p-3 rounded-xl bg-sky-50 dark:bg-sky-950/40 border border-sky-100 dark:border-sky-800 text-[#17365f] dark:text-sky-300 text-xs">
-                📌 Khi buổi dạy kết thúc và được xác nhận hoàn thành, hệ thống lập tức tự động cộng dồn thù lao vào bảng lương tạm tính này.
-              </div>
+              <p>
+                Mỗi buổi dạy sau khi chấm công đủ <strong>Vào ca & Ra ca</strong> (hoặc được Quản trị viên xác nhận công) sẽ tự động được tính vào bảng lương quyết toán.
+              </p>
             </div>
-
-            <div className="pt-2 text-right">
+            <div className="text-right">
               <button
                 type="button"
                 onClick={() => setShowFormulaModal(false)}
-                className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-md shadow-blue-600/20 active:scale-95 transition"
+                className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-700"
               >
                 Đã hiểu
               </button>

@@ -5,7 +5,7 @@ import protectRoute from "../middleware/protectRoute.js";
 import requireAdmin from "../middleware/requireAdmin.js";
 import { recordAuditEvent } from "../services/audit.service.js";
 import { getAttendanceReport, parseReportDate } from "../services/attendanceReport.service.js";
-import { makeCsv, makeXlsx } from "../services/spreadsheetExport.service.js";
+import { makeCsv, makeMultiSheetXlsx, makeXlsx } from "../services/spreadsheetExport.service.js";
 import {
   ALLOWED_VIDEO_MIME_TYPES,
   MAX_VIDEO_SIZE_BYTES,
@@ -15,6 +15,7 @@ import {
 import {
   bulkUpdateTeacherSalaryVisibility,
   getAllTeachersSalaryOverview,
+  getTeacherAttendancePayrollExportData,
   getTeacherSalaryDetail,
   updateTeacherHourlyRate,
   updateTeacherClassHourlyRate,
@@ -760,10 +761,50 @@ router.get("/teacher-salaries", ...adminOnly, async (req, res) => {
   }
 });
 
-// GET /api/admin/teacher-salaries/export — export payroll table to XLSX or CSV
+// GET /api/admin/teacher-salaries/attendance-logs — unified real-time attendance & schedule log for Admin
+router.get("/teacher-salaries/attendance-logs", ...adminOnly, async (req, res) => {
+  try {
+    const teacherId = req.query.teacherId ? parseId(req.query.teacherId) : null;
+    const from = typeof req.query.from === "string" ? req.query.from.trim() : null;
+    const to = typeof req.query.to === "string" ? req.query.to.trim() : null;
+    const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
+    const attendanceStatus = [
+      "all",
+      "eligible",
+      "pending",
+      "late_or_early",
+      "overridden",
+      "checked_in",
+    ].includes(req.query.attendanceStatus)
+      ? req.query.attendanceStatus
+      : "all";
+
+    const report = await getTeacherAttendancePayrollExportData(
+      {
+        teacherId,
+        from,
+        to,
+        search,
+        attendanceStatus,
+        includePhotoUrls: true,
+      },
+      { query },
+    );
+
+    return res.json({ success: true, data: report });
+  } catch (error) {
+    return handleDbError(res, error, "Không thể tải nhật ký chấm công giảng viên");
+  }
+});
+
+// GET /api/admin/teacher-salaries/export — export detailed 2-sheet XLSX or CSV (summary + per-session planned vs actual attendance)
 router.get("/teacher-salaries/export", ...adminOnly, async (req, res) => {
   try {
     const format = req.query.format === "csv" ? "csv" : "xlsx";
+    const scope = ["full", "summary", "sessions"].includes(req.query.scope) ? req.query.scope : "full";
+    const teacherId = req.query.teacherId ? parseId(req.query.teacherId) : null;
+    const from = typeof req.query.from === "string" && req.query.from.trim() ? req.query.from.trim() : null;
+    const to = typeof req.query.to === "string" && req.query.to.trim() ? req.query.to.trim() : null;
     const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
     const rateStatus = ["all", "assigned", "unassigned"].includes(req.query.rateStatus)
       ? req.query.rateStatus
@@ -771,7 +812,19 @@ router.get("/teacher-salaries/export", ...adminOnly, async (req, res) => {
     const paymentStatus = ["all", "pending", "processing", "paid", "hold"].includes(req.query.paymentStatus)
       ? req.query.paymentStatus
       : "all";
-    const overview = await getAllTeachersSalaryOverview({ query }, { search, rateStatus, paymentStatus });
+
+    const report = await getTeacherAttendancePayrollExportData(
+      {
+        teacherId,
+        from,
+        to,
+        search,
+        rateStatus,
+        paymentStatus,
+        includePhotoUrls: false,
+      },
+      { query },
+    );
 
     const statusLabels = {
       pending: "Chưa thanh toán",
@@ -780,36 +833,45 @@ router.get("/teacher-salaries/export", ...adminOnly, async (req, res) => {
       hold: "Tạm giữ",
     };
 
-    const rows = [
+    const gt = report.grandTotals;
+    const summaryRows = [
       [
-        "ID",
-        "Giảng viên",
+        "STT",
+        "ID GV",
+        "Họ và tên",
+        "Tài khoản",
         "Email",
-        "Vai trò",
-        "Mức lương/giờ (VNĐ)",
-        "Số lớp phụ trách",
-        "Số buổi đã dạy",
-        "Tổng số buổi",
-        "Số giờ đã dạy",
-        "Tổng số giờ",
-        "Lương theo giờ (VNĐ)",
-        "Thưởng/Phụ cấp (VNĐ)",
+        "Đơn giá cơ bản (VNĐ/h)",
+        "Số lớp",
+        "Buổi đủ công",
+        "Tổng buổi kế hoạch",
+        "Thiếu chấm công",
+        "Đi muộn",
+        "Về sớm",
+        "Giờ đủ công (h)",
+        "Tổng giờ kế hoạch (h)",
+        "Lương giờ dạy (VNĐ)",
+        "Thưởng / Phụ cấp (VNĐ)",
         "Khấu trừ (VNĐ)",
-        "Thực lĩnh (VNĐ)",
+        "Tổng thực lĩnh (VNĐ)",
         "Trạng thái thanh toán",
+        "Hiển thị GV",
         "Ghi chú quyết toán",
         "Ngày thanh toán",
-        "Tiến độ (%)",
       ],
-      ...overview.teachers.map((t) => [
-        t.id,
-        t.fullName || t.username,
-        t.email,
-        t.role === "admin" ? "Quản trị viên" : "Giảng viên",
+      ...report.teacherSummaries.map((t, index) => [
+        index + 1,
+        t.teacherId,
+        t.teacherName,
+        t.teacherUsername,
+        t.teacherEmail,
         t.hourlyRate,
         t.classesCount,
         t.completedSessions,
         t.totalSessions,
+        t.attendancePendingSessions,
+        t.lateSessionsCount,
+        t.earlyLeaveSessionsCount,
         t.completedHours,
         t.totalHours,
         t.accruedSalary,
@@ -817,23 +879,173 @@ router.get("/teacher-salaries/export", ...adminOnly, async (req, res) => {
         t.deductionAmount,
         t.netAccruedSalary,
         statusLabels[t.paymentStatus] || t.paymentStatus,
+        t.teacherRole === "admin" ? "Admin" : (t.salaryVisibleToTeacher ? "Đang mở" : "Đang khóa"),
         t.paymentNotes || "",
         t.paidAt ? new Date(t.paidAt).toLocaleDateString("vi-VN") : "",
-        `${t.progressPct}%`,
       ]),
+      [
+        "",
+        "",
+        "TỔNG CỘNG",
+        `${gt.teachersCount} giảng viên`,
+        from || to ? `Kỳ: ${from || "..."} đến ${to || "..."}` : "Toàn kỳ",
+        "",
+        "",
+        gt.completedSessions,
+        gt.totalSessions,
+        gt.attendancePendingSessions,
+        gt.lateSessionsCount,
+        gt.earlyLeaveSessionsCount,
+        gt.completedHours,
+        gt.totalHours,
+        gt.accruedSalary,
+        gt.bonusAmount,
+        gt.deductionAmount,
+        gt.netAccruedSalary,
+        "",
+        "",
+        "",
+        "",
+      ],
     ];
 
-    const file = format === "csv" ? makeCsv(rows) : makeXlsx(rows, "Bang luong giang vien");
+    // Sort detailed sessions chronologically for accounting / Internal reconciliation
+    const chronologicalSessions = [...report.sessions].sort((a, b) => {
+      if (a.teacherId !== b.teacherId) return a.teacherId - b.teacherId;
+      const tA = a.startTime ? new Date(a.startTime).getTime() : 0;
+      const tB = b.startTime ? new Date(b.startTime).getTime() : 0;
+      return tA - tB || a.sessionId - b.sessionId;
+    });
+
+    const detailRows = [
+      [
+        "STT",
+        "Giảng viên",
+        "Tài khoản",
+        "Email",
+        "Mã lớp",
+        "Tên lớp",
+        "Khóa học",
+        "Buổi số",
+        "Tên buổi dạy",
+        "Ngày dạy",
+        "Giờ kế hoạch (Bắt đầu)",
+        "Giờ kế hoạch (Kết thúc)",
+        "Thời lượng kế hoạch (h)",
+        "Ngày giờ chấm Vào thực tế",
+        "Trạng thái Vào",
+        "Đi muộn (phút)",
+        "Ngày giờ chấm Ra thực tế",
+        "Trạng thái Ra",
+        "Về sớm (phút)",
+        "Thời lượng thực tế (phút)",
+        "Xác thực khuôn mặt",
+        "Đối soát công",
+        "Ghi chú Admin",
+        "Đơn giá (VNĐ/h)",
+        "Thành tiền (VNĐ)",
+      ],
+      ...chronologicalSessions.map((s, index) => [
+        index + 1,
+        s.teacherName,
+        s.teacherUsername,
+        s.teacherEmail,
+        s.classCode,
+        s.classTitle,
+        s.courseTitle,
+        s.sessionNumber,
+        s.sessionTitle,
+        s.plannedDateVn,
+        s.plannedStartHm,
+        s.plannedEndHm,
+        s.plannedDurationHours,
+        s.checkInDateTimeVn || "Chưa chấm",
+        s.checkInStatusLabel,
+        s.lateMinutes,
+        s.checkOutDateTimeVn || "Chưa chấm",
+        s.checkOutStatusLabel,
+        s.earlyLeaveMinutes,
+        s.actualDurationMinutes ?? "",
+        s.verificationSummary,
+        s.reconciliationLabel,
+        s.adminOverrideNote || "",
+        s.effectiveHourlyRate,
+        s.earnedAmount,
+      ]),
+      [
+        "",
+        "TỔNG CỘNG",
+        `${chronologicalSessions.length} buổi`,
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        from || to ? `${from || "..."} - ${to || "..."}` : "Toàn kỳ",
+        "",
+        "",
+        gt.sessionsPlannedHours,
+        "",
+        "",
+        chronologicalSessions.reduce((sum, s) => sum + Number(s.lateMinutes || 0), 0),
+        "",
+        "",
+        chronologicalSessions.reduce((sum, s) => sum + Number(s.earlyLeaveMinutes || 0), 0),
+        gt.totalActualMinutes,
+        "",
+        "",
+        "",
+        "",
+        gt.sessionsEarnedAmount,
+      ],
+    ];
+
+    const dateTag = new Date().toISOString().slice(0, 10);
+    const teacherTag = teacherId && report.teacherSummaries[0]
+      ? `-${String(report.teacherSummaries[0].teacherUsername || teacherId).replace(/[^a-zA-Z0-9_-]/g, "")}`
+      : "";
+    const rangeTag = from || to ? `-${from || "start"}_to_${to || "end"}` : "";
+    const fileName = `bang-luong-cham-cong${teacherTag}${rangeTag}-${dateTag}.${format}`;
+
+    let file;
+    if (format === "csv") {
+      file = makeCsv(scope === "summary" ? summaryRows : detailRows);
+    } else if (scope === "summary") {
+      file = makeMultiSheetXlsx([
+        { name: "Tong hop luong GV", rows: summaryRows, highlightLastRow: true },
+      ]);
+    } else if (scope === "sessions") {
+      file = makeMultiSheetXlsx([
+        { name: "Chi tiet cham cong", rows: detailRows, highlightLastRow: true },
+      ]);
+    } else {
+      file = makeMultiSheetXlsx([
+        {
+          name: "Tong hop luong GV",
+          rows: summaryRows,
+          highlightLastRow: true,
+          colWidths: [6, 9, 24, 18, 26, 18, 10, 13, 15, 14, 10, 10, 14, 16, 18, 18, 16, 20, 18, 14, 28, 15],
+        },
+        {
+          name: "Chi tiet cham cong",
+          rows: detailRows,
+          highlightLastRow: true,
+          colWidths: [6, 22, 16, 24, 11, 24, 22, 9, 26, 13, 15, 15, 16, 22, 18, 13, 22, 18, 13, 16, 20, 18, 24, 16, 18],
+        },
+      ]);
+    }
+
     res.set({
       "Content-Type": format === "csv"
         ? "text/csv; charset=utf-8"
         : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      "Content-Disposition": `attachment; filename="bang-luong-giang-vien-${Date.now()}.${format}"`,
+      "Content-Disposition": `attachment; filename="${fileName}"`,
       "Cache-Control": "no-store",
     });
     return res.send(file);
   } catch (error) {
-    return handleDbError(res, error, "Không thể xuất file bảng lương");
+    return handleDbError(res, error, "Không thể xuất file bảng lương & chấm công");
   }
 });
 

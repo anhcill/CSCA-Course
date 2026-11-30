@@ -37,6 +37,7 @@ import {
 } from "../../api/lmsClient";
 import Loading from "../../../components/Loading.jsx";
 import AdminTeacherFaceEnrollmentsPanel from "../components/AdminTeacherFaceEnrollmentsPanel.jsx";
+import AdminAttendanceLogsPanel from "../components/AdminAttendanceLogsPanel.jsx";
 import { overrideAdminSessionFaceAttendance } from "../../api/teacherFaceAttendanceClient";
 
 const PRESET_RATES = [150000, 200000, 250000, 300000, 400000, 500000];
@@ -55,7 +56,9 @@ export default function AdminTeacherSalaryPage() {
   const [search, setSearch] = useState("");
   const [rateStatus, setRateStatus] = useState("all"); // all | assigned | unassigned
   const [paymentStatus, setPaymentStatus] = useState("all"); // all | pending | processing | paid | hold
-  const [activeSection, setActiveSection] = useState("payroll"); // payroll | biometrics
+  const [exportFrom, setExportFrom] = useState("");
+  const [exportTo, setExportTo] = useState("");
+  const [activeSection, setActiveSection] = useState("payroll"); // payroll | attendance | biometrics
   const [pendingFaceCount, setPendingFaceCount] = useState(0);
 
   // Base rate edit modal
@@ -446,30 +449,36 @@ export default function AdminTeacherSalaryPage() {
           <a
             href={adminTeacherSalariesExportUrl({
               format: "xlsx",
+              scope: "full",
+              from: exportFrom,
+              to: exportTo,
               search,
               rateStatus,
               paymentStatus,
             })}
             download
             className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-blue-700"
-            title="Xuất file Excel bảng lương chi tiết"
+            title="Xuất Excel 2 sheet: Tổng hợp lương GV + Chi tiết ngày giờ kế hoạch & chấm công thực tế"
           >
             <FiDownload className="h-3.5 w-3.5" />
-            <span>Xuất Excel</span>
+            <span>Xuất Excel (2 sheet)</span>
           </a>
           <a
             href={adminTeacherSalariesExportUrl({
               format: "csv",
+              scope: "sessions",
+              from: exportFrom,
+              to: exportTo,
               search,
               rateStatus,
               paymentStatus,
             })}
             download
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
-            title="Xuất file CSV"
+            title="Xuất file CSV chi tiết từng buổi dạy gửi về Internal"
           >
             <FiDownload className="h-3.5 w-3.5" />
-            <span>Xuất CSV</span>
+            <span>CSV chi tiết</span>
           </a>
           <button
             type="button"
@@ -572,7 +581,7 @@ export default function AdminTeacherSalaryPage() {
         </div>
       </div>
 
-      {/* Section Switcher Tabs (Payroll vs Biometrics) */}
+      {/* Section Switcher Tabs (Payroll vs Attendance Logs vs Biometrics) */}
       <div className="inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-2xl border border-slate-200/80 bg-white/90 p-1.5 dark:border-slate-800 dark:bg-slate-900/90">
         <button
           type="button"
@@ -589,6 +598,30 @@ export default function AdminTeacherSalaryPage() {
 
         <button
           type="button"
+          onClick={() => setActiveSection("attendance")}
+          className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+            activeSection === "attendance"
+              ? "bg-blue-600 text-white shadow-xs"
+              : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+          }`}
+        >
+          <FiClock className="h-3.5 w-3.5" />
+          <span>Nhật ký chấm công</span>
+          {(kpis.totalAttendancePendingSessions || 0) > 0 && (
+            <span
+              className={`rounded-full px-1.5 py-0.5 text-[10px] font-black leading-none ${
+                activeSection === "attendance"
+                  ? "bg-white text-blue-700"
+                  : "bg-amber-500 text-white"
+              }`}
+            >
+              {kpis.totalAttendancePendingSessions}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
           onClick={() => setActiveSection("biometrics")}
           className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
             activeSection === "biometrics"
@@ -597,7 +630,7 @@ export default function AdminTeacherSalaryPage() {
           }`}
         >
           <FiShield className="h-3.5 w-3.5" />
-          <span>Xác thực khuôn mặt</span>
+          <span>Khuôn mặt giảng viên</span>
           {pendingFaceCount > 0 && (
             <span
               className={`rounded-full px-1.5 py-0.5 text-[10px] font-black leading-none ${
@@ -611,6 +644,18 @@ export default function AdminTeacherSalaryPage() {
           )}
         </button>
       </div>
+
+      {/* Attendance Logs Panel */}
+      {activeSection === "attendance" && (
+        <AdminAttendanceLogsPanel
+          teachers={data.teachers || []}
+          from={exportFrom}
+          to={exportTo}
+          onFromChange={setExportFrom}
+          onToChange={setExportTo}
+          onUpdated={loadSalaries}
+        />
+      )}
 
       {/* Biometrics Panel (kept mounted for instant switching & live pending badge) */}
       <div className={activeSection === "biometrics" ? "block" : "hidden"}>
@@ -700,6 +745,38 @@ export default function AdminTeacherSalaryPage() {
                 <option value="paid">Đã thanh toán</option>
                 <option value="hold">Tạm giữ</option>
               </select>
+
+              <div className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50/80 px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800/80" title="Chọn khoảng ngày cho file xuất Excel/CSV gửi Internal">
+                <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">Kỳ xuất:</span>
+                <input
+                  type="date"
+                  value={exportFrom}
+                  onChange={(e) => setExportFrom(e.target.value)}
+                  aria-label="Từ ngày"
+                  className="bg-transparent text-xs font-medium text-slate-700 outline-none dark:text-slate-200"
+                />
+                <span className="text-slate-400">→</span>
+                <input
+                  type="date"
+                  value={exportTo}
+                  onChange={(e) => setExportTo(e.target.value)}
+                  aria-label="Đến ngày"
+                  className="bg-transparent text-xs font-medium text-slate-700 outline-none dark:text-slate-200"
+                />
+                {(exportFrom || exportTo) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setExportFrom("");
+                      setExportTo("");
+                    }}
+                    className="rounded p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-white"
+                    title="Xóa lọc ngày"
+                  >
+                    <FiX className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
           </div>
 
@@ -892,6 +969,20 @@ export default function AdminTeacherSalaryPage() {
                                 <FiEye className="h-3.5 w-3.5" />
                                 <span>Chi tiết</span>
                               </button>
+                              <a
+                                href={adminTeacherSalariesExportUrl({
+                                  format: "xlsx",
+                                  scope: "full",
+                                  teacherId: t.id,
+                                  from: exportFrom,
+                                  to: exportTo,
+                                })}
+                                download
+                                className="rounded-xl border border-emerald-200 bg-emerald-50 p-1.5 text-emerald-700 transition hover:bg-emerald-100 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300"
+                                title="Xuất file Excel chi tiết chấm công & tổng lương của giảng viên này"
+                              >
+                                <FiDownload className="h-3.5 w-3.5" />
+                              </a>
                               <button
                                 type="button"
                                 onClick={() => handleOpenEditModal(t)}
@@ -1064,6 +1155,21 @@ export default function AdminTeacherSalaryPage() {
               </div>
 
               <div className="flex items-center gap-2">
+                <a
+                  href={adminTeacherSalariesExportUrl({
+                    format: "xlsx",
+                    scope: "full",
+                    teacherId: detailModalTeacherId,
+                    from: exportFrom,
+                    to: exportTo,
+                  })}
+                  download
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700"
+                  title="Xuất Excel 2 sheet chi tiết giờ kế hoạch, giờ chấm thực tế & tổng lương của giảng viên này"
+                >
+                  <FiDownload className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Xuất Excel GV</span>
+                </a>
                 <button
                   type="button"
                   onClick={() => window.print()}
@@ -1071,7 +1177,7 @@ export default function AdminTeacherSalaryPage() {
                   title="In phiếu lương này"
                 >
                   <FiPrinter className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">In phiếu lương</span>
+                  <span className="hidden sm:inline">In phiếu</span>
                 </button>
                 <button
                   type="button"
@@ -1794,12 +1900,14 @@ export default function AdminTeacherSalaryPage() {
                     </div>
                   </div>
 
-                  {teacherDetail.summary.paymentNotes && (
+                  {(teacherDetail.settlement?.notes || teacherDetail.summary?.paymentNotes) && (
                     <div className="rounded-xl bg-slate-50 p-3 text-xs dark:bg-slate-900">
                       <p className="font-bold text-slate-500 dark:text-slate-400">
                         Ghi chú quyết toán:
                       </p>
-                      <p className="mt-0.5">{teacherDetail.summary.paymentNotes}</p>
+                      <p className="mt-0.5">
+                        {teacherDetail.settlement?.notes || teacherDetail.summary?.paymentNotes}
+                      </p>
                     </div>
                   )}
 

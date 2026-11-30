@@ -548,18 +548,25 @@ export const getAllTeachersSalaryOverview = async (
   // Check if teacher_salary_settlements & face attendance tables exist, fallback gracefully if not
   let hasSettlementTable = true;
   let hasFaceAttendanceTables = false;
+  let hasSessionDurationCol = false;
   const hasVisibilityCols = await hasSalaryVisibilityColumns(db);
   try {
     const regRes = await db.query(
       `SELECT to_regclass('public.teacher_salary_settlements') AS settlement_tbl,
               to_regclass('public.teacher_face_enrollments') AS face_enroll_tbl,
-              to_regclass('public.teacher_session_attendance') AS face_att_tbl`,
+              to_regclass('public.teacher_session_attendance') AS face_att_tbl,
+              EXISTS (
+                SELECT 1 FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = 'class_sessions' AND column_name = 'duration_hours'
+              ) AS has_duration_col`,
     );
     hasSettlementTable = Boolean(regRes.rows[0]?.settlement_tbl);
     hasFaceAttendanceTables = Boolean(regRes.rows[0]?.face_enroll_tbl && regRes.rows[0]?.face_att_tbl);
+    hasSessionDurationCol = Boolean(regRes.rows[0]?.has_duration_col);
   } catch {
     hasSettlementTable = false;
     hasFaceAttendanceTables = false;
+    hasSessionDurationCol = false;
   }
 
   const settlementJoin = hasSettlementTable
@@ -572,7 +579,12 @@ export const getAllTeachersSalaryOverview = async (
 
   const faceAttendanceJoin = hasFaceAttendanceTables
     ? "LEFT JOIN teacher_session_attendance tsa ON tsa.session_id = cs.id AND tsa.teacher_id = u.id"
-    : "LEFT JOIN (SELECT NULL::bigint AS session_id, NULL::bigint AS teacher_id, FALSE AS payroll_eligible, NULL::text AS admin_override_status) tsa ON false";
+    : "LEFT JOIN (SELECT NULL::bigint AS session_id, NULL::bigint AS teacher_id, FALSE AS payroll_eligible, NULL::text AS admin_override_status, NULL::text AS check_in_status, 0::int AS late_minutes, NULL::text AS check_out_status, 0::int AS early_leave_minutes) tsa ON false";
+
+  const durationExpr = hasSessionDurationCol
+    ? "COALESCE(cs.duration_hours, GREATEST(0.25, LEAST(12, ROUND((EXTRACT(EPOCH FROM (cs.end_time - cs.start_time)) / 3600.0)::numeric, 2))))"
+    : "GREATEST(0.25, LEAST(12, ROUND((EXTRACT(EPOCH FROM (cs.end_time - cs.start_time)) / 3600.0)::numeric, 2)))";
+  const effectiveRateExpr = "COALESCE(ct_rate.hourly_rate_override, lc.hourly_rate_override, u.hourly_rate, 0)";
 
   // Cách 1 completion condition in SQL:
   // - If explicitly rejected by admin -> not payable
@@ -614,8 +626,12 @@ export const getAllTeachersSalaryOverview = async (
            COALESCE(stats.total_sessions, 0)::int AS total_sessions,
            COALESCE(stats.completed_sessions, 0)::int AS completed_sessions,
            COALESCE(stats.attendance_pending_sessions, 0)::int AS attendance_pending_sessions,
+           COALESCE(stats.late_sessions_count, 0)::int AS late_sessions_count,
+           COALESCE(stats.early_leave_sessions_count, 0)::int AS early_leave_sessions_count,
            COALESCE(stats.completed_hours, 0)::numeric(10,2) AS completed_hours,
            COALESCE(stats.total_hours, 0)::numeric(10,2) AS total_hours,
+           COALESCE(stats.accrued_salary_exact, 0)::numeric(14,2) AS accrued_salary_exact,
+           COALESCE(stats.projected_salary_exact, 0)::numeric(14,2) AS projected_salary_exact,
            COALESCE(tss.bonus_amount, 0)::numeric(12,2) AS bonus_amount,
            COALESCE(tss.deduction_amount, 0)::numeric(12,2) AS deduction_amount,
            COALESCE(tss.payment_status, 'pending') AS payment_status,
@@ -630,20 +646,23 @@ export const getAllTeachersSalaryOverview = async (
              COUNT(cs.id) FILTER (WHERE cs.status <> 'cancelled' AND cs.is_payable = TRUE)::int AS total_sessions,
              COUNT(cs.id) FILTER (WHERE ${payableCompletedCond})::int AS completed_sessions,
              COUNT(cs.id) FILTER (WHERE ${attendancePendingCond})::int AS attendance_pending_sessions,
-             COALESCE(SUM(ROUND((EXTRACT(EPOCH FROM (cs.end_time - cs.start_time)) / 3600.0)::numeric, 2))
-               FILTER (WHERE ${payableCompletedCond}), 0)::numeric(10,2) AS completed_hours,
-             COALESCE(SUM(ROUND((EXTRACT(EPOCH FROM (cs.end_time - cs.start_time)) / 3600.0)::numeric, 2))
-               FILTER (WHERE cs.status <> 'cancelled' AND cs.is_payable = TRUE), 0)::numeric(10,2) AS total_hours
+             COUNT(cs.id) FILTER (WHERE cs.status <> 'cancelled' AND (tsa.check_in_status = 'late' OR COALESCE(tsa.late_minutes, 0) > 0))::int AS late_sessions_count,
+             COUNT(cs.id) FILTER (WHERE cs.status <> 'cancelled' AND (tsa.check_out_status = 'early_leave' OR COALESCE(tsa.early_leave_minutes, 0) > 0))::int AS early_leave_sessions_count,
+             COALESCE(SUM(${durationExpr}) FILTER (WHERE ${payableCompletedCond}), 0)::numeric(10,2) AS completed_hours,
+             COALESCE(SUM(${durationExpr}) FILTER (WHERE cs.status <> 'cancelled' AND cs.is_payable = TRUE), 0)::numeric(10,2) AS total_hours,
+             COALESCE(SUM(ROUND((${durationExpr} * ${effectiveRateExpr})::numeric, 0)) FILTER (WHERE ${payableCompletedCond}), 0)::numeric(14,2) AS accrued_salary_exact,
+             COALESCE(SUM(ROUND((${durationExpr} * ${effectiveRateExpr})::numeric, 0)) FILTER (WHERE cs.status <> 'cancelled' AND cs.is_payable = TRUE), 0)::numeric(14,2) AS projected_salary_exact
       FROM live_classes lc
+      LEFT JOIN class_teachers ct_rate
+        ON ct_rate.live_class_id = lc.id AND ct_rate.teacher_id = u.id
+        AND ct_rate.status = 'active' AND ct_rate.teaching_role IN ('lead', 'co_teacher')
       LEFT JOIN class_sessions cs ON cs.live_class_id = lc.id
       ${faceAttendanceJoin}
-      WHERE (lc.instructor_id = u.id AND NOT EXISTS (
-        SELECT 1 FROM class_teachers mapping
-        WHERE mapping.live_class_id = lc.id AND mapping.teacher_id = u.id
-      )) OR EXISTS (
-        SELECT 1 FROM class_teachers ct
-        WHERE ct.live_class_id = lc.id AND ct.teacher_id = u.id
-          AND ct.status = 'active' AND ct.teaching_role IN ('lead', 'co_teacher')
+      WHERE lc.status <> 'cancelled' AND (
+        (lc.instructor_id = u.id AND NOT EXISTS (
+          SELECT 1 FROM class_teachers mapping
+          WHERE mapping.live_class_id = lc.id AND mapping.teacher_id = u.id
+        )) OR ct_rate.id IS NOT NULL
       )
     ) stats ON true
     WHERE (u.role IN ('creator', 'admin')
@@ -664,6 +683,9 @@ export const getAllTeachersSalaryOverview = async (
   let totalProjectedSalary = 0;
   let totalCompletedHours = 0;
   let totalCompletedSessions = 0;
+  let totalAttendancePendingSessions = 0;
+  let totalLateSessions = 0;
+  let totalEarlyLeaveSessions = 0;
   let paidCount = 0;
   let pendingCount = 0;
   let salaryVisibleCount = 0;
@@ -675,14 +697,17 @@ export const getAllTeachersSalaryOverview = async (
     const totHours = Number(row.total_hours || 0);
     const compSessions = Number(row.completed_sessions || 0);
     const totSessions = Number(row.total_sessions || 0);
+    const attPending = Number(row.attendance_pending_sessions || 0);
+    const lateCount = Number(row.late_sessions_count || 0);
+    const earlyCount = Number(row.early_leave_sessions_count || 0);
     const bonus = Number(row.bonus_amount || 0);
     const deduction = Number(row.deduction_amount || 0);
     const pStatus = row.payment_status || "pending";
     const salaryVisibleToTeacher = Boolean(row.salary_visible_to_teacher);
 
-    const accruedSalary = Math.round(compHours * rate);
+    const accruedSalary = Math.round(Number(row.accrued_salary_exact ?? compHours * rate));
     const netAccruedSalary = Math.max(0, Math.round(accruedSalary + bonus - deduction));
-    const projectedSalary = Math.round(totHours * rate);
+    const projectedSalary = Math.round(Number(row.projected_salary_exact ?? totHours * rate));
     const progressPct = totSessions > 0 ? Math.round((compSessions / totSessions) * 100) : 0;
 
     if (rate > 0) assignedHourlyRateCount += 1;
@@ -698,6 +723,9 @@ export const getAllTeachersSalaryOverview = async (
     totalProjectedSalary += projectedSalary;
     totalCompletedHours += compHours;
     totalCompletedSessions += compSessions;
+    totalAttendancePendingSessions += attPending;
+    totalLateSessions += lateCount;
+    totalEarlyLeaveSessions += earlyCount;
 
     return {
       id: row.id,
@@ -713,7 +741,9 @@ export const getAllTeachersSalaryOverview = async (
       classesCount: Number(row.classes_count || 0),
       totalSessions: totSessions,
       completedSessions: compSessions,
-      attendancePendingSessions: Number(row.attendance_pending_sessions || 0),
+      attendancePendingSessions: attPending,
+      lateSessionsCount: lateCount,
+      earlyLeaveSessionsCount: earlyCount,
       faceEnrollmentStatus: row.face_enrollment_status || "not_enrolled",
       remainingSessions: Math.max(0, totSessions - compSessions),
       completedHours: compHours,
@@ -740,6 +770,9 @@ export const getAllTeachersSalaryOverview = async (
       totalProjectedSalary: Math.round(totalProjectedSalary),
       totalCompletedHours: Number(totalCompletedHours.toFixed(1)),
       totalCompletedSessions,
+      totalAttendancePendingSessions,
+      totalLateSessions,
+      totalEarlyLeaveSessions,
       salaryVisibleCount,
       nonAdminTeachersCount,
       paidCount,
@@ -830,7 +863,22 @@ export const getManagementPayrollReport = async (
       COALESCE(tss.deduction_amount, 0) AS deduction_amount,
       COALESCE(tss.payment_status, 'pending') AS payment_status,
       tss.paid_at,
-      tss.updated_at AS settlement_updated_at
+      tss.updated_at AS settlement_updated_at,
+      tfe.status AS face_enrollment_status,
+      tfe.reviewed_at AS face_enrollment_reviewed_at,
+      tsa.check_in_at,
+      tsa.check_in_status,
+      COALESCE(tsa.late_minutes, 0) AS late_minutes,
+      tsa.check_out_at,
+      tsa.check_out_status,
+      COALESCE(tsa.early_leave_minutes, 0) AS early_leave_minutes,
+      tsa.check_in_liveness_score,
+      tsa.check_in_face_similarity,
+      tsa.check_out_liveness_score,
+      tsa.check_out_face_similarity,
+      tsa.payroll_eligible,
+      tsa.admin_override_status,
+      tsa.admin_override_note
     FROM teacher_assignments ta
     JOIN users u ON u.id = ta.teacher_id
     JOIN live_classes lc ON lc.id = ta.live_class_id AND lc.status <> 'cancelled'
@@ -838,6 +886,8 @@ export const getManagementPayrollReport = async (
     JOIN class_sessions cs ON cs.live_class_id = lc.id
     LEFT JOIN student_profiles sp ON sp.user_id = u.id
     LEFT JOIN teacher_salary_settlements tss ON tss.teacher_id = u.id AND tss.period = 'all'
+    LEFT JOIN teacher_face_enrollments tfe ON tfe.teacher_id = u.id
+    LEFT JOIN teacher_session_attendance tsa ON tsa.session_id = cs.id AND tsa.teacher_id = u.id
     WHERE ${filters.join(" AND ")}
     ORDER BY u.id, lc.id, cs.start_time, cs.id
   `, params);
@@ -845,7 +895,24 @@ export const getManagementPayrollReport = async (
   const items = result.rows.map((row) => {
     const effectiveHourlyRate = Number(row.teacher_class_rate_override ?? row.class_rate_override ?? row.teacher_hourly_rate ?? 0);
     const durationHours = calculateSessionDurationHours(row.start_time, row.end_time, row.duration_hours);
-    const isCompleted = isSessionCompleted(row);
+    const timeCompleted = isSessionCompleted(row);
+    const faceRequired = isFaceAttendanceRequiredForSession({
+      sessionStartTime: row.start_time,
+      enrollment: row.face_enrollment_status
+        ? { status: row.face_enrollment_status, reviewed_at: row.face_enrollment_reviewed_at }
+        : null,
+    });
+    let isCompleted = timeCompleted;
+    if (row.admin_override_status === "rejected") {
+      isCompleted = false;
+    } else if (row.admin_override_status === "approved" && row.status !== "cancelled" && row.is_payable !== false) {
+      isCompleted = true;
+    } else if (faceRequired && timeCompleted) {
+      isCompleted = Boolean(row.payroll_eligible);
+    }
+    const actualDurationMinutes = row.check_in_at && row.check_out_at
+      ? Math.max(0, Math.round((new Date(row.check_out_at).getTime() - new Date(row.check_in_at).getTime()) / 60000))
+      : null;
     const amount = row.is_payable === false ? 0 : Math.round(durationHours * effectiveHourlyRate);
     const sourceUpdatedCandidates = [
       row.teacher_updated_at,
@@ -879,9 +946,22 @@ export const getManagementPayrollReport = async (
       isPayable: row.is_payable !== false,
       isCompleted,
       durationHours,
+      actualDurationMinutes,
       effectiveHourlyRate,
       accruedAmount: isCompleted ? amount : 0,
       projectedAmount: includeProjected ? amount : null,
+      attendance: {
+        required: faceRequired,
+        checkInAt: row.check_in_at || null,
+        checkInStatus: row.check_in_status || null,
+        lateMinutes: Number(row.late_minutes || 0),
+        checkOutAt: row.check_out_at || null,
+        checkOutStatus: row.check_out_status || null,
+        earlyLeaveMinutes: Number(row.early_leave_minutes || 0),
+        payrollEligible: Boolean(row.payroll_eligible),
+        adminOverrideStatus: row.admin_override_status || null,
+        adminOverrideNote: row.admin_override_note || "",
+      },
       bonusAmount: Number(row.bonus_amount || 0),
       deductionAmount: Number(row.deduction_amount || 0),
       paymentStatus: row.payment_status || "pending",
@@ -1237,4 +1317,321 @@ export const updateTeacherSalarySettlement = async ({
   }).catch(() => {});
 
   return result.rows[0];
+};
+
+const formatVnDate = (value) => {
+  if (!value) return "";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "";
+  return new Intl.DateTimeFormat("vi-VN", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  }).format(d);
+};
+
+const formatVnTime = (value, { withSeconds = false } = {}) => {
+  if (!value) return "";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "";
+  return new Intl.DateTimeFormat("vi-VN", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    hour: "2-digit",
+    minute: "2-digit",
+    ...(withSeconds ? { second: "2-digit" } : {}),
+    hour12: false,
+  }).format(d);
+};
+
+const formatVnDateTime = (value) => {
+  if (!value) return "";
+  const datePart = formatVnDate(value);
+  const timePart = formatVnTime(value, { withSeconds: true });
+  return datePart && timePart ? `${datePart} ${timePart}` : "";
+};
+
+const normalizeVnDayRange = ({ from = null, to = null } = {}) => {
+  const isoDateRe = /^\d{4}-\d{2}-\d{2}$/;
+  let fromMs = null;
+  let toMs = null;
+
+  if (from && typeof from === "string" && from.trim()) {
+    const raw = from.trim();
+    const parsed = isoDateRe.test(raw) ? new Date(`${raw}T00:00:00+07:00`) : new Date(raw);
+    if (!Number.isNaN(parsed.getTime())) fromMs = parsed.getTime();
+  }
+  if (to && typeof to === "string" && to.trim()) {
+    const raw = to.trim();
+    const parsed = isoDateRe.test(raw) ? new Date(`${raw}T23:59:59.999+07:00`) : new Date(raw);
+    if (!Number.isNaN(parsed.getTime())) toMs = parsed.getTime();
+  }
+  return { fromMs, toMs };
+};
+
+const describeCheckInStatus = (fa) => {
+  if (!fa?.checkInAt) return fa?.required ? "Chưa chấm vào" : "—";
+  if (fa.checkInStatus === "late" || Number(fa.lateMinutes || 0) > 0) {
+    return `Đi muộn ${Number(fa.lateMinutes || 0)} phút`;
+  }
+  if (fa.checkInStatus === "manual_review") return "Chờ duyệt ảnh";
+  if (fa.checkInStatus === "approved_manual") return "Duyệt tay";
+  if (fa.checkInStatus === "rejected") return "Từ chối";
+  return "Đúng giờ";
+};
+
+const describeCheckOutStatus = (fa) => {
+  if (!fa?.checkOutAt) return fa?.checkInAt ? "Chưa chấm ra" : (fa?.required ? "Chưa chấm ra" : "—");
+  if (fa.checkOutStatus === "early_leave" || Number(fa.earlyLeaveMinutes || 0) > 0) {
+    return `Về sớm ${Number(fa.earlyLeaveMinutes || 0)} phút`;
+  }
+  if (fa.checkOutStatus === "manual_review") return "Chờ duyệt ảnh";
+  if (fa.checkOutStatus === "approved_manual") return "Duyệt tay";
+  if (fa.checkOutStatus === "rejected") return "Từ chối";
+  return "Đúng giờ";
+};
+
+const describeReconciliation = (sess) => {
+  const fa = sess.faceAttendance || {};
+  if (fa.adminOverrideStatus === "approved") {
+    return { code: "admin_approved", label: "Admin duyệt công" };
+  }
+  if (fa.adminOverrideStatus === "rejected") {
+    return { code: "admin_rejected", label: "Admin từ chối" };
+  }
+  if (sess.isAttendancePending) {
+    return { code: "pending", label: "Thiếu chấm công" };
+  }
+  if (sess.isCompleted) {
+    return fa.payrollEligible
+      ? { code: "eligible", label: "Đủ công (Face ID)" }
+      : { code: "legacy_completed", label: "Đã dạy (Hoàn thành)" };
+  }
+  if (sess.isLive) {
+    return { code: "live", label: "Đang diễn ra" };
+  }
+  return { code: "upcoming", label: "Chưa diễn ra" };
+};
+
+/**
+ * Builds unified, detailed attendance & payroll reconciliation data for:
+ * 1) Admin Excel (2-sheet) / CSV exports sent to Internal Management & accounting.
+ * 2) Admin "Nhật ký chấm công" tab with real-time check-in/out vs planned schedule.
+ */
+export const getTeacherAttendancePayrollExportData = async (
+  {
+    teacherId = null,
+    from = null,
+    to = null,
+    search = "",
+    rateStatus = "all",
+    paymentStatus = "all",
+    attendanceStatus = "all", // all | eligible | pending | late_or_early | overridden | checked_in
+    includePhotoUrls = false,
+  } = {},
+  db = { query: defaultQuery },
+) => {
+  const { fromMs, toMs } = normalizeVnDayRange({ from, to });
+
+  let targetTeacherIds = [];
+  if (teacherId) {
+    targetTeacherIds = [Number(teacherId)];
+  } else {
+    const overview = await getAllTeachersSalaryOverview(db, { search, rateStatus, paymentStatus });
+    targetTeacherIds = overview.teachers.map((t) => Number(t.id));
+  }
+
+  const details = (await Promise.all(
+    targetTeacherIds.map((id) => getTeacherSalaryDetail(id, db).catch(() => null)),
+  )).filter(Boolean);
+
+  const sessionRows = [];
+  const teacherSummaries = [];
+
+  for (const detail of details) {
+    const t = detail.teacher;
+    const settlement = detail.settlement || {};
+    const teacherClassIds = new Set();
+    let totalSessions = 0;
+    let completedSessions = 0;
+    let attendancePendingSessions = 0;
+    let lateSessionsCount = 0;
+    let earlyLeaveSessionsCount = 0;
+    let completedHours = 0;
+    let totalHours = 0;
+    let totalActualMinutes = 0;
+    let accruedSalary = 0;
+    let projectedSalary = 0;
+
+    for (const cls of detail.classes || []) {
+      for (const sess of cls.sessions || []) {
+        const startMs = sess.startTime ? new Date(sess.startTime).getTime() : null;
+        if (fromMs !== null && (startMs === null || startMs < fromMs)) continue;
+        if (toMs !== null && (startMs === null || startMs > toMs)) continue;
+
+        const fa = sess.faceAttendance || {};
+        const recon = describeReconciliation(sess);
+        const actualDurationMinutes = fa.checkInAt && fa.checkOutAt
+          ? Math.max(0, Math.round((new Date(fa.checkOutAt).getTime() - new Date(fa.checkInAt).getTime()) / 60000))
+          : null;
+
+        const isLate = fa.checkInStatus === "late" || Number(fa.lateMinutes || 0) > 0;
+        const isEarly = fa.checkOutStatus === "early_leave" || Number(fa.earlyLeaveMinutes || 0) > 0;
+        const hasCheckedIn = Boolean(fa.checkInAt || fa.checkOutAt);
+
+        const matchesStatus = (() => {
+          if (attendanceStatus === "all") return true;
+          if (attendanceStatus === "eligible") return recon.code === "eligible" || recon.code === "admin_approved";
+          if (attendanceStatus === "pending") return sess.isAttendancePending;
+          if (attendanceStatus === "late_or_early") return isLate || isEarly;
+          if (attendanceStatus === "overridden") return Boolean(fa.adminOverrideStatus);
+          if (attendanceStatus === "checked_in") return hasCheckedIn;
+          return true;
+        })();
+
+        teacherClassIds.add(cls.classId);
+        totalSessions += 1;
+        totalHours += Number(sess.durationHours || 0);
+        projectedSalary += Number(sess.projectedAmount || 0);
+        if (sess.isCompleted) {
+          completedSessions += 1;
+          completedHours += Number(sess.durationHours || 0);
+          accruedSalary += Number(sess.earnedAmount || 0);
+        }
+        if (sess.isAttendancePending) attendancePendingSessions += 1;
+        if (isLate) lateSessionsCount += 1;
+        if (isEarly) earlyLeaveSessionsCount += 1;
+        if (actualDurationMinutes !== null) totalActualMinutes += actualDurationMinutes;
+
+        if (!matchesStatus) continue;
+
+        const matchScoreParts = [];
+        if (fa.checkInFaceSimilarity != null) matchScoreParts.push(`Vào: ${fa.checkInFaceSimilarity}%`);
+        if (fa.checkOutFaceSimilarity != null) matchScoreParts.push(`Ra: ${fa.checkOutFaceSimilarity}%`);
+
+        sessionRows.push({
+          teacherId: Number(t.id),
+          teacherName: t.fullName || t.username,
+          teacherUsername: t.username,
+          teacherEmail: t.email || "",
+          teacherRole: t.role,
+          faceEnrollmentStatus: t.faceEnrollmentStatus || "not_enrolled",
+          classId: Number(cls.classId),
+          classCode: cls.code,
+          classTitle: cls.title,
+          courseTitle: cls.courseTitle || "",
+          teachingRole: cls.teachingRole || "lead",
+          sessionId: Number(sess.id),
+          sessionNumber: sess.sessionNumber,
+          sessionTitle: sess.title,
+          sessionStatus: sess.status,
+          startTime: sess.startTime,
+          endTime: sess.endTime,
+          plannedDateVn: formatVnDate(sess.startTime),
+          plannedStartHm: formatVnTime(sess.startTime),
+          plannedEndHm: formatVnTime(sess.endTime),
+          plannedDurationHours: Number(sess.durationHours || 0),
+          checkInAt: fa.checkInAt || null,
+          checkInDateTimeVn: formatVnDateTime(fa.checkInAt),
+          checkInHm: formatVnTime(fa.checkInAt),
+          checkInStatus: fa.checkInStatus || null,
+          checkInStatusLabel: describeCheckInStatus(fa),
+          lateMinutes: Number(fa.lateMinutes || 0),
+          checkOutAt: fa.checkOutAt || null,
+          checkOutDateTimeVn: formatVnDateTime(fa.checkOutAt),
+          checkOutHm: formatVnTime(fa.checkOutAt),
+          checkOutStatus: fa.checkOutStatus || null,
+          checkOutStatusLabel: describeCheckOutStatus(fa),
+          earlyLeaveMinutes: Number(fa.earlyLeaveMinutes || 0),
+          actualDurationMinutes,
+          checkInLivenessScore: fa.checkInLivenessScore ?? null,
+          checkInFaceSimilarity: fa.checkInFaceSimilarity ?? null,
+          checkOutLivenessScore: fa.checkOutLivenessScore ?? null,
+          checkOutFaceSimilarity: fa.checkOutFaceSimilarity ?? null,
+          verificationSummary: matchScoreParts.length > 0 ? matchScoreParts.join(" | ") : "—",
+          checkInPhotoUrl: includePhotoUrls ? (fa.checkInPhotoUrl || null) : null,
+          checkOutPhotoUrl: includePhotoUrls ? (fa.checkOutPhotoUrl || null) : null,
+          faceRequired: Boolean(fa.required),
+          hasRecord: Boolean(fa.hasRecord),
+          payrollEligible: Boolean(fa.payrollEligible),
+          isCompleted: Boolean(sess.isCompleted),
+          isAttendancePending: Boolean(sess.isAttendancePending),
+          adminOverrideStatus: fa.adminOverrideStatus || null,
+          adminOverrideNote: fa.adminOverrideNote || "",
+          reconciliationCode: recon.code,
+          reconciliationLabel: recon.label,
+          effectiveHourlyRate: Number(cls.effectiveHourlyRate || 0),
+          earnedAmount: Number(sess.earnedAmount || 0),
+          projectedAmount: Number(sess.projectedAmount || 0),
+        });
+      }
+    }
+
+    const bonusAmount = Number(settlement.bonusAmount || 0);
+    const deductionAmount = Number(settlement.deductionAmount || 0);
+    const netAccruedSalary = Math.max(0, Math.round(accruedSalary + bonusAmount - deductionAmount));
+
+    teacherSummaries.push({
+      teacherId: Number(t.id),
+      teacherName: t.fullName || t.username,
+      teacherUsername: t.username,
+      teacherEmail: t.email || "",
+      teacherRole: t.role,
+      hourlyRate: Number(t.hourlyRate || 0),
+      salaryVisibleToTeacher: Boolean(t.salaryVisibleToTeacher),
+      faceEnrollmentStatus: t.faceEnrollmentStatus || "not_enrolled",
+      classesCount: teacherClassIds.size,
+      totalSessions,
+      completedSessions,
+      attendancePendingSessions,
+      lateSessionsCount,
+      earlyLeaveSessionsCount,
+      completedHours: Number(completedHours.toFixed(2)),
+      totalHours: Number(totalHours.toFixed(2)),
+      totalActualMinutes,
+      accruedSalary: Math.round(accruedSalary),
+      projectedSalary: Math.round(projectedSalary),
+      bonusAmount,
+      deductionAmount,
+      netAccruedSalary,
+      paymentStatus: settlement.paymentStatus || "pending",
+      paymentNotes: settlement.notes || "",
+      paidAt: settlement.paidAt || null,
+      progressPct: totalSessions > 0 ? Math.round((completedSessions / totalSessions) * 100) : 0,
+    });
+  }
+
+  // Sort session rows newest date first for Admin logs, or chronologically if exporting
+  sessionRows.sort((a, b) => {
+    const tA = a.startTime ? new Date(a.startTime).getTime() : 0;
+    const tB = b.startTime ? new Date(b.startTime).getTime() : 0;
+    return tB - tA || b.sessionId - a.sessionId;
+  });
+
+  const grandTotals = {
+    teachersCount: teacherSummaries.length,
+    sessionsCount: sessionRows.length,
+    completedSessions: teacherSummaries.reduce((sum, item) => sum + item.completedSessions, 0),
+    totalSessions: teacherSummaries.reduce((sum, item) => sum + item.totalSessions, 0),
+    attendancePendingSessions: teacherSummaries.reduce((sum, item) => sum + item.attendancePendingSessions, 0),
+    lateSessionsCount: teacherSummaries.reduce((sum, item) => sum + item.lateSessionsCount, 0),
+    earlyLeaveSessionsCount: teacherSummaries.reduce((sum, item) => sum + item.earlyLeaveSessionsCount, 0),
+    completedHours: Number(teacherSummaries.reduce((sum, item) => sum + item.completedHours, 0).toFixed(2)),
+    totalHours: Number(teacherSummaries.reduce((sum, item) => sum + item.totalHours, 0).toFixed(2)),
+    totalActualMinutes: sessionRows.reduce((sum, item) => sum + Number(item.actualDurationMinutes || 0), 0),
+    accruedSalary: teacherSummaries.reduce((sum, item) => sum + item.accruedSalary, 0),
+    bonusAmount: teacherSummaries.reduce((sum, item) => sum + item.bonusAmount, 0),
+    deductionAmount: teacherSummaries.reduce((sum, item) => sum + item.deductionAmount, 0),
+    netAccruedSalary: teacherSummaries.reduce((sum, item) => sum + item.netAccruedSalary, 0),
+    sessionsEarnedAmount: sessionRows.reduce((sum, item) => sum + Number(item.earnedAmount || 0), 0),
+    sessionsPlannedHours: Number(sessionRows.reduce((sum, item) => sum + Number(item.plannedDurationHours || 0), 0).toFixed(2)),
+  };
+
+  return {
+    generatedAt: new Date().toISOString(),
+    period: { from: from || null, to: to || null },
+    teacherSummaries,
+    sessions: sessionRows,
+    grandTotals,
+  };
 };

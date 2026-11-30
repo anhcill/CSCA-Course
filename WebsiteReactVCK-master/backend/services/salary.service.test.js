@@ -5,6 +5,7 @@ import {
   calculateSessionDurationHours,
   getAllTeachersSalaryOverview,
   getManagementPayrollReport,
+  getTeacherAttendancePayrollExportData,
   getTeacherSalaryDetail,
   isSessionCompleted,
   updateTeacherHourlyRate,
@@ -12,6 +13,7 @@ import {
   updateSessionSalaryParameters,
   updateTeacherSalarySettlement,
 } from "./salary.service.js";
+import { makeMultiSheetXlsx } from "./spreadsheetExport.service.js";
 
 test("management payroll report exposes source mappings and does not duplicate settlement adjustments", async () => {
   const db = {
@@ -398,4 +400,24 @@ test("admin can edit class override rate, session duration, and salary settlemen
   assert.equal(detail.summary.netAccruedSalary, 800000); // 750k + 100k - 50k
   assert.equal(detail.summary.paymentStatus, "paid");
   assert.equal(detail.settlement.notes, "Quyết toán lương qua VCB GD-9871");
+
+  // 5. Detailed attendance & payroll export data + 2-sheet XLSX generation
+  const exportData = await getTeacherAttendancePayrollExportData(
+    { teacherId: teacher.id, from: "2026-10-01", to: "2026-10-31" },
+    db,
+  );
+  assert.equal(exportData.teacherSummaries.length, 1);
+  assert.equal(exportData.sessions.length, 1);
+  assert.equal(exportData.sessions[0].plannedDateVn, "01/10/2026");
+  assert.equal(exportData.sessions[0].plannedDurationHours, 2.5);
+  assert.equal(exportData.sessions[0].earnedAmount, 750000);
+  assert.equal(exportData.grandTotals.netAccruedSalary, 800000);
+
+  const xlsxBuf = makeMultiSheetXlsx([
+    { name: "Tong hop luong GV", rows: [["GV", "Thuc linh"], ["teacher2", 800000]], highlightLastRow: true },
+    { name: "Chi tiet cham cong", rows: [["Ngay", "Tien"], ["01/10/2026", 750000]], highlightLastRow: true },
+  ]);
+  assert.equal(Buffer.isBuffer(xlsxBuf), true);
+  assert.equal(xlsxBuf.subarray(0, 2).toString("utf8"), "PK"); // Valid ZIP/XLSX signature
+  assert.equal(xlsxBuf.includes("xl/worksheets/sheet2.xml"), true);
 });
