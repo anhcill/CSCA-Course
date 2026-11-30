@@ -751,7 +751,7 @@ router.get("/teacher-salaries", ...adminOnly, async (req, res) => {
     const rateStatus = ["all", "assigned", "unassigned"].includes(req.query.rateStatus)
       ? req.query.rateStatus
       : "all";
-    const paymentStatus = ["all", "pending", "processing", "paid", "hold"].includes(req.query.paymentStatus)
+    const paymentStatus = ["all", "unpaid", "pending", "processing", "partial", "paid", "hold"].includes(req.query.paymentStatus)
       ? req.query.paymentStatus
       : "all";
     const overview = await getAllTeachersSalaryOverview({ query }, { search, rateStatus, paymentStatus });
@@ -809,7 +809,7 @@ router.get("/teacher-salaries/export", ...adminOnly, async (req, res) => {
     const rateStatus = ["all", "assigned", "unassigned"].includes(req.query.rateStatus)
       ? req.query.rateStatus
       : "all";
-    const paymentStatus = ["all", "pending", "processing", "paid", "hold"].includes(req.query.paymentStatus)
+    const paymentStatus = ["all", "unpaid", "pending", "processing", "partial", "paid", "hold"].includes(req.query.paymentStatus)
       ? req.query.paymentStatus
       : "all";
 
@@ -829,6 +829,7 @@ router.get("/teacher-salaries/export", ...adminOnly, async (req, res) => {
     const statusLabels = {
       pending: "Chưa thanh toán",
       processing: "Đang xử lý",
+      partial: "Thanh toán một phần",
       paid: "Đã thanh toán",
       hold: "Tạm giữ",
     };
@@ -854,10 +855,13 @@ router.get("/teacher-salaries/export", ...adminOnly, async (req, res) => {
         "Thưởng / Phụ cấp (VNĐ)",
         "Khấu trừ (VNĐ)",
         "Tổng thực lĩnh (VNĐ)",
+        "Đã thanh toán (VNĐ)",
+        "Còn nợ (VNĐ)",
         "Trạng thái thanh toán",
         "Hiển thị GV",
         "Ghi chú quyết toán",
         "Ngày thanh toán",
+        "Chứng từ CK",
       ],
       ...report.teacherSummaries.map((t, index) => [
         index + 1,
@@ -878,10 +882,13 @@ router.get("/teacher-salaries/export", ...adminOnly, async (req, res) => {
         t.bonusAmount,
         t.deductionAmount,
         t.netAccruedSalary,
+        t.paidAmount || 0,
+        t.remainingAmount || 0,
         statusLabels[t.paymentStatus] || t.paymentStatus,
         t.teacherRole === "admin" ? "Admin" : (t.salaryVisibleToTeacher ? "Đang mở" : "Đang khóa"),
         t.paymentNotes || "",
         t.paidAt ? new Date(t.paidAt).toLocaleDateString("vi-VN") : "",
+        t.proofUrl || "",
       ]),
       [
         "",
@@ -902,6 +909,9 @@ router.get("/teacher-salaries/export", ...adminOnly, async (req, res) => {
         gt.bonusAmount,
         gt.deductionAmount,
         gt.netAccruedSalary,
+        gt.paidAmount || 0,
+        gt.remainingAmount || 0,
+        "",
         "",
         "",
         "",

@@ -404,6 +404,15 @@ const parseTeacher = (payload, occurredAt) => {
   if (!Array.isArray(legacyIds) || legacyIds.length > 100) {
     throw new SyncValidationError("legacyTeacherSourceIds không hợp lệ");
   }
+  const rawHourlyRate = payload.hourlyRate ?? payload.hourly_rate ?? payload.partTimeUnitRate;
+  let hourlyRate = null;
+  if (rawHourlyRate !== undefined && rawHourlyRate !== null && rawHourlyRate !== "") {
+    const parsedRate = Number(rawHourlyRate);
+    if (!Number.isFinite(parsedRate) || parsedRate < 0 || parsedRate > 100000000) {
+      throw new SyncValidationError("hourlyRate không hợp lệ");
+    }
+    hourlyRate = parsedRate;
+  }
   return {
     teacherSourceId: sourceId(payload.teacherSourceId || payload.externalTeacherId, "teacherSourceId"),
     legacyTeacherSourceIds: legacyIds.map((id) => sourceId(id, "legacyTeacherSourceIds")),
@@ -413,6 +422,7 @@ const parseTeacher = (payload, occurredAt) => {
     phone: optionalText(payload.phone, 50, "phone"),
     position: optionalText(payload.position, 100, "position"),
     department: optionalText(payload.department, 100, "department"),
+    hourlyRate,
     status: enumValue(payload.accountStatus, ACCOUNT_STATUSES, "active", "accountStatus"),
     sourceUpdatedAt: sourceDate(payload, occurredAt),
   };
@@ -461,10 +471,12 @@ const syncTeacher = async (client, event) => {
            teacher_code = COALESCE($7, teacher_code),
            management_phone = COALESCE($8, management_phone),
            position = COALESCE($9, position),
-           department = COALESCE($10, department)
-       WHERE id = $11
-       RETURNING id, role, management_staff_source_id, management_display_name, lms_account_status, teacher_code, position, department, management_phone`,
-      [input.email, input.teacherSourceId, input.fullName, input.status, input.sourceUpdatedAt, locked, input.teacherCode, input.phone, input.position, input.department, user.id],
+           department = COALESCE($10, department),
+           hourly_rate = COALESCE($11, hourly_rate),
+           updated_at = NOW()
+       WHERE id = $12
+       RETURNING id, role, management_staff_source_id, management_display_name, lms_account_status, teacher_code, position, department, management_phone, hourly_rate`,
+      [input.email, input.teacherSourceId, input.fullName, input.status, input.sourceUpdatedAt, locked, input.teacherCode, input.phone, input.position, input.department, input.hourlyRate, user.id],
     );
     return { action: "teacher.synced", entityType: "user", entityId: Number(user.id), data: updated.rows[0] };
   }
@@ -475,10 +487,10 @@ const syncTeacher = async (client, event) => {
        (username, email, password_hash, role, email_verified, is_locked,
         management_staff_source_id, management_display_name, is_management_managed,
         lms_account_status, management_source_updated_at, lms_provisioned_at,
-        teacher_code, management_phone, position, department)
-     VALUES ($1, $2, NULL, 'creator', FALSE, $3, $4, $5, TRUE, $6, $7, NOW(), $8, $9, $10, $11)
-     RETURNING id, role, management_staff_source_id, management_display_name, lms_account_status, teacher_code, position, department, management_phone`,
-    [username, input.email, locked, input.teacherSourceId, input.fullName, input.status, input.sourceUpdatedAt, input.teacherCode, input.phone, input.position, input.department],
+        teacher_code, management_phone, position, department, hourly_rate)
+     VALUES ($1, $2, NULL, 'creator', FALSE, $3, $4, $5, TRUE, $6, $7, NOW(), $8, $9, $10, $11, COALESCE($12, 0))
+     RETURNING id, role, management_staff_source_id, management_display_name, lms_account_status, teacher_code, position, department, management_phone, hourly_rate`,
+    [username, input.email, locked, input.teacherSourceId, input.fullName, input.status, input.sourceUpdatedAt, input.teacherCode, input.phone, input.position, input.department, input.hourlyRate],
   );
   return { action: "teacher.synced", entityType: "user", entityId: Number(created.rows[0].id), data: created.rows[0] };
 };
@@ -601,7 +613,16 @@ const parseClass = (payload, occurredAt) => {
   };
 };
 
-const setClassTeacher = async (client, { liveClassId, teacher, teacherSourceId, teachingRole, status, sourceUpdatedAt }) => {
+const setClassTeacher = async (client, {
+  liveClassId,
+  teacher,
+  teacherSourceId,
+  teachingRole,
+  status,
+  sourceUpdatedAt,
+  hasHourlyRateOverride = false,
+  hourlyRateOverride = null,
+}) => {
   if (status === "active" && teachingRole === "lead") {
     const newerLead = await client.query(
       `SELECT id FROM class_teachers
@@ -614,16 +635,17 @@ const setClassTeacher = async (client, { liveClassId, teacher, teacherSourceId, 
   }
   const result = await client.query(
     `INSERT INTO class_teachers
-       (live_class_id, teacher_id, management_teacher_source_id, teaching_role, status, management_source_updated_at)
-     VALUES ($1, $2, $3, $4, $5, $6)
+       (live_class_id, teacher_id, management_teacher_source_id, teaching_role, status, management_source_updated_at, hourly_rate_override)
+     VALUES ($1, $2, $3, $4, $5, $6, CASE WHEN $7 THEN $8::numeric(12,2) ELSE NULL END)
      ON CONFLICT (live_class_id, teacher_id) DO UPDATE SET
        management_teacher_source_id = EXCLUDED.management_teacher_source_id,
        teaching_role = EXCLUDED.teaching_role, status = EXCLUDED.status,
-       management_source_updated_at = EXCLUDED.management_source_updated_at
+       management_source_updated_at = EXCLUDED.management_source_updated_at,
+       hourly_rate_override = CASE WHEN $7 THEN $8::numeric(12,2) ELSE class_teachers.hourly_rate_override END
      WHERE class_teachers.management_source_updated_at IS NULL
         OR class_teachers.management_source_updated_at <= EXCLUDED.management_source_updated_at
-     RETURNING id, live_class_id, teacher_id, teaching_role, status`,
-    [liveClassId, teacher.id, teacherSourceId, teachingRole, status, sourceUpdatedAt],
+     RETURNING id, live_class_id, teacher_id, teaching_role, status, hourly_rate_override`,
+    [liveClassId, teacher.id, teacherSourceId, teachingRole, status, sourceUpdatedAt, Boolean(hasHourlyRateOverride), hourlyRateOverride],
   );
   const mapping = result.rows[0];
   if (!mapping) return null;
@@ -1369,18 +1391,37 @@ export const syncCalendarSession = async (client, event) => {
 
 const syncClassTeacher = async (client, event) => {
   const payload = event.payload;
+  const hasHourlyRateOverride =
+    Object.prototype.hasOwnProperty.call(payload, "hourlyRateOverride") ||
+    Object.prototype.hasOwnProperty.call(payload, "compensationRate");
+  let hourlyRateOverride = null;
+  if (hasHourlyRateOverride) {
+    const rawOverride = payload.hourlyRateOverride !== undefined
+      ? payload.hourlyRateOverride
+      : payload.compensationRate;
+    if (rawOverride !== null && rawOverride !== undefined && rawOverride !== "") {
+      const parsedOverride = Number(rawOverride);
+      if (!Number.isFinite(parsedOverride) || parsedOverride < 0 || parsedOverride > 100000000) {
+        throw new SyncValidationError("hourlyRateOverride không hợp lệ");
+      }
+      hourlyRateOverride = parsedOverride > 0 ? parsedOverride : null;
+    }
+  }
   const input = {
     classSourceId: sourceId(payload.classSourceId, "classSourceId"),
     teacherSourceId: sourceId(payload.teacherSourceId || payload.externalTeacherId, "teacherSourceId"),
     teachingRole: enumValue(payload.teachingRole, TEACHING_ROLES, "co_teacher", "teachingRole"),
     status: enumValue(payload.status, new Set(["active", "revoked"]), "active", "status"),
     sourceUpdatedAt: sourceDate(payload, event.occurredAt),
+    hasHourlyRateOverride,
+    hourlyRateOverride,
   };
   const liveClass = await findClass(client, input.classSourceId);
   const teacher = await findTeacher(client, input.teacherSourceId);
   const row = await setClassTeacher(client, {
     liveClassId: liveClass.id, teacher, teacherSourceId: input.teacherSourceId,
     teachingRole: input.teachingRole, status: input.status, sourceUpdatedAt: input.sourceUpdatedAt,
+    hasHourlyRateOverride: input.hasHourlyRateOverride, hourlyRateOverride: input.hourlyRateOverride,
   });
   return { action: "class.teacher.synced", entityType: "live_class", entityId: Number(liveClass.id), data: row || { staleIgnored: true } };
 };

@@ -416,7 +416,7 @@ router.get("/dashboard-stats", protectRoute, requireTeacher, requirePermission("
          ORDER BY cs.start_time ASC`,
         scope.params,
       ),
-      getTeacherSalaryDetail(req.user.id),
+      canTeacherViewOwnSalary(req.user.id).then((allowed) => (allowed ? getTeacherSalaryDetail(req.user.id) : null)),
     ]);
 
     const classes = classesResult.rows.map(serializeClass);

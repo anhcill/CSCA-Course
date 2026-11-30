@@ -46,6 +46,7 @@ const PAYMENT_STATUS_LABELS = {
   all: "Tất cả trạng thái",
   pending: "Chưa thanh toán",
   processing: "Đang xử lý",
+  partial: "Thanh toán 1 phần",
   paid: "Đã thanh toán",
   hold: "Tạm giữ",
 };
@@ -55,7 +56,8 @@ export default function AdminTeacherSalaryPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [rateStatus, setRateStatus] = useState("all"); // all | assigned | unassigned
-  const [paymentStatus, setPaymentStatus] = useState("all"); // all | pending | processing | paid | hold
+  const [paymentStatus, setPaymentStatus] = useState("all"); // all | unpaid | pending | processing | partial | paid | hold
+  const [payoutViewTab, setPayoutViewTab] = useState("unpaid"); // unpaid | paid | all
   const [exportFrom, setExportFrom] = useState("");
   const [exportTo, setExportTo] = useState("");
   const [activeSection, setActiveSection] = useState("payroll"); // payroll | attendance | biometrics
@@ -139,7 +141,7 @@ export default function AdminTeacherSalaryPage() {
   const loadSalaries = useCallback(async () => {
     setLoading(true);
     try {
-      const response = await fetchAdminTeacherSalaries({ search, rateStatus, paymentStatus });
+      const response = await fetchAdminTeacherSalaries({ search, rateStatus, paymentStatus: "all" });
       setData(response?.data || { kpis: null, teachers: [] });
     } catch (error) {
       console.error("Error loading teacher salaries:", error);
@@ -147,7 +149,7 @@ export default function AdminTeacherSalaryPage() {
     } finally {
       setLoading(false);
     }
-  }, [search, rateStatus, paymentStatus]);
+  }, [search, rateStatus]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -389,12 +391,27 @@ export default function AdminTeacherSalaryPage() {
     unassignedHourlyRateCount: 0,
     totalAccruedSalary: 0,
     totalNetSalary: 0,
+    totalPaidAmount: 0,
+    totalRemainingDebt: 0,
     totalProjectedSalary: 0,
     totalCompletedHours: 0,
     totalCompletedSessions: 0,
     paidCount: 0,
+    partialCount: 0,
     pendingCount: 0,
   };
+
+  const { unpaidTeachers, paidTeachers, displayedTeachers } = useMemo(() => {
+    const all = data.teachers || [];
+    const unpaid = all.filter((t) => t.paymentStatus !== "paid" || Number(t.remainingAmount || 0) > 0);
+    const paid = all.filter((t) => t.paymentStatus === "paid" && Number(t.remainingAmount || 0) === 0);
+    const base = payoutViewTab === "unpaid" ? unpaid : payoutViewTab === "paid" ? paid : all;
+    const filtered = base.filter((t) => {
+      if (!paymentStatus || paymentStatus === "all") return true;
+      return t.paymentStatus === paymentStatus;
+    });
+    return { unpaidTeachers: unpaid, paidTeachers: paid, displayedTeachers: filtered };
+  }, [data.teachers, payoutViewTab, paymentStatus]);
 
   const displayedDetailClasses = useMemo(() => {
     if (!teacherDetail?.classes) return [];
@@ -408,6 +425,12 @@ export default function AdminTeacherSalaryPage() {
         return (
           <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-emerald-300">
             <FiCheck className="h-3 w-3" /> Đã thanh toán
+          </span>
+        );
+      case "partial":
+        return (
+          <span className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-[10px] font-bold text-indigo-700 dark:border-indigo-800/70 dark:bg-indigo-950/60 dark:text-indigo-300">
+            <FiClock className="h-3 w-3" /> Trả 1 phần (còn nợ)
           </span>
         );
       case "processing":
@@ -514,24 +537,34 @@ export default function AdminTeacherSalaryPage() {
         <div className="min-w-0 rounded-2xl sm:rounded-3xl border border-white/85 bg-white/95 p-3.5 sm:p-4 shadow-[0_6px_24px_rgba(20,60,100,0.06)] dark:border-slate-800 dark:bg-slate-900/95 dark:shadow-none">
           <div className="flex items-center justify-between gap-2">
             <span className="truncate text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              Thực chi quyết toán
+              Công nợ lương còn lại
             </span>
-            <span className="flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400">
+            <span className={`flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-xl ${
+              Number(kpis.totalRemainingDebt || 0) > 0
+                ? "bg-amber-50 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400"
+                : "bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400"
+            }`}>
               <FiTrendingUp className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
             </span>
           </div>
-          <p className="mt-2 truncate font-mono text-base sm:text-xl font-black tabular-nums text-blue-600 dark:text-sky-400">
-            {formatVnd(kpis.totalNetSalary)}
+          <p className={`mt-2 truncate font-mono text-base sm:text-xl font-black tabular-nums ${
+            Number(kpis.totalRemainingDebt || 0) > 0
+              ? "text-rose-600 dark:text-rose-400"
+              : "text-emerald-600 dark:text-emerald-400"
+          }`}>
+            {formatVnd(kpis.totalRemainingDebt ?? kpis.totalNetSalary)}
           </p>
           <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
-            Sau thưởng & khấu trừ
+            {Number(kpis.totalRemainingDebt || 0) === 0 && Number(kpis.totalPaidAmount || 0) > 0
+              ? `Đã chuyển sạch: ${formatVnd(kpis.totalPaidAmount)}`
+              : `Đã chuyển: ${formatVnd(kpis.totalPaidAmount || 0)} / ${formatVnd(kpis.totalNetSalary)}`}
           </p>
         </div>
 
         <div className="min-w-0 rounded-2xl sm:rounded-3xl border border-white/85 bg-white/95 p-3.5 sm:p-4 shadow-[0_6px_24px_rgba(20,60,100,0.06)] dark:border-slate-800 dark:bg-slate-900/95 dark:shadow-none">
           <div className="flex items-center justify-between gap-2">
             <span className="truncate text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              Tiến độ chi trả
+              Tiến độ thanh toán
             </span>
             <span className="flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-xl bg-purple-50 text-purple-600 dark:bg-purple-950/60 dark:text-purple-400">
               <FiCheckCircle className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
@@ -542,11 +575,13 @@ export default function AdminTeacherSalaryPage() {
               {kpis.paidCount}
             </span>
             <span className="truncate text-[11px] font-bold text-slate-400">
-              / {kpis.totalTeachersCount} đã trả
+              / {kpis.totalTeachersCount} sạch nợ
             </span>
           </div>
           <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
-            Còn {kpis.pendingCount} chưa quyết toán
+            {(kpis.partialCount || 0) > 0
+              ? `${kpis.partialCount} trả 1 phần · ${Math.max(0, kpis.pendingCount - kpis.partialCount)} chưa trả`
+              : `Còn ${kpis.pendingCount} GV cần thanh toán`}
           </p>
         </div>
 
@@ -710,6 +745,73 @@ export default function AdminTeacherSalaryPage() {
             </div>
           </div>
 
+          {/* Sub-Tabs: Need Payment vs Paid Complete vs All */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-slate-200/80 bg-white/95 p-2 dark:border-slate-800 dark:bg-slate-900/95">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setPayoutViewTab("unpaid");
+                  setPaymentStatus("all");
+                }}
+                className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+                  payoutViewTab === "unpaid"
+                    ? "bg-amber-500 text-white shadow-xs"
+                    : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+                }`}
+              >
+                <FiClock className="h-3.5 w-3.5" />
+                <span>Cần thanh toán &amp; Đang nợ</span>
+                <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-black leading-none ${
+                  payoutViewTab === "unpaid"
+                    ? "bg-white text-amber-700"
+                    : "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
+                }`}>
+                  {unpaidTeachers.length}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setPayoutViewTab("paid");
+                  setPaymentStatus("all");
+                }}
+                className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+                  payoutViewTab === "paid"
+                    ? "bg-emerald-600 text-white shadow-xs"
+                    : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+                }`}
+              >
+                <FiCheckCircle className="h-3.5 w-3.5" />
+                <span>Đã thanh toán xong</span>
+                <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-black leading-none ${
+                  payoutViewTab === "paid"
+                    ? "bg-white text-emerald-700"
+                    : "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
+                }`}>
+                  {paidTeachers.length}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setPayoutViewTab("all")}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition ${
+                  payoutViewTab === "all"
+                    ? "bg-slate-800 text-white shadow-xs dark:bg-slate-200 dark:text-slate-900"
+                    : "text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
+                }`}
+              >
+                <span>Tất cả ({(data.teachers || []).length})</span>
+              </button>
+            </div>
+
+            <span className="px-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              Thưởng, khấu trừ và chuyển khoản được đồng bộ trực tiếp từ <strong>Moly Internal</strong>.
+            </span>
+          </div>
+
           {/* Filter Toolbar */}
           <div className="flex flex-col gap-2.5 rounded-2xl border border-slate-200/80 bg-white/90 p-3 md:flex-row md:items-center md:justify-between dark:border-slate-800 dark:bg-slate-900/90">
             <div className="relative w-full md:w-72">
@@ -736,12 +838,20 @@ export default function AdminTeacherSalaryPage() {
 
               <select
                 value={paymentStatus}
-                onChange={(e) => setPaymentStatus(e.target.value)}
+                onChange={(e) => {
+                  const nextStatus = e.target.value;
+                  setPaymentStatus(nextStatus);
+                  if (nextStatus === "paid") setPayoutViewTab("paid");
+                  else if (nextStatus === "pending" || nextStatus === "processing" || nextStatus === "partial" || nextStatus === "hold") {
+                    setPayoutViewTab("unpaid");
+                  }
+                }}
                 className="rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-2 text-xs font-medium text-slate-800 focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100"
               >
                 <option value="all">Tất cả thanh toán</option>
                 <option value="pending">Chưa thanh toán</option>
                 <option value="processing">Đang xử lý</option>
+                <option value="partial">Trả 1 phần (còn nợ)</option>
                 <option value="paid">Đã thanh toán</option>
                 <option value="hold">Tạm giữ</option>
               </select>
@@ -793,7 +903,7 @@ export default function AdminTeacherSalaryPage() {
                     <th className="px-3 py-2.5 text-center">Giờ dạy</th>
                     <th className="px-3 py-2.5 text-right">Lương dạy</th>
                     <th className="px-3 py-2.5 text-right">Thưởng / Phạt</th>
-                    <th className="px-3 py-2.5 text-right">Thực lĩnh</th>
+                    <th className="px-3 py-2.5 text-right">Đã trả / Còn nợ</th>
                     <th className="px-3 py-2.5 text-center">Trạng thái</th>
                     <th className="px-3 py-2.5 text-center">Hiển thị GV</th>
                     <th className="px-3 py-2.5 pr-4 text-right">Thao tác</th>
@@ -811,14 +921,18 @@ export default function AdminTeacherSalaryPage() {
                         />
                       </td>
                     </tr>
-                  ) : data.teachers.length === 0 ? (
+                  ) : displayedTeachers.length === 0 ? (
                     <tr>
                       <td colSpan={11} className="py-12 text-center text-slate-400 dark:text-slate-500">
-                        Không tìm thấy giảng viên nào phù hợp.
+                        {payoutViewTab === "unpaid"
+                          ? "Sạch công nợ! Không có giảng viên nào đang chờ thanh toán."
+                          : payoutViewTab === "paid"
+                            ? "Chưa có giảng viên nào ở mục Đã thanh toán xong."
+                            : "Không tìm thấy giảng viên nào phù hợp."}
                       </td>
                     </tr>
                   ) : (
-                    data.teachers.map((t) => {
+                    displayedTeachers.map((t) => {
                       const roleBadge =
                         t.role === "admin"
                           ? "bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-800/70"
@@ -914,12 +1028,44 @@ export default function AdminTeacherSalaryPage() {
                             )}
                           </td>
 
-                          <td className="px-3 py-2.5 text-right font-mono text-xs sm:text-sm font-black text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
-                            {formatVnd(t.netAccruedSalary)}
+                          <td className="px-3 py-2.5 text-right font-mono whitespace-nowrap">
+                            <p className="text-xs font-black text-slate-900 dark:text-white">
+                              {formatVnd(t.netAccruedSalary)}
+                            </p>
+                            {Number(t.remainingAmount || 0) === 0 && (t.isCleared || Number(t.paidAmount || 0) > 0) ? (
+                              <span className="mt-0.5 inline-block text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+                                Sạch nợ · Đã trả {formatVnd(t.paidAmount ?? t.netAccruedSalary)}
+                              </span>
+                            ) : Number(t.paidAmount || 0) > 0 ? (
+                              <span className="mt-0.5 inline-block text-[10px] font-bold text-amber-600 dark:text-amber-400">
+                                Đã trả {formatVnd(t.paidAmount)} · Nợ {formatVnd(t.remainingAmount)}
+                              </span>
+                            ) : (
+                              <span className="mt-0.5 inline-block text-[10px] font-semibold text-rose-600 dark:text-rose-400">
+                                Còn nợ: {formatVnd(t.remainingAmount ?? t.netAccruedSalary)}
+                              </span>
+                            )}
                           </td>
 
                           <td className="px-3 py-2.5 text-center whitespace-nowrap">
-                            {renderPaymentBadge(t.paymentStatus)}
+                            <div className="inline-flex flex-col items-center gap-1">
+                              {renderPaymentBadge(t.paymentStatus)}
+                              {t.paidAt && (
+                                <span className="font-mono text-[10px] text-slate-400">
+                                  {new Date(t.paidAt).toLocaleDateString("vi-VN")}
+                                </span>
+                              )}
+                              {t.proofUrl && (
+                                <a
+                                  href={t.proofUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-[10px] font-bold text-blue-600 hover:underline dark:text-sky-400"
+                                >
+                                  Xem bill CK
+                                </a>
+                              )}
+                            </div>
                           </td>
 
                           <td className="px-3 py-2.5 text-center whitespace-nowrap">
@@ -1709,112 +1855,222 @@ export default function AdminTeacherSalaryPage() {
                   )}
                 </div>
               ) : detailTab === "settlement" ? (
-                /* TAB 2: QUYẾT TOÁN & ĐIỀU CHỈNH THÙ LAO */
-                <form onSubmit={handleSaveSettlement} className="mx-auto max-w-2xl space-y-4">
-                  <div className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-800/40 space-y-1">
+                /* TAB 2: ĐỐI SOÁT QUYẾT TOÁN & LỊCH SỬ THANH TOÁN ĐỒNG BỘ TỪ MOLY INTERNAL */
+                <div className="mx-auto max-w-3xl space-y-4">
+                  <div className="rounded-2xl border border-blue-200/80 bg-blue-50/70 p-4 dark:border-blue-900/60 dark:bg-blue-950/25 space-y-1">
                     <h4 className="flex items-center gap-2 text-sm font-black text-slate-900 dark:text-white">
                       <FiSliders className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-                      Điều chỉnh quyết toán & thanh toán
+                      Quyết toán &amp; Lịch sử chi trả (đồng bộ từ Moly Internal)
                     </h4>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Ghi nhận thưởng, phụ cấp, khấu trừ và cập nhật trạng thái chi trả cho giảng viên.
+                    <p className="text-xs text-slate-600 dark:text-slate-300">
+                      Mức thưởng, khấu trừ, chuyển khoản và chứng từ bill được thực hiện tại <strong>Moly Internal</strong> rồi đồng bộ tự động sang CSCA Course. Khi đã trả hết công nợ, giảng viên sẽ chuyển sang mục <strong>Đã thanh toán xong</strong>.
                     </p>
                   </div>
 
-                  <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-                    <div>
-                      <label className="mb-1.5 block text-xs font-bold text-slate-700 dark:text-slate-300">
-                        Thưởng / Phụ cấp (VNĐ)
-                      </label>
-                      <input
-                        type="number"
-                        min="0"
-                        step="10000"
-                        value={bonusInput}
-                        onChange={(e) => setBonusInput(e.target.value)}
-                        placeholder="0"
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-2 font-mono text-xs font-bold text-emerald-600 focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800/80 dark:text-emerald-400"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="mb-1.5 block text-xs font-bold text-slate-700 dark:text-slate-300">
-                        Khấu trừ / Phạt (VNĐ)
-                      </label>
-                      <input
-                        type="number"
-                        min="0"
-                        step="10000"
-                        value={deductionInput}
-                        onChange={(e) => setDeductionInput(e.target.value)}
-                        placeholder="0"
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-2 font-mono text-xs font-bold text-rose-600 focus:border-rose-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800/80 dark:text-rose-400"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold text-slate-700 dark:text-slate-300">
-                      Trạng thái thanh toán
-                    </label>
-                    <select
-                      value={settlementStatusInput}
-                      onChange={(e) => setSettlementStatusInput(e.target.value)}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-2.5 text-xs font-bold text-slate-800 focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100"
-                    >
-                      <option value="pending">Chưa thanh toán</option>
-                      <option value="processing">Đang xử lý thanh toán</option>
-                      <option value="paid">Đã thanh toán hoàn tất</option>
-                      <option value="hold">Tạm giữ chi trả</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold text-slate-700 dark:text-slate-300">
-                      Ghi chú quyết toán & chuyển khoản
-                    </label>
-                    <textarea
-                      rows={3}
-                      value={notesInput}
-                      onChange={(e) => setNotesInput(e.target.value)}
-                      placeholder="Ví dụ: Đã chuyển khoản qua VCB ngày 20/10; Thưởng hỗ trợ học viên ôn thi..."
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50/80 p-3 text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100"
-                    />
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 text-xs dark:border-emerald-800/80 dark:bg-emerald-950/40">
-                    <div>
-                      <p className="font-bold text-emerald-900 dark:text-emerald-300">
-                        Thực nhận dự kiến sau lưu
+                  {/* Settlement Balance Breakdown */}
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    <div className="rounded-2xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
+                      <p className="text-[10px] font-bold uppercase text-slate-400">Tổng thực lĩnh</p>
+                      <p className="mt-1 font-mono text-sm font-black text-slate-900 dark:text-white">
+                        {formatVnd(teacherDetail.summary.netAccruedSalary)}
                       </p>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                        {formatVnd(teacherDetail.summary.accruedSalary)} + {formatVnd(bonusInput)} −{" "}
-                        {formatVnd(deductionInput)}
+                      <p className="mt-0.5 text-[10px] text-slate-500">
+                        +{formatVnd(teacherDetail.summary.bonusAmount)} / -{formatVnd(teacherDetail.summary.deductionAmount)}
                       </p>
                     </div>
-                    <p className="font-mono text-lg font-black text-emerald-700 dark:text-emerald-300">
-                      {formatVnd(
-                        Math.max(
-                          0,
-                          Number(teacherDetail.summary.accruedSalary || 0) +
-                            Number(bonusInput || 0) -
-                            Number(deductionInput || 0),
-                        ),
+                    <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-3 dark:border-emerald-900/50 dark:bg-emerald-950/30">
+                      <p className="text-[10px] font-bold uppercase text-emerald-700 dark:text-emerald-400">Đã thanh toán</p>
+                      <p className="mt-1 font-mono text-sm font-black text-emerald-700 dark:text-emerald-300">
+                        {formatVnd(teacherDetail.summary.paidAmount || 0)}
+                      </p>
+                      <p className="mt-0.5 text-[10px] text-slate-500">
+                        {teacherDetail.settlement?.paidAt
+                          ? `Gần nhất: ${new Date(teacherDetail.settlement.paidAt).toLocaleDateString("vi-VN")}`
+                          : "Chưa phát sinh chi trả"}
+                      </p>
+                    </div>
+                    <div className={`rounded-2xl border p-3 ${
+                      Number(teacherDetail.summary.remainingAmount || 0) > 0
+                        ? "border-rose-200 bg-rose-50/60 dark:border-rose-900/50 dark:bg-rose-950/30"
+                        : "border-emerald-200 bg-emerald-50/40 dark:border-emerald-900/50 dark:bg-emerald-950/20"
+                    }`}>
+                      <p className="text-[10px] font-bold uppercase text-slate-500 dark:text-slate-400">Còn nợ chưa trả</p>
+                      <p className={`mt-1 font-mono text-sm font-black ${
+                        Number(teacherDetail.summary.remainingAmount || 0) > 0
+                          ? "text-rose-600 dark:text-rose-400"
+                          : "text-emerald-600 dark:text-emerald-400"
+                      }`}>
+                        {formatVnd(teacherDetail.summary.remainingAmount ?? teacherDetail.summary.netAccruedSalary)}
+                      </p>
+                      <p className="mt-0.5 text-[10px] text-slate-500">
+                        {Number(teacherDetail.summary.remainingAmount || 0) === 0 ? "Sạch công nợ" : "Chưa thanh toán đủ"}
+                      </p>
+                    </div>
+                    <div className="rounded-2xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
+                      <p className="text-[10px] font-bold uppercase text-slate-400">Trạng thái &amp; Chứng từ</p>
+                      <div className="mt-1">{renderPaymentBadge(teacherDetail.summary.paymentStatus)}</div>
+                      {teacherDetail.settlement?.proofUrl && (
+                        <a
+                          href={teacherDetail.settlement.proofUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="mt-1 inline-block text-[11px] font-bold text-blue-600 hover:underline dark:text-sky-400"
+                        >
+                          Mở ảnh bill CK →
+                        </a>
                       )}
-                    </p>
+                    </div>
                   </div>
 
-                  <div className="flex justify-end pt-1">
-                    <button
-                      type="submit"
-                      disabled={savingSettlement}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-50"
-                    >
-                      <FiSave className="h-3.5 w-3.5" />
-                      <span>{savingSettlement ? "Đang lưu..." : "Lưu quyết toán"}</span>
-                    </button>
+                  {/* Payment History Table */}
+                  <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <h5 className="text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                        Lịch sử chuyển lương đã nhận từ Moly Internal ({(teacherDetail.paymentHistory || []).length})
+                      </h5>
+                    </div>
+                    {(teacherDetail.paymentHistory || []).length === 0 ? (
+                      <p className="py-3 text-xs text-slate-400">
+                        Chưa có đợt chuyển khoản nào được đồng bộ từ Moly Internal.
+                      </p>
+                    ) : (
+                      <div className="overflow-x-auto">
+                        <table className="min-w-full divide-y divide-slate-100 text-left text-xs dark:divide-slate-800">
+                          <thead className="bg-slate-50/90 text-[10px] font-bold uppercase text-slate-500 dark:bg-slate-800/70 dark:text-slate-400">
+                            <tr>
+                              <th className="px-2.5 py-2">Ngày chuyển</th>
+                              <th className="px-2.5 py-2">Mã chứng từ</th>
+                              <th className="px-2.5 py-2 text-right">Tiền mặt</th>
+                              <th className="px-2.5 py-2 text-right">Cấn ứng</th>
+                              <th className="px-2.5 py-2 text-right">Còn nợ sau đợt</th>
+                              <th className="px-2.5 py-2">Ghi chú / Nội dung CK</th>
+                              <th className="px-2.5 py-2 text-center">Ảnh Bill CK</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
+                            {teacherDetail.paymentHistory.map((item) => (
+                              <tr key={item.id || item.externalPaymentId}>
+                                <td className="whitespace-nowrap px-2.5 py-2 font-mono">
+                                  {item.paidAt ? new Date(item.paidAt).toLocaleString("vi-VN") : "—"}
+                                </td>
+                                <td className="whitespace-nowrap px-2.5 py-2 font-mono font-bold text-slate-700 dark:text-slate-200">
+                                  {item.receiptCode || item.transferReference || "—"}
+                                </td>
+                                <td className="whitespace-nowrap px-2.5 py-2 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                                  {formatVnd(item.cashAmount)}
+                                </td>
+                                <td className="whitespace-nowrap px-2.5 py-2 text-right font-mono text-amber-600 dark:text-amber-400">
+                                  {formatVnd(item.advanceAppliedAmount)}
+                                </td>
+                                <td className="whitespace-nowrap px-2.5 py-2 text-right font-mono font-bold">
+                                  {formatVnd(item.remainingAfter)}
+                                </td>
+                                <td className="px-2.5 py-2 text-slate-600 dark:text-slate-300">
+                                  {item.notes || "—"}
+                                </td>
+                                <td className="whitespace-nowrap px-2.5 py-2 text-center">
+                                  {item.proofUrl ? (
+                                    <a
+                                      href={item.proofUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2 py-1 text-[10px] font-bold text-blue-700 hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/60 dark:text-sky-300"
+                                    >
+                                      Xem bill
+                                    </a>
+                                  ) : (
+                                    <span className="text-[11px] text-slate-400">—</span>
+                                  )}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
                   </div>
-                </form>
+
+                  {/* Collapsible Web Fallback Form (for emergency inspection/adjustment only) */}
+                  <details className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-900/60">
+                    <summary className="cursor-pointer select-none text-xs font-bold text-slate-600 dark:text-slate-300">
+                      Điều chỉnh khẩn trực tiếp trên Web (khuyến nghị sửa &amp; chuyển tại Moly Internal để đồng bộ quỹ)
+                    </summary>
+                    <form onSubmit={handleSaveSettlement} className="mt-4 space-y-4">
+                      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                        <div>
+                          <label className="mb-1.5 block text-xs font-bold text-slate-700 dark:text-slate-300">
+                            Thưởng / Phụ cấp (VNĐ)
+                          </label>
+                          <input
+                            type="number"
+                            min="0"
+                            step="10000"
+                            value={bonusInput}
+                            onChange={(e) => setBonusInput(e.target.value)}
+                            placeholder="0"
+                            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs font-bold text-emerald-600 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-emerald-400"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="mb-1.5 block text-xs font-bold text-slate-700 dark:text-slate-300">
+                            Khấu trừ / Phạt (VNĐ)
+                          </label>
+                          <input
+                            type="number"
+                            min="0"
+                            step="10000"
+                            value={deductionInput}
+                            onChange={(e) => setDeductionInput(e.target.value)}
+                            placeholder="0"
+                            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs font-bold text-rose-600 focus:border-rose-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-rose-400"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="mb-1.5 block text-xs font-bold text-slate-700 dark:text-slate-300">
+                          Trạng thái thanh toán
+                        </label>
+                        <select
+                          value={settlementStatusInput}
+                          onChange={(e) => setSettlementStatusInput(e.target.value)}
+                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold text-slate-800 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                        >
+                          <option value="pending">Chưa thanh toán</option>
+                          <option value="processing">Đang xử lý thanh toán</option>
+                          <option value="partial">Thanh toán một phần (còn nợ)</option>
+                          <option value="paid">Đã thanh toán hoàn tất</option>
+                          <option value="hold">Tạm giữ chi trả</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="mb-1.5 block text-xs font-bold text-slate-700 dark:text-slate-300">
+                          Ghi chú quyết toán &amp; chuyển khoản
+                        </label>
+                        <textarea
+                          rows={3}
+                          value={notesInput}
+                          onChange={(e) => setNotesInput(e.target.value)}
+                          placeholder="Ví dụ: Đã chuyển khoản qua VCB ngày 20/10; Thưởng hỗ trợ học viên ôn thi..."
+                          className="w-full rounded-xl border border-slate-200 bg-white p-3 text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                        />
+                      </div>
+
+                      <div className="flex justify-end pt-1">
+                        <button
+                          type="submit"
+                          disabled={savingSettlement}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-50"
+                        >
+                          <FiSave className="h-3.5 w-3.5" />
+                          <span>{savingSettlement ? "Đang lưu..." : "Lưu quyết toán"}</span>
+                        </button>
+                      </div>
+                    </form>
+                  </details>
+                </div>
               ) : (
                 /* TAB 3: PHIẾU LƯƠNG IN ẤN */
                 <div className="mx-auto max-w-2xl space-y-5 rounded-2xl border border-slate-200 bg-white p-5 sm:p-7 text-slate-800 shadow-xs dark:border-slate-800 dark:bg-slate-950 dark:text-slate-200">
@@ -1894,9 +2150,21 @@ export default function AdminTeacherSalaryPage() {
                       <span className="font-sans">3. Khấu trừ:</span>
                       <span>-{formatVnd(teacherDetail.summary.deductionAmount)}</span>
                     </div>
-                    <div className="flex justify-between gap-4 border-t border-slate-200 pt-2 text-base font-black text-emerald-600 dark:border-slate-700 dark:text-emerald-400">
+                    <div className="flex justify-between gap-4 border-t border-slate-200 pt-2 text-base font-black text-slate-900 dark:border-slate-700 dark:text-white">
                       <span className="font-sans">TỔNG THỰC LĨNH:</span>
                       <span>{formatVnd(teacherDetail.summary.netAccruedSalary)}</span>
+                    </div>
+                    <div className="flex justify-between gap-4 text-emerald-600 dark:text-emerald-400">
+                      <span className="font-sans">4. Đã thanh toán / cấn trừ:</span>
+                      <span className="font-bold">-{formatVnd(teacherDetail.summary.paidAmount || 0)}</span>
+                    </div>
+                    <div className={`flex justify-between gap-4 border-t border-dashed border-slate-200 pt-2 text-sm font-black dark:border-slate-700 ${
+                      Number(teacherDetail.summary.remainingAmount || 0) > 0
+                        ? "text-rose-600 dark:text-rose-400"
+                        : "text-emerald-600 dark:text-emerald-400"
+                    }`}>
+                      <span className="font-sans">5. CÒN NỢ CHƯA THANH TOÁN:</span>
+                      <span>{formatVnd(teacherDetail.summary.remainingAmount ?? teacherDetail.summary.netAccruedSalary)}</span>
                     </div>
                   </div>
 

@@ -23,6 +23,10 @@ const PAYMENT_STATUS_META = {
     label: "Đã thanh toán",
     className: "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-emerald-300",
   },
+  partial: {
+    label: "Thanh toán 1 phần",
+    className: "border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-800/70 dark:bg-indigo-950/60 dark:text-indigo-300",
+  },
   processing: {
     label: "Đang xử lý",
     className: "border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-800/70 dark:bg-blue-950/60 dark:text-sky-300",
@@ -44,9 +48,11 @@ export default function TeacherSalarySection({ salaryData, onRefresh, refreshing
   const [showFormulaModal, setShowFormulaModal] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
 
-  const { summary, settlement, teacher, classes = [] } = salaryData || {};
+  const { summary, settlement, teacher, classes = [], paymentHistory = [] } = salaryData || {};
   const hourlyRate = Number(summary?.hourlyRate || 0);
   const netSalary = Number(summary?.netAccruedSalary ?? summary?.accruedSalary ?? 0);
+  const paidAmount = Number(summary?.paidAmount ?? settlement?.paidAmount ?? 0);
+  const remainingAmount = Number(summary?.remainingAmount ?? settlement?.remainingAmount ?? Math.max(0, netSalary - paidAmount));
   const paymentMeta = PAYMENT_STATUS_META[summary?.paymentStatus] || PAYMENT_STATUS_META.pending;
 
   const toggleClassExpand = (classId) => {
@@ -168,6 +174,13 @@ export default function TeacherSalarySection({ salaryData, onRefresh, refreshing
             {(summary.bonusAmount > 0 || summary.deductionAmount > 0)
               ? ` · +${formatVnd(summary.bonusAmount)} / -${formatVnd(summary.deductionAmount)}`
               : ""}
+          </p>
+          <p className="mt-0.5 truncate text-[11px] font-bold text-white/95">
+            {remainingAmount === 0 && paidAmount > 0
+              ? `Đã chuyển xong ${formatVnd(paidAmount)} · Sạch công nợ`
+              : paidAmount > 0
+                ? `Đã nhận ${formatVnd(paidAmount)} · Còn ${formatVnd(remainingAmount)}`
+                : "Chưa chuyển thanh toán"}
           </p>
         </div>
 
@@ -511,16 +524,78 @@ export default function TeacherSalarySection({ salaryData, onRefresh, refreshing
               </div>
               <div className="flex items-center justify-between border-t border-slate-100 pt-2 dark:border-slate-800">
                 <span className="font-black text-slate-900 dark:text-white">Thực lĩnh</span>
-                <span className="font-mono text-sm font-black text-emerald-600 dark:text-emerald-400">
+                <span className="font-mono text-sm font-black text-slate-900 dark:text-white">
                   {formatVnd(netSalary)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500 dark:text-slate-400">Đã thanh toán / cấn ứng</span>
+                <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                  {formatVnd(paidAmount)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between border-t border-dashed border-slate-100 pt-2 dark:border-slate-800">
+                <span className="font-black text-slate-900 dark:text-white">Còn chưa thanh toán</span>
+                <span className={`font-mono text-sm font-black ${
+                  remainingAmount > 0
+                    ? "text-rose-600 dark:text-rose-400"
+                    : "text-emerald-600 dark:text-emerald-400"
+                }`}>
+                  {formatVnd(remainingAmount)}
                 </span>
               </div>
             </div>
 
+            {settlement?.paidAt && (
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Cập nhật chi trả gần nhất: <strong className="font-mono">{new Date(settlement.paidAt).toLocaleString("vi-VN")}</strong>
+              </p>
+            )}
+
             {settlement?.notes && (
               <div className="rounded-xl bg-slate-50 p-2.5 text-[11px] text-slate-600 dark:bg-slate-800/70 dark:text-slate-300">
-                <p className="font-bold text-slate-500 dark:text-slate-400">Ghi chú quyết toán:</p>
+                <p className="font-bold text-slate-500 dark:text-slate-400">Ghi chú quyết toán (Moly Internal):</p>
                 <p className="mt-0.5 leading-relaxed">{settlement.notes}</p>
+              </div>
+            )}
+
+            {paymentHistory.length > 0 && (
+              <div className="space-y-1.5 border-t border-slate-100 pt-2.5 dark:border-slate-800">
+                <p className="text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Lịch sử đã nhận lương ({paymentHistory.length})
+                </p>
+                <div className="space-y-1.5">
+                  {paymentHistory.map((item) => (
+                    <div key={item.id || item.externalPaymentId} className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-2 text-[11px] dark:border-slate-800 dark:bg-slate-800/60">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400">
+                          +{formatVnd(item.cashAmount + item.advanceAppliedAmount)}
+                        </span>
+                        <span className="font-mono text-[10px] text-slate-400">
+                          {item.paidAt ? new Date(item.paidAt).toLocaleDateString("vi-VN") : "—"}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 truncate text-slate-600 dark:text-slate-300">
+                        {item.receiptCode ? `${item.receiptCode} · ` : ""}{item.notes || "Thanh toán lương"}
+                      </p>
+                      <div className="mt-1 flex items-center justify-between gap-2 text-[10px]">
+                        <span className="text-slate-500 dark:text-slate-400">
+                          Còn nợ sau đợt: <strong className="font-mono">{formatVnd(item.remainingAfter)}</strong>
+                        </span>
+                        {item.proofUrl && (
+                          <a
+                            href={item.proofUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-bold text-blue-600 hover:underline dark:text-sky-400"
+                          >
+                            Xem ảnh bill CK →
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
           </div>

@@ -914,3 +914,105 @@ test("teacher source takeover preserves the LMS user and rejects unrelated sourc
     "SELECT management_staff_source_id FROM users WHERE email='teacher-conflict@example.test'",
   )).rows[0].management_staff_source_id, "teacher-source-conflict-old");
 });
+
+test("teacher.upserted syncs hourly_rate and class.teacher.assigned manages hourly_rate_override cleanly", async (t) => {
+  const db = new PGlite();
+  t.after(() => db.close());
+  await db.exec(await fs.readFile("database/schema.sql", "utf8"));
+  const registry = await fs.readFile("run_sql.js", "utf8");
+  const migrations = [...registry.matchAll(/"database\/migrations\/[^"]+\.sql"/g)].map((match) => JSON.parse(match[0]));
+  for (const migration of migrations) await db.exec(await fs.readFile(migration, "utf8"));
+
+  await applyManagementEvent(db, {
+    eventId: "evt-teacher-rate-1",
+    eventType: "teacher.upserted",
+    occurredAt: new Date("2026-10-16T01:00:00Z"),
+    payload: {
+      teacherSourceId: "teacher-rate-sync",
+      fullName: "Thầy Lương Hệ Thống",
+      email: "teacher-rate-sync@example.test",
+      hourlyRate: 400000,
+      accountStatus: "active",
+      sourceUpdatedAt: "2026-10-16T01:00:00Z",
+    },
+  });
+
+  const teacherRow = (await db.query(
+    "SELECT id, hourly_rate FROM users WHERE management_staff_source_id='teacher-rate-sync'",
+  )).rows[0];
+  assert.equal(Number(teacherRow.hourly_rate), 400000);
+
+  await applyManagementEvent(db, {
+    eventId: "evt-teacher-rate-2",
+    eventType: "teacher.upserted",
+    occurredAt: new Date("2026-10-16T02:00:00Z"),
+    payload: {
+      teacherSourceId: "teacher-rate-sync",
+      fullName: "Thầy Lương Hệ Thống",
+      email: "teacher-rate-sync@example.test",
+      hourlyRate: 450000,
+      accountStatus: "active",
+      sourceUpdatedAt: "2026-10-16T02:00:00Z",
+    },
+  });
+  assert.equal(
+    Number((await db.query("SELECT hourly_rate FROM users WHERE id=$1", [teacherRow.id])).rows[0].hourly_rate),
+    450000,
+  );
+
+  const course = (await db.query(
+    `INSERT INTO courses(name,title,slug,author_id,external_course_id,is_published,is_management_managed)
+     VALUES ('Course Rate','Course Rate','course-rate',$1,'course-rate-sync',TRUE,TRUE) RETURNING id`,
+    [teacherRow.id],
+  )).rows[0];
+  const liveClass = (await db.query(
+    `INSERT INTO live_classes
+       (title,course_id,instructor_id,status,management_class_source_id,management_course_source_id,
+        management_source_updated_at,management_approval_status)
+     VALUES ('Lớp Đồng Bộ Lương',$1,$2,'active','class-rate-sync','course-rate-sync',NOW(),'approved')
+     RETURNING id`,
+    [course.id, teacherRow.id],
+  )).rows[0];
+
+  await applyManagementEvent(db, {
+    eventId: "evt-assign-override",
+    eventType: "class.teacher.assigned",
+    occurredAt: new Date("2026-10-16T03:00:00Z"),
+    payload: {
+      classSourceId: "class-rate-sync",
+      teacherSourceId: "teacher-rate-sync",
+      teachingRole: "lead",
+      status: "active",
+      hourlyRateOverride: 550000,
+      sourceUpdatedAt: "2026-10-16T03:00:00Z",
+    },
+  });
+  assert.equal(
+    Number((await db.query(
+      "SELECT hourly_rate_override FROM class_teachers WHERE live_class_id=$1 AND teacher_id=$2",
+      [liveClass.id, teacherRow.id],
+    )).rows[0].hourly_rate_override),
+    550000,
+  );
+
+  await applyManagementEvent(db, {
+    eventId: "evt-assign-clear-override",
+    eventType: "class.teacher.assigned",
+    occurredAt: new Date("2026-10-16T04:00:00Z"),
+    payload: {
+      classSourceId: "class-rate-sync",
+      teacherSourceId: "teacher-rate-sync",
+      teachingRole: "lead",
+      status: "active",
+      hourlyRateOverride: null,
+      sourceUpdatedAt: "2026-10-16T04:00:00Z",
+    },
+  });
+  assert.equal(
+    (await db.query(
+      "SELECT hourly_rate_override FROM class_teachers WHERE live_class_id=$1 AND teacher_id=$2",
+      [liveClass.id, teacherRow.id],
+    )).rows[0].hourly_rate_override,
+    null,
+  );
+});

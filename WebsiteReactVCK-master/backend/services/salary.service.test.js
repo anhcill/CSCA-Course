@@ -421,3 +421,267 @@ test("admin can edit class override rate, session duration, and salary settlemen
   assert.equal(xlsxBuf.subarray(0, 2).toString("utf8"), "PK"); // Valid ZIP/XLSX signature
   assert.equal(xlsxBuf.includes("xl/worksheets/sheet2.xml"), true);
 });
+
+test("internal partial and full payouts sync debt, history, proof URL, and re-open debt on new sessions", async () => {
+  const db = new PGlite();
+  await db.exec(`
+    CREATE TABLE users (
+      id BIGSERIAL PRIMARY KEY,
+      username VARCHAR(100) NOT NULL,
+      email VARCHAR(255) NOT NULL,
+      avatar_url TEXT,
+      role VARCHAR(50) NOT NULL DEFAULT 'creator',
+      hourly_rate NUMERIC(12, 2) NOT NULL DEFAULT 0,
+      salary_visible_to_teacher BOOLEAN NOT NULL DEFAULT TRUE,
+      salary_visibility_updated_at TIMESTAMPTZ,
+      management_staff_source_id VARCHAR(128),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE student_profiles (
+      user_id BIGINT PRIMARY KEY REFERENCES users(id),
+      full_name VARCHAR(255)
+    );
+    CREATE TABLE courses (
+      id BIGSERIAL PRIMARY KEY,
+      title VARCHAR(255),
+      name VARCHAR(255),
+      external_course_id VARCHAR(128),
+      management_source_updated_at TIMESTAMPTZ
+    );
+    CREATE TABLE live_classes (
+      id BIGSERIAL PRIMARY KEY,
+      course_id BIGINT REFERENCES courses(id),
+      title VARCHAR(255) NOT NULL,
+      instructor_id BIGINT REFERENCES users(id),
+      status VARCHAR(50) NOT NULL DEFAULT 'active',
+      hourly_rate_override NUMERIC(12, 2),
+      management_course_source_id VARCHAR(128),
+      management_class_source_id VARCHAR(128),
+      management_source_updated_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE class_teachers (
+      id BIGSERIAL PRIMARY KEY,
+      live_class_id BIGINT NOT NULL REFERENCES live_classes(id),
+      teacher_id BIGINT NOT NULL REFERENCES users(id),
+      teaching_role VARCHAR(30) NOT NULL DEFAULT 'lead',
+      status VARCHAR(30) NOT NULL DEFAULT 'active',
+      hourly_rate_override NUMERIC(12, 2),
+      management_teacher_source_id VARCHAR(128),
+      UNIQUE (live_class_id, teacher_id)
+    );
+    CREATE TABLE class_sessions (
+      id BIGSERIAL PRIMARY KEY,
+      live_class_id BIGINT NOT NULL REFERENCES live_classes(id),
+      title VARCHAR(255) NOT NULL,
+      start_time TIMESTAMPTZ NOT NULL,
+      end_time TIMESTAMPTZ NOT NULL,
+      status VARCHAR(50) NOT NULL DEFAULT 'ended',
+      duration_hours NUMERIC(4, 2),
+      is_payable BOOLEAN NOT NULL DEFAULT TRUE,
+      management_session_source_id VARCHAR(128),
+      management_source_updated_at TIMESTAMPTZ,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE teacher_salary_settlements (
+      id BIGSERIAL PRIMARY KEY,
+      teacher_id BIGINT NOT NULL REFERENCES users(id),
+      period VARCHAR(40) NOT NULL DEFAULT 'all',
+      bonus_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+      deduction_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+      paid_amount NUMERIC(14, 2) NOT NULL DEFAULT 0,
+      advance_applied_amount NUMERIC(14, 2) NOT NULL DEFAULT 0,
+      remaining_amount NUMERIC(14, 2) NOT NULL DEFAULT 0,
+      payment_status VARCHAR(50) NOT NULL DEFAULT 'pending',
+      notes TEXT,
+      paid_at TIMESTAMPTZ,
+      proof_url TEXT,
+      proof_file_name VARCHAR(300),
+      last_payment_reference VARCHAR(120),
+      source_system VARCHAR(50),
+      source_updated_at TIMESTAMPTZ,
+      settled_by BIGINT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      CONSTRAINT uq_teacher_salary_settlement_period UNIQUE (teacher_id, period)
+    );
+    CREATE TABLE teacher_salary_payments (
+      id BIGSERIAL PRIMARY KEY,
+      teacher_id BIGINT NOT NULL REFERENCES users(id),
+      external_payment_id VARCHAR(80),
+      period VARCHAR(40) NOT NULL DEFAULT 'all',
+      cash_amount NUMERIC(14, 2) NOT NULL DEFAULT 0,
+      advance_applied_amount NUMERIC(14, 2) NOT NULL DEFAULT 0,
+      total_settled_amount NUMERIC(14, 2) NOT NULL DEFAULT 0,
+      bonus_amount NUMERIC(14, 2) NOT NULL DEFAULT 0,
+      deduction_amount NUMERIC(14, 2) NOT NULL DEFAULT 0,
+      remaining_after NUMERIC(14, 2) NOT NULL DEFAULT 0,
+      payment_status VARCHAR(50) NOT NULL DEFAULT 'paid',
+      payment_method VARCHAR(50),
+      transfer_reference VARCHAR(120),
+      receipt_code VARCHAR(50),
+      notes TEXT,
+      proof_url TEXT,
+      proof_file_name VARCHAR(300),
+      paid_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE UNIQUE INDEX uq_teacher_salary_payments_external_id
+      ON teacher_salary_payments (external_payment_id)
+      WHERE external_payment_id IS NOT NULL;
+  `);
+
+  const teacher = (await db.query(
+    `INSERT INTO users (username, email, role, hourly_rate, management_staff_source_id)
+     VALUES ('gv_sync', 'gv_sync@example.com', 'creator', 250000, 'emp-sync-01') RETURNING id`,
+  )).rows[0];
+  const cls = (await db.query(
+    `INSERT INTO live_classes (title, instructor_id) VALUES ('CSCA Sync Class', $1) RETURNING id`,
+    [teacher.id],
+  )).rows[0];
+  await db.query(
+    `INSERT INTO class_sessions (live_class_id, title, start_time, end_time, status, duration_hours)
+     VALUES
+       ($1, 'Buổi 1', '2026-10-05T11:00:00Z', '2026-10-05T13:00:00Z', 'ended', 2),
+       ($1, 'Buổi 2', '2026-10-07T11:00:00Z', '2026-10-07T13:00:00Z', 'ended', 2)`,
+    [cls.id],
+  );
+
+  // 1. Internal pushes partial payment (600k cash out of 1,100k net after +200k bonus - 100k deduction)
+  await updateTeacherSalarySettlement({
+    teacherId: teacher.id,
+    period: "T10/2026",
+    bonusAmount: 200000,
+    deductionAmount: 100000,
+    paidAmount: 600000,
+    advanceAppliedAmount: 0,
+    remainingAmount: 500000,
+    paymentStatus: "partial",
+    notes: "Chuyển đợt 1 T10",
+    paidAt: "2026-10-20T09:00:00Z",
+    proofUrl: "https://res.cloudinary.com/demo/image/upload/v1/bill1.jpg",
+    proofFileName: "bill1.jpg",
+    lastPaymentReference: "UNC-001",
+    sourceSystem: "internal_management",
+    sourceUpdatedAt: "2026-10-20T09:00:00Z",
+    paymentEvent: {
+      externalPaymentId: "pay-1",
+      period: "T10/2026",
+      cashAmount: 600000,
+      advanceAppliedAmount: 0,
+      totalSettledAmount: 600000,
+      bonusAmount: 200000,
+      deductionAmount: 100000,
+      remainingAfter: 500000,
+      paymentStatus: "partial",
+      paymentMethod: "BankTransfer",
+      transferReference: "UNC-001",
+      receiptCode: "CL-20261020-001",
+      notes: "Chuyển đợt 1 T10",
+      proofUrl: "https://res.cloudinary.com/demo/image/upload/v1/bill1.jpg",
+      proofFileName: "bill1.jpg",
+      paidAt: "2026-10-20T09:00:00Z",
+    },
+    actorId: null,
+    db,
+  });
+
+  let overview = await getAllTeachersSalaryOverview(db, {});
+  assert.equal(overview.kpis.totalNetSalary, 1100000);
+  assert.equal(overview.kpis.totalPaidAmount, 600000);
+  assert.equal(overview.kpis.totalRemainingDebt, 500000);
+  assert.equal(overview.kpis.partialCount, 1);
+  assert.equal(overview.kpis.paidCount, 0);
+  assert.equal(overview.teachers[0].paymentStatus, "partial");
+  assert.equal(overview.teachers[0].isCleared, false);
+  assert.equal(overview.teachers[0].proofUrl, "https://res.cloudinary.com/demo/image/upload/v1/bill1.jpg");
+
+  // 2. Internal completes remaining 500k -> Course debt becomes 0 & status becomes 'paid'
+  await updateTeacherSalarySettlement({
+    teacherId: teacher.id,
+    period: "T10/2026",
+    bonusAmount: 200000,
+    deductionAmount: 100000,
+    paidAmount: 1100000,
+    advanceAppliedAmount: 0,
+    remainingAmount: 0,
+    paymentStatus: "paid",
+    notes: "Chuyển tất toán đợt 2",
+    paidAt: "2026-10-30T10:00:00Z",
+    proofUrl: "https://res.cloudinary.com/demo/image/upload/v1/bill2.jpg",
+    proofFileName: "bill2.jpg",
+    lastPaymentReference: "UNC-002",
+    sourceSystem: "internal_management",
+    sourceUpdatedAt: "2026-10-30T10:00:00Z",
+    paymentEvent: {
+      externalPaymentId: "pay-2",
+      period: "T10/2026",
+      cashAmount: 500000,
+      advanceAppliedAmount: 0,
+      totalSettledAmount: 500000,
+      bonusAmount: 200000,
+      deductionAmount: 100000,
+      remainingAfter: 0,
+      paymentStatus: "paid",
+      paymentMethod: "BankTransfer",
+      transferReference: "UNC-002",
+      receiptCode: "CL-20261030-002",
+      notes: "Chuyển tất toán đợt 2",
+      proofUrl: "https://res.cloudinary.com/demo/image/upload/v1/bill2.jpg",
+      proofFileName: "bill2.jpg",
+      paidAt: "2026-10-30T10:00:00Z",
+    },
+    actorId: null,
+    db,
+  });
+
+  // Re-sending same externalPaymentId with updated proof does not duplicate history
+  await updateTeacherSalarySettlement({
+    teacherId: teacher.id,
+    paidAmount: 1100000,
+    remainingAmount: 0,
+    paymentStatus: "paid",
+    proofUrl: "https://res.cloudinary.com/demo/image/upload/v1/bill2-updated.jpg",
+    proofFileName: "bill2-updated.jpg",
+    sourceSystem: "internal_management",
+    sourceUpdatedAt: "2026-10-30T10:05:00Z",
+    paymentEvent: {
+      externalPaymentId: "pay-2",
+      period: "T10/2026",
+      cashAmount: 500000,
+      advanceAppliedAmount: 0,
+      totalSettledAmount: 500000,
+      remainingAfter: 0,
+      paymentStatus: "paid",
+      proofUrl: "https://res.cloudinary.com/demo/image/upload/v1/bill2-updated.jpg",
+      proofFileName: "bill2-updated.jpg",
+      paidAt: "2026-10-30T10:00:00Z",
+    },
+    actorId: null,
+    db,
+  });
+
+  overview = await getAllTeachersSalaryOverview(db, {});
+  assert.equal(overview.kpis.totalRemainingDebt, 0);
+  assert.equal(overview.kpis.paidCount, 1);
+  assert.equal(overview.teachers[0].paymentStatus, "paid");
+  assert.equal(overview.teachers[0].isCleared, true);
+
+  let detail = await getTeacherSalaryDetail(teacher.id, db);
+  assert.equal(detail.paymentHistory.length, 2);
+  assert.equal(detail.paymentHistory[0].proofUrl, "https://res.cloudinary.com/demo/image/upload/v1/bill2-updated.jpg");
+
+  // 3. New taught session (+500k) re-opens remaining debt automatically to 'partial'
+  await db.query(
+    `INSERT INTO class_sessions (live_class_id, title, start_time, end_time, status, duration_hours)
+     VALUES ($1, 'Buổi 3 mới', '2026-11-02T11:00:00Z', '2026-11-02T13:00:00Z', 'ended', 2)`,
+    [cls.id],
+  );
+  detail = await getTeacherSalaryDetail(teacher.id, db);
+  assert.equal(detail.summary.netAccruedSalary, 1600000);
+  assert.equal(detail.summary.paidAmount, 1100000);
+  assert.equal(detail.summary.remainingAmount, 500000);
+  assert.equal(detail.summary.paymentStatus, "partial");
+  assert.equal(detail.summary.isCleared, false);
+});

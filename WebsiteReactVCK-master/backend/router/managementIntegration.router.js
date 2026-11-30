@@ -122,24 +122,144 @@ router.post("/payroll/teacher-costs/query", requireManagementIntegration, async 
   }
 });
 
+const parseOptionalNonNegativeMoney = (value) => {
+  if (value === undefined || value === null || value === "") return undefined;
+  const num = Number(value);
+  return Number.isFinite(num) && num >= 0 ? num : NaN;
+};
+
+const parseProofUrl = (value) => {
+  if (value === undefined) return undefined;
+  if (value === null || value === "") return null;
+  if (typeof value !== "string") return false;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (trimmed.length > 1000 || !/^https?:\/\/\S+$/i.test(trimmed)) return false;
+  return trimmed;
+};
+
+const parsePaymentEvent = (rawEvent, fallbackPeriod, fallbackStatus, fallbackPaidAt) => {
+  if (rawEvent === undefined || rawEvent === null) return null;
+  if (!isPlainObject(rawEvent)) return false;
+  const externalPaymentId = normalizedText(rawEvent.externalPaymentId, 80);
+  if (!externalPaymentId) return false;
+
+  const cashAmount = parseOptionalNonNegativeMoney(rawEvent.cashAmount ?? 0);
+  const advanceAppliedAmount = parseOptionalNonNegativeMoney(rawEvent.advanceAppliedAmount ?? 0);
+  const totalSettledAmount = parseOptionalNonNegativeMoney(
+    rawEvent.totalSettledAmount ?? ((Number(cashAmount) || 0) + (Number(advanceAppliedAmount) || 0)),
+  );
+  const bonusAmount = parseOptionalNonNegativeMoney(rawEvent.bonusAmount ?? 0);
+  const deductionAmount = parseOptionalNonNegativeMoney(rawEvent.deductionAmount ?? 0);
+  const remainingAfter = parseOptionalNonNegativeMoney(rawEvent.remainingAfter ?? 0);
+  const paymentStatus = normalizedText(rawEvent.paymentStatus ?? fallbackStatus, 40)?.toLowerCase();
+  const period = rawEvent.period === undefined || rawEvent.period === null || rawEvent.period === ""
+    ? fallbackPeriod
+    : normalizedText(rawEvent.period, 40);
+  const proofUrl = parseProofUrl(rawEvent.proofUrl);
+  const paidAt = rawEvent.paidAt === undefined || rawEvent.paidAt === null || rawEvent.paidAt === ""
+    ? fallbackPaidAt
+    : parseDate(rawEvent.paidAt);
+
+  if (Number.isNaN(cashAmount) || Number.isNaN(advanceAppliedAmount) || Number.isNaN(totalSettledAmount)
+    || Number.isNaN(bonusAmount) || Number.isNaN(deductionAmount) || Number.isNaN(remainingAfter)
+    || !period || !["pending", "processing", "partial", "paid", "hold"].includes(paymentStatus)
+    || proofUrl === false
+    || (rawEvent.paidAt !== undefined && rawEvent.paidAt !== null && rawEvent.paidAt !== "" && !paidAt)) {
+    return false;
+  }
+
+  const notes = rawEvent.notes === undefined || rawEvent.notes === null ? "" : String(rawEvent.notes).trim();
+  if (notes.length > 2000) return false;
+
+  return {
+    externalPaymentId,
+    period,
+    cashAmount: cashAmount ?? 0,
+    advanceAppliedAmount: advanceAppliedAmount ?? 0,
+    totalSettledAmount: totalSettledAmount ?? 0,
+    bonusAmount: bonusAmount ?? 0,
+    deductionAmount: deductionAmount ?? 0,
+    remainingAfter: remainingAfter ?? 0,
+    paymentStatus,
+    paymentMethod: normalizedText(rawEvent.paymentMethod ?? "", 50) || null,
+    transferReference: normalizedText(rawEvent.transferReference ?? "", 120) || null,
+    receiptCode: normalizedText(rawEvent.receiptCode ?? "", 50) || null,
+    notes,
+    proofUrl: proofUrl ?? null,
+    proofFileName: rawEvent.proofFileName ? normalizedText(String(rawEvent.proofFileName), 300) : null,
+    paidAt: paidAt || new Date(),
+  };
+};
+
 const parsePayrollSettlement = (body) => {
   if (!isPlainObject(body)) return null;
-  const teacherLmsId = Number(body.teacherLmsId);
+  const rawTeacherLmsId = body.teacherLmsId === undefined || body.teacherLmsId === null || body.teacherLmsId === ""
+    ? null : Number(body.teacherLmsId);
+  const teacherSourceId = body.teacherSourceId === undefined || body.teacherSourceId === null || body.teacherSourceId === ""
+    ? null : normalizedText(String(body.teacherSourceId), 128);
+  if ((rawTeacherLmsId === null && !teacherSourceId)
+    || (rawTeacherLmsId !== null && (!Number.isSafeInteger(rawTeacherLmsId) || rawTeacherLmsId <= 0))
+    || (body.teacherSourceId !== undefined && body.teacherSourceId !== null && body.teacherSourceId !== "" && !teacherSourceId)) {
+    return null;
+  }
+
   const period = body.period === undefined || body.period === null || body.period === ""
     ? "all" : normalizedText(body.period, 40);
-  const bonusAmount = Number(body.bonusAmount ?? 0);
-  const deductionAmount = Number(body.deductionAmount ?? 0);
+  const bonusAmount = parseOptionalNonNegativeMoney(body.bonusAmount);
+  const deductionAmount = parseOptionalNonNegativeMoney(body.deductionAmount);
+  const paidAmount = parseOptionalNonNegativeMoney(body.paidAmount);
+  const advanceAppliedAmount = parseOptionalNonNegativeMoney(body.advanceAppliedAmount);
+  const remainingAmount = parseOptionalNonNegativeMoney(body.remainingAmount);
   const paymentStatus = normalizedText(body.paymentStatus ?? "pending", 40)?.toLowerCase();
-  const notes = body.notes === undefined || body.notes === null ? "" : String(body.notes).trim();
-  const paidAt = body.paidAt === undefined || body.paidAt === null || body.paidAt === ""
-    ? null : parseDate(body.paidAt);
-  if (!Number.isSafeInteger(teacherLmsId) || teacherLmsId <= 0 || !period
-    || !Number.isFinite(bonusAmount) || bonusAmount < 0
-    || !Number.isFinite(deductionAmount) || deductionAmount < 0
-    || !["pending", "processing", "paid", "hold"].includes(paymentStatus)
-    || notes.length > 2000
-    || (body.paidAt !== undefined && body.paidAt !== null && body.paidAt !== "" && !paidAt)) return null;
-  return { teacherLmsId, period, bonusAmount, deductionAmount, paymentStatus, notes, paidAt };
+  const notes = body.notes === undefined ? undefined : (body.notes === null ? "" : String(body.notes).trim());
+  const paidAt = body.paidAt === undefined ? undefined : (body.paidAt === null || body.paidAt === "" ? null : parseDate(body.paidAt));
+  const sourceUpdatedAt = body.sourceUpdatedAt === undefined || body.sourceUpdatedAt === null || body.sourceUpdatedAt === ""
+    ? undefined : parseDate(body.sourceUpdatedAt);
+  const proofUrl = parseProofUrl(body.proofUrl);
+  const proofFileName = body.proofFileName === undefined ? undefined
+    : (body.proofFileName === null || body.proofFileName === "" ? null : normalizedText(String(body.proofFileName), 300));
+  const lastPaymentReference = body.lastPaymentReference === undefined ? undefined
+    : (body.lastPaymentReference === null || body.lastPaymentReference === "" ? null : normalizedText(String(body.lastPaymentReference), 120));
+  const sourceSystem = body.sourceSystem === undefined || body.sourceSystem === null || body.sourceSystem === ""
+    ? "internal_management"
+    : normalizedText(String(body.sourceSystem), 50);
+
+  if (!period || !sourceSystem
+    || Number.isNaN(bonusAmount) || Number.isNaN(deductionAmount)
+    || Number.isNaN(paidAmount) || Number.isNaN(advanceAppliedAmount) || Number.isNaN(remainingAmount)
+    || !["pending", "processing", "partial", "paid", "hold"].includes(paymentStatus)
+    || (notes !== undefined && notes.length > 2000)
+    || (body.paidAt !== undefined && body.paidAt !== null && body.paidAt !== "" && !paidAt)
+    || (body.sourceUpdatedAt !== undefined && body.sourceUpdatedAt !== null && body.sourceUpdatedAt !== "" && !sourceUpdatedAt)
+    || proofUrl === false
+    || (body.proofFileName !== undefined && body.proofFileName !== null && body.proofFileName !== "" && !proofFileName)
+    || (body.lastPaymentReference !== undefined && body.lastPaymentReference !== null && body.lastPaymentReference !== "" && !lastPaymentReference)) {
+    return null;
+  }
+
+  const paymentEvent = parsePaymentEvent(body.paymentEvent, period, paymentStatus, paidAt ?? null);
+  if (paymentEvent === false) return null;
+
+  return {
+    teacherLmsId: rawTeacherLmsId,
+    teacherSourceId,
+    period,
+    bonusAmount,
+    deductionAmount,
+    paidAmount,
+    advanceAppliedAmount,
+    remainingAmount,
+    paymentStatus,
+    notes,
+    paidAt,
+    proofUrl,
+    proofFileName,
+    lastPaymentReference,
+    sourceSystem,
+    sourceUpdatedAt,
+    paymentEvent,
+  };
 };
 
 // Finance administrators can update the same settlement record used by the LMS
@@ -150,14 +270,38 @@ router.post("/payroll/teacher-settlements/update", requireManagementIntegration,
   const client = await getClient();
   try {
     await client.query("BEGIN");
+    let targetTeacherId = settlement.teacherLmsId;
+    if (!targetTeacherId && settlement.teacherSourceId) {
+      const lookup = await client.query(
+        `SELECT id FROM users
+         WHERE LOWER(COALESCE(management_staff_source_id, '')) = LOWER($1)
+         ORDER BY id ASC LIMIT 1`,
+        [settlement.teacherSourceId],
+      );
+      targetTeacherId = lookup.rows[0]?.id ? Number(lookup.rows[0].id) : null;
+    }
+    if (!targetTeacherId) {
+      await client.query("ROLLBACK");
+      return res.status(404).json(errorBody("Không tìm thấy giáo viên trên LMS để đồng bộ quyết toán", "TEACHER_NOT_FOUND"));
+    }
+
     const updated = await updateTeacherSalarySettlement({
-      teacherId: settlement.teacherLmsId,
+      teacherId: targetTeacherId,
       period: settlement.period,
       bonusAmount: settlement.bonusAmount,
       deductionAmount: settlement.deductionAmount,
+      paidAmount: settlement.paidAmount,
+      advanceAppliedAmount: settlement.advanceAppliedAmount,
+      remainingAmount: settlement.remainingAmount,
       paymentStatus: settlement.paymentStatus,
       notes: settlement.notes,
       paidAt: settlement.paidAt,
+      proofUrl: settlement.proofUrl,
+      proofFileName: settlement.proofFileName,
+      lastPaymentReference: settlement.lastPaymentReference,
+      sourceSystem: settlement.sourceSystem,
+      sourceUpdatedAt: settlement.sourceUpdatedAt,
+      paymentEvent: settlement.paymentEvent,
       actorId: null,
       db: client,
     });
