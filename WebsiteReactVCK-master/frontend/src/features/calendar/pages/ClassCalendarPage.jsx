@@ -1,7 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useParams, useOutletContext } from "react-router-dom";
+import { useLocation, useNavigate, useParams, useOutletContext } from "react-router-dom";
 import toast from "react-hot-toast";
-import { Plus, X } from "lucide-react";
+import {
+  CalendarDays,
+  Filter,
+  Layers,
+  PanelRightClose,
+  PanelRightOpen,
+  Plus,
+  X,
+} from "lucide-react";
 import { useAuthContext } from "../../../context/AuthContext";
 import { isTeacherRole } from "../../../constants/roles";
 import { fetchMyLiveSchedule, fetchAssignments, getLiveSessionAccess } from "../../api/lmsClient";
@@ -13,8 +21,8 @@ import ScheduleWeeklyTimetable from "../components/ScheduleWeeklyTimetable";
 import ScheduleMiniCalendar from "../components/ScheduleMiniCalendar";
 import ScheduleUpcomingEvents from "../components/ScheduleUpcomingEvents";
 import ScheduleTodayList from "../components/ScheduleTodayList";
-import ScheduleMottoCard from "../components/ScheduleMottoCard";
 
+import CalendarDayView from "../components/CalendarDayView";
 import CalendarMonthView from "../components/CalendarMonthView";
 import CalendarListView from "../components/CalendarListView";
 import SessionDetailModal from "../components/SessionDetailModal";
@@ -22,6 +30,7 @@ import AssignmentSubmissionsModal from "../components/AssignmentSubmissionsModal
 import CreateScheduleModal from "../components/CreateScheduleModal";
 import { subscribeToCalendarChanges } from "../calendarSync";
 import { closeReservedMeeting, getMeetingWindowState, openReservedMeeting, reserveMeetingWindow } from "../../liveClass/utils/meetingLaunch";
+import { findOverlappingSessionIds } from "../utils/calendarEventLayout.js";
 
 function getSessionUiState(session) {
   const now = Date.now();
@@ -34,21 +43,29 @@ function getSessionUiState(session) {
 }
 
 export default function ClassCalendarPage() {
+  const location = useLocation();
   const navigate = useNavigate();
   const { courseId, classId } = useParams();
   const outletContext = useOutletContext();
   const { authUser } = useAuthContext();
-  const isTeacher = isTeacherRole(authUser?.role);
   const isAdmin = authUser?.role === "admin";
-  const canManageFixedSchedule = isAdmin;
+  const isAdminStudentPreview = isAdmin
+    && !location.pathname.startsWith("/lms/teach")
+    && !location.pathname.startsWith("/lms/teacher")
+    && !location.pathname.startsWith("/admin");
+  const isTeacher = !isAdminStudentPreview && isTeacherRole(authUser?.role);
+  const canManageFixedSchedule = isAdmin && !isAdminStudentPreview;
 
   const [currentDate, setCurrentDate] = useState(new Date());
-  const [viewMode, setViewMode] = useState("week"); // "week" (Google Calendar 7-day strip on mobile / 7-col grid on desktop) | "month" | "list"
+  const [viewMode, setViewMode] = useState("week"); // "day" | "week" | "month" | "list"
   const [sessions, setSessions] = useState([]);
   const [assignments, setAssignments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState("");
   const [selectedCalendarClassId, setSelectedCalendarClassId] = useState(() => (classId ? String(classId) : "all"));
+  const [showSideRail, setShowSideRail] = useState(() => (
+    typeof window !== "undefined" ? window.innerWidth >= 1536 : false
+  ));
 
   const [selectedEvent, setSelectedEvent] = useState(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -169,7 +186,6 @@ export default function ClassCalendarPage() {
     return [...map.entries()].map(([id, title]) => ({ id, title }));
   }, [allEvents]);
 
-  // Reset filter to "all" if the selected class is no longer in the dataset
   useEffect(() => {
     if (
       !classId
@@ -190,6 +206,33 @@ export default function ClassCalendarPage() {
     () => calendarClasses.find((cls) => cls.id === selectedCalendarClassId) || null,
     [calendarClasses, selectedCalendarClassId],
   );
+
+  // Quick week stats for the header
+  const weekSummary = useMemo(() => {
+    const d = new Date(currentDate);
+    const day = d.getDay();
+    const diffToMonday = day === 0 ? -6 : 1 - day;
+    const monday = new Date(d);
+    monday.setDate(d.getDate() + diffToMonday);
+    monday.setHours(0, 0, 0, 0);
+    const weekStart = monday.getTime();
+    const weekEnd = weekStart + 7 * 24 * 60 * 60 * 1000;
+
+    const weekSessions = [];
+    let weekDeadlines = 0;
+    for (const ev of visibleEvents) {
+      const time = new Date(ev.start_time || ev.due_date).getTime();
+      if (time < weekStart || time >= weekEnd) continue;
+      if (ev.eventType === "SESSION") weekSessions.push(ev);
+      else weekDeadlines += 1;
+    }
+    const overlappingIds = findOverlappingSessionIds(weekSessions);
+    return {
+      sessionsCount: weekSessions.length,
+      deadlinesCount: weekDeadlines,
+      overlappingCount: overlappingIds.size,
+    };
+  }, [visibleEvents, currentDate]);
 
   const handleJoinSession = async (session) => {
     const meetingWindowState = getMeetingWindowState(session);
@@ -218,7 +261,8 @@ export default function ClassCalendarPage() {
 
   const handlePrev = () => {
     const d = new Date(currentDate);
-    if (viewMode === "week") d.setDate(d.getDate() - 7);
+    if (viewMode === "day") d.setDate(d.getDate() - 1);
+    else if (viewMode === "week") d.setDate(d.getDate() - 7);
     else if (viewMode === "month") d.setMonth(d.getMonth() - 1);
     else d.setDate(d.getDate() - 7);
     setCurrentDate(d);
@@ -226,14 +270,20 @@ export default function ClassCalendarPage() {
 
   const handleNext = () => {
     const d = new Date(currentDate);
-    if (viewMode === "week") d.setDate(d.getDate() + 7);
-    else if (viewMode === "month") d.setMonth(d.getMonth() - 1);
+    if (viewMode === "day") d.setDate(d.getDate() + 1);
+    else if (viewMode === "week") d.setDate(d.getDate() + 7);
+    else if (viewMode === "month") d.setMonth(d.getMonth() + 1);
     else d.setDate(d.getDate() + 7);
     setCurrentDate(d);
   };
 
   const handleToday = () => {
     setCurrentDate(new Date());
+  };
+
+  const handleJumpToDay = (date) => {
+    setCurrentDate(date);
+    setViewMode("day");
   };
 
   if (loading) {
@@ -265,33 +315,57 @@ export default function ClassCalendarPage() {
     : basePath;
 
   return (
-    <div className="min-h-full w-full overflow-x-clip p-3 sm:p-4 xl:px-4 xl:py-3 dark:bg-slate-950 dark:text-slate-100">
-      <div className="mx-auto max-w-[1440px] min-w-0">
-        {/* Top Action & Class Filter Bar */}
-        {((!classId && calendarClasses.length > 1) || canManageFixedSchedule || isTeacher) && (
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            {!classId && calendarClasses.length > 1 ? (
-              <div className="flex min-w-0 flex-1 items-center gap-2 sm:flex-initial">
-                <label
-                  htmlFor="calendar-class-filter"
-                  className="hidden sm:inline shrink-0 text-xs font-bold text-[#102f63] dark:text-slate-300"
-                >
-                  Lớp:
-                </label>
-                <select
-                  id="calendar-class-filter"
-                  aria-label="Lọc theo lớp học"
-                  value={selectedCalendarClassId}
-                  onChange={(e) => setSelectedCalendarClassId(e.target.value)}
-                  className="min-w-0 max-w-full flex-1 sm:flex-initial sm:max-w-[260px] rounded-xl border border-white/85 bg-white/90 px-3 py-2 text-xs font-bold text-[#102f63] shadow-sm outline-none backdrop-blur focus:border-blue-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                >
-                  <option value="all">Tất cả lớp ({calendarClasses.length})</option>
-                  {calendarClasses.map((cls) => (
-                    <option key={cls.id} value={cls.id}>
-                      {cls.title}
-                    </option>
-                  ))}
-                </select>
+    <div className="min-h-full w-full overflow-x-clip p-3 sm:p-4 xl:px-5 xl:py-4 dark:bg-slate-950 dark:text-slate-100">
+      <div className="mx-auto max-w-[1600px] min-w-0 space-y-3">
+        {/* Compact Unified Workspace Header */}
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white shadow-sm shadow-blue-600/20 dark:bg-sky-600">
+              <CalendarDays className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-lg sm:text-xl font-black tracking-tight text-slate-900 dark:text-white">
+                  {isTeacher ? "Lịch giảng dạy" : "Lịch học của tôi"}
+                </h1>
+                <span className="inline-flex items-center rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-[11px] font-bold text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
+                  Tuần này: {weekSummary.sessionsCount} buổi
+                  {weekSummary.deadlinesCount > 0 ? ` · ${weekSummary.deadlinesCount} hạn nộp` : ""}
+                </span>
+                {weekSummary.overlappingCount > 0 && (
+                  <span
+                    className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/60 dark:text-amber-300"
+                    title="Các buổi trùng khung giờ đã được tự động tách cột song song hoặc gom nhóm rõ ràng"
+                  >
+                    <Layers className="h-3 w-3" />
+                    <span>{weekSummary.overlappingCount} ca trùng khung giờ</span>
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Right Action Controls: Class Filter + Side Rail Toggle + Add Session */}
+          <div className="flex flex-wrap items-center gap-2">
+            {!classId && calendarClasses.length > 1 && (
+              <div className="flex min-w-0 flex-1 sm:flex-initial items-center gap-1.5">
+                <div className="relative flex min-w-0 flex-1 sm:flex-initial items-center">
+                  <Filter className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-slate-400" />
+                  <select
+                    id="calendar-class-filter"
+                    aria-label="Lọc theo lớp học"
+                    value={selectedCalendarClassId}
+                    onChange={(e) => setSelectedCalendarClassId(e.target.value)}
+                    className="min-w-0 max-w-full w-full sm:w-auto sm:max-w-[240px] rounded-xl border border-slate-200 bg-white py-2 pl-8 pr-7 text-xs font-bold text-slate-700 shadow-2xs outline-none transition focus:border-blue-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                  >
+                    <option value="all">Tất cả lớp ({calendarClasses.length})</option>
+                    {calendarClasses.map((cls) => (
+                      <option key={cls.id} value={cls.id}>
+                        {cls.title}
+                      </option>
+                    ))}
+                  </select>
+                </div>
                 {activeFilterClass && (
                   <button
                     type="button"
@@ -300,46 +374,53 @@ export default function ClassCalendarPage() {
                     title="Hiện tất cả các lớp"
                   >
                     <X className="h-3.5 w-3.5" />
-                    <span className="hidden xs:inline">Tất cả</span>
+                    <span className="hidden xs:inline">Bỏ lọc</span>
                   </button>
                 )}
               </div>
-            ) : (
-              <div />
             )}
+
+            {/* Toggle side rail on desktop so 7-day timetable always has maximum width when needed */}
+            <button
+              type="button"
+              onClick={() => setShowSideRail((prev) => !prev)}
+              className="hidden xl:inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 shadow-2xs transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+              title={showSideRail ? "Thu gọn cột phụ để mở rộng lịch tuần" : "Hiện cột phụ bên phải"}
+            >
+              {showSideRail ? (
+                <>
+                  <PanelRightClose className="h-3.5 w-3.5 text-slate-500" />
+                  <span>Mở rộng lịch</span>
+                </>
+              ) : (
+                <>
+                  <PanelRightOpen className="h-3.5 w-3.5 text-slate-500" />
+                  <span>Cột phụ</span>
+                </>
+              )}
+            </button>
 
             {(canManageFixedSchedule || isTeacher) && (
               <button
                 type="button"
                 onClick={() => setShowCreateModal(true)}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 sm:px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-blue-700"
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-blue-700 dark:bg-sky-600 dark:hover:bg-sky-500"
               >
                 <Plus className="h-4 w-4" />
                 <span>Thêm buổi</span>
               </button>
             )}
           </div>
-        )}
+        </div>
 
-        {/* Main 2-column responsive layout */}
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_310px] xl:grid-cols-[minmax(0,1fr)_330px]">
-          {/* Left Column */}
+        {/* Main Workspace: Full-Width Priority by default on laptop, optional side rail on xl+/2xl */}
+        <div
+          className={`grid grid-cols-1 gap-4 ${
+            showSideRail ? "xl:grid-cols-[minmax(0,1fr)_300px]" : ""
+          }`}
+        >
+          {/* Primary Calendar Column */}
           <div className="space-y-3 min-w-0">
-            {/* Compact Scenic Title */}
-            <div className="flex flex-wrap items-end justify-between gap-2 pt-0.5 pb-1">
-              <div className="min-w-0">
-                <h1 className="font-['Dancing_Script',cursive] text-3xl font-extrabold tracking-tight text-[#102f63] dark:text-sky-300 drop-shadow-xs sm:text-5xl">
-                  {isTeacher ? "Lịch dạy" : "Lịch học"}
-                </h1>
-                <p className="mt-0.5 text-xs font-semibold italic text-slate-700 dark:text-slate-300 sm:text-sm">
-                  {isTeacher ? "“Dạy học tận tâm, khai mở tri thức.”" : "“Học có kế hoạch, tương lai rộng mở.”"}
-                </p>
-              </div>
-              <span className="rounded-full border border-slate-200/80 bg-white/80 px-2.5 py-1 text-[11px] font-bold text-slate-600 dark:border-slate-800 dark:bg-slate-900/90 dark:text-slate-300">
-                {visibleEvents.filter((e) => e.eventType === "SESSION").length} buổi · {visibleEvents.filter((e) => e.eventType !== "SESSION").length} bài tập
-              </span>
-            </div>
-
             <ScheduleControlBar
               currentDate={currentDate}
               onPrev={handlePrev}
@@ -349,32 +430,39 @@ export default function ClassCalendarPage() {
               onViewModeChange={setViewMode}
             />
 
+            {viewMode === "day" && (
+              <CalendarDayView
+                currentDate={currentDate}
+                events={visibleEvents}
+                onSelectEvent={setSelectedEvent}
+                onJoinSession={handleJoinSession}
+                isTeacher={isTeacher}
+              />
+            )}
+
             {viewMode === "week" && (
               <ScheduleWeeklyTimetable
                 currentDate={currentDate}
                 onDateChange={setCurrentDate}
+                onSelectDay={handleJumpToDay}
                 events={visibleEvents}
                 onSelectEvent={setSelectedEvent}
                 onJoinSession={handleJoinSession}
+                isTeacher={isTeacher}
               />
             )}
 
             {viewMode === "month" && (
-              <div className="overflow-hidden rounded-3xl border border-white/80 bg-white/95 p-2.5 sm:p-4 shadow-[0_10px_35px_rgba(32,78,120,0.06)] backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95 dark:shadow-[0_10px_35px_rgba(0,0,0,0.4)]">
-                <CalendarMonthView
-                  currentDate={currentDate}
-                  events={visibleEvents}
-                  onSelectEvent={setSelectedEvent}
-                  onSelectDate={(date) => {
-                    setCurrentDate(date);
-                    setViewMode("week");
-                  }}
-                />
-              </div>
+              <CalendarMonthView
+                currentDate={currentDate}
+                events={visibleEvents}
+                onSelectEvent={setSelectedEvent}
+                onSelectDate={handleJumpToDay}
+              />
             )}
 
             {viewMode === "list" && (
-              <div className="overflow-hidden rounded-3xl border border-white/80 bg-white/95 p-3 sm:p-4 shadow-[0_10px_35px_rgba(32,78,120,0.06)] backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95 dark:shadow-[0_10px_35px_rgba(0,0,0,0.4)]">
+              <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white p-3 sm:p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900">
                 <CalendarListView
                   events={visibleEvents}
                   onSelectEvent={setSelectedEvent}
@@ -385,17 +473,21 @@ export default function ClassCalendarPage() {
             )}
           </div>
 
-          {/* Right Column */}
-          <div className="space-y-4 min-w-0">
-            <div className="hidden lg:block">
+          {/* Auxiliary Widgets: Side rail when open, or clean 3-column Bento row below */}
+          <div
+            className={
+              showSideRail
+                ? "space-y-4 min-w-0"
+                : "grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 min-w-0"
+            }
+          >
+            <div className={showSideRail ? "hidden xl:block" : "hidden lg:block"}>
               <ScheduleMiniCalendar
                 currentDate={currentDate}
                 onDateChange={setCurrentDate}
                 events={visibleEvents}
               />
             </div>
-
-            <ScheduleUpcomingEvents events={visibleEvents} onSelectEvent={setSelectedEvent} isTeacher={isTeacher} />
 
             <ScheduleTodayList
               currentDate={currentDate}
@@ -405,9 +497,11 @@ export default function ClassCalendarPage() {
               isAdmin={isAdmin}
             />
 
-            <div className="hidden lg:block">
-              <ScheduleMottoCard />
-            </div>
+            <ScheduleUpcomingEvents
+              events={visibleEvents}
+              onSelectEvent={setSelectedEvent}
+              isTeacher={isTeacher}
+            />
           </div>
         </div>
       </div>

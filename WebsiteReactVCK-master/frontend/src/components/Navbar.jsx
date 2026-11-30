@@ -30,6 +30,7 @@ import useLogout from '../hooks/useLogout';
 import SearchNavbar from './SearchNavbar';
 import { getAvatarUrl, handleAvatarError } from '../utils/avatar';
 import NotificationBell from '../features/notifications/components/NotificationBell';
+import AdminWorkspaceSwitcher from './common/AdminWorkspaceSwitcher';
 import { hasStudentLmsAccess } from '../utils/lmsAccess';
 import { getSafeAuthReturnPath } from '../utils/lmsNavigation';
 import { intentMolySso } from '../features/api/ssoClient';
@@ -218,6 +219,9 @@ const Navbar = () => {
 
               {/* Right Actions */}
               <div className="flex items-center gap-2">
+                {/* Admin 3-mode workspace switcher (Admin / Giảng viên / Học viên) */}
+                <AdminWorkspaceSwitcher />
+
                 {/* Notification - chi user dang nhap */}
                 {authUser && <NotificationBell />}
 
@@ -272,9 +276,9 @@ const Navbar = () => {
                         <Link to="/profile" className="flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold hover:bg-red-50 hover:text-red-700 dark:hover:bg-white/10">
                           <Settings className="h-3.5 w-3.5" /> {t('profileLink')}
                         </Link>
-                        {studentLmsAccess && (
+                        {(studentLmsAccess || isAdmin(authUser)) && (
                           <Link to="/lms/dashboard" className="flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-black text-white hover:bg-slate-700 dark:bg-amber-400 dark:text-slate-950 dark:hover:bg-amber-300">
-                            <GraduationCap className="h-3.5 w-3.5" /> Vào LMS học viên
+                            <GraduationCap className="h-3.5 w-3.5" /> {isAdmin(authUser) ? 'Xem LMS học viên' : 'Vào LMS học viên'}
                           </Link>
                         )}
                         {authUser && !isTeacher(authUser) && !isAdmin(authUser) && (

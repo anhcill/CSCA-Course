@@ -25,4 +25,9 @@ const requireActiveStudentLmsAccess = (req, res, next) => {
   });
 };
 
+export const requireStudentOrAdminPreview = (req, res, next) => {
+  if (req.user?.role === "admin") return next();
+  return requireActiveStudentLmsAccess(req, res, next);
+};
+
 export default requireActiveStudentLmsAccess;

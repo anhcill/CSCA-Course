@@ -1,7 +1,7 @@
 import express from "express";
 import protectRoute from "../middleware/protectRoute.js";
 import requireAdmin from "../middleware/requireAdmin.js";
-import requireActiveStudentLmsAccess, { hasActiveStudentLmsAccess } from "../middleware/requireActiveStudentLmsAccess.js";
+import { hasActiveStudentLmsAccess, requireStudentOrAdminPreview } from "../middleware/requireActiveStudentLmsAccess.js";
 import { EFFECTIVE_COURSE_GRANT_EXISTS_SQL, resolveEffectiveStudentLmsAccess } from "../services/externalEntitlementAccess.service.js";
 import { query } from "../db/connect.js";
 import { recordAuditEvent } from "../services/audit.service.js";
@@ -113,11 +113,57 @@ export const validateRecordingPayload = async (body, current = null, dbQuery = q
   return { classId, sessionId, title, description: description || null, driveUrl, recordedAt, durationMinutes, isPublished };
 };
 
-router.get("/mine", protectRoute, requireActiveStudentLmsAccess, async (req, res) => {
+router.get("/mine", protectRoute, requireStudentOrAdminPreview, async (req, res) => {
   const classId = req.query.classId ? parseId(req.query.classId) : null;
   if (req.query.classId && !classId) return errorResponse(res, 422, "classId không hợp lệ", "VALIDATION_ERROR");
   try {
-    const [classes, recordings] = await Promise.all([
+    const isAdminPreview = req.user.role === "admin";
+    const [classes, recordings] = isAdminPreview
+      ? await Promise.all([
+        query(
+          `SELECT lc.id, lc.title, lc.course_id,
+                  COALESCE(c.title, c.name) AS course_title,
+                  rf.drive_url AS folder_url, rf.is_published AS folder_published,
+                  COUNT(r.id) FILTER (
+                    WHERE r.is_published = TRUE AND (r.drive_url IS NOT NULL OR rf.is_published = TRUE)
+                  ) AS recording_count,
+                  MAX(COALESCE(r.recorded_at, cs.start_time, r.created_at))
+                    FILTER (WHERE r.is_published = TRUE AND (r.drive_url IS NOT NULL OR rf.is_published = TRUE))
+                    AS latest_recording_at
+           FROM live_classes lc
+           LEFT JOIN courses c ON c.id = lc.course_id
+           LEFT JOIN class_recording_folders rf ON rf.live_class_id = lc.id
+           LEFT JOIN class_recordings r ON r.live_class_id = lc.id
+           LEFT JOIN class_sessions cs ON cs.id = r.class_session_id
+           WHERE lc.status = 'active'
+             AND ($1::bigint IS NULL OR lc.id = $1)
+             AND (rf.is_published = TRUE OR EXISTS (
+               SELECT 1 FROM class_recordings visible_recording
+               WHERE visible_recording.live_class_id = lc.id
+                 AND visible_recording.is_published = TRUE
+                 AND visible_recording.drive_url IS NOT NULL
+             ))
+           GROUP BY lc.id, lc.title, lc.course_id, c.title, c.name, rf.drive_url, rf.is_published
+           ORDER BY latest_recording_at DESC NULLS LAST, lc.title`,
+          [classId],
+        ),
+        query(
+          `SELECT r.*, lc.title AS class_title, lc.course_id,
+                  COALESCE(c.title, c.name) AS course_title,
+                  cs.title AS session_title, cs.start_time AS session_start_time
+           FROM class_recordings r
+           JOIN live_classes lc ON lc.id = r.live_class_id
+           LEFT JOIN courses c ON c.id = lc.course_id
+           LEFT JOIN class_sessions cs ON cs.id = r.class_session_id
+           LEFT JOIN class_recording_folders rf ON rf.live_class_id = lc.id
+           WHERE r.is_published = TRUE AND (r.drive_url IS NOT NULL OR rf.is_published = TRUE)
+             AND lc.status = 'active'
+             AND ($1::bigint IS NULL OR lc.id = $1)
+           ORDER BY lc.title, COALESCE(r.recorded_at, cs.start_time, r.created_at) DESC, r.id DESC`,
+          [classId],
+        ),
+      ])
+      : await Promise.all([
       query(
         `SELECT lc.id, COALESCE(record_alias.title, lc.title) AS title, lc.course_id,
                 COALESCE(c.title, c.name) AS course_title,

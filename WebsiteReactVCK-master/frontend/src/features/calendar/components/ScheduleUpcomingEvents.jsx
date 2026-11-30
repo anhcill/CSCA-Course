@@ -25,7 +25,7 @@ export default function ScheduleUpcomingEvents({
   const displayList = upcomingList.length > 0 ? upcomingList.slice(0, 4) : sortedEvents.slice(0, 3);
 
   return (
-    <div className="rounded-3xl border border-white/80 bg-white/95 p-4 shadow-[0_8px_30px_rgba(32,78,120,0.06)] backdrop-blur-md dark:border-slate-800 dark:bg-slate-900">
+    <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900">
       {/* Header */}
       <div className="flex items-center justify-between pb-3">
         <h3 className="text-sm font-bold text-slate-800 dark:text-white">

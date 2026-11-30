@@ -78,7 +78,7 @@ export default function ScheduleMiniCalendar({ currentDate, onDateChange, events
   const monthTitle = `Tháng ${viewDate.getMonth() + 1}, ${viewDate.getFullYear()}`;
 
   return (
-    <div className="rounded-3xl border border-white/80 bg-white/95 p-4 shadow-[0_8px_30px_rgba(32,78,120,0.06)] backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95 dark:shadow-[0_8px_30px_rgba(0,0,0,0.4)]">
+    <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900">
       {/* Header Tháng & Nút prev/next */}
       <div className="flex items-center justify-between pb-3">
         <h3 className="text-sm font-bold text-slate-800 dark:text-white">{monthTitle}</h3>

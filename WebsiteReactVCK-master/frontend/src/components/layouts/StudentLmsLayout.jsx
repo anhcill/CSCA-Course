@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import {
-  BarChart3,
-  Binary,
   BookA,
   BookOpen,
   CalendarDays,
@@ -11,18 +9,25 @@ import {
   ChevronRight,
   FileCheck2,
   FolderOpen,
+  Globe,
+  GraduationCap,
   Home,
-  Library,
+  Layers,
+  LayoutDashboard,
   LogOut,
   Menu,
   Moon,
   Palette,
+  PlayCircle,
   Settings,
+  Sigma,
   Sun,
+  TrendingUp,
   Video,
   X,
 } from "lucide-react";
 import NotificationBell from "../../features/notifications/components/NotificationBell";
+import AdminWorkspaceSwitcher from "../common/AdminWorkspaceSwitcher.jsx";
 import { useAuthContext } from "../../context/AuthContext";
 import { useTheme } from "../../context/ThemeContext";
 import useLogout from "../../hooks/useLogout";
@@ -30,22 +35,22 @@ import { getAvatarUrl, handleAvatarError } from "../../utils/avatar";
 import { CSCA_WALLPAPERS, normalizeLmsWallpaper } from "../../utils/classWallpapers";
 
 const STUDENT_NAV = [
-  { label: "Tổng quan", path: "/lms/dashboard", icon: Home, end: true },
+  { label: "Tổng quan", path: "/lms/dashboard", icon: LayoutDashboard, end: true },
   { label: "Lớp học của tôi", path: "/lms/my-learning", icon: BookOpen, end: true },
   { label: "Lịch học", path: "/lms/calendar", icon: CalendarDays },
   { label: "Bài tập & Quiz", path: "/lms/assignments", icon: FileCheck2 },
   {
     label: "Kho ôn tập & Học liệu",
     path: "/lms/files",
-    icon: Library,
+    icon: Layers,
     children: [
       { label: "Từ vựng", path: "/lms/vocabulary", icon: BookA },
-      { label: "Công thức", path: "/lms/formulas", icon: Binary },
+      { label: "Công thức", path: "/lms/formulas", icon: Sigma },
       { label: "Tài liệu lớp", path: "/lms/files", icon: FolderOpen },
       { label: "Bản ghi buổi học", path: "/lms/recordings", icon: Video },
     ],
   },
-  { label: "Kết quả học tập", path: "/lms/analytics", icon: BarChart3 },
+  { label: "Kết quả học tập", path: "/lms/analytics", icon: TrendingUp },
 ];
 
 const MOBILE_BOTTOM_NAV = [
@@ -83,17 +88,17 @@ function Brand({ collapsed = false }) {
   return (
     <Link
       to="/lms/dashboard"
-      className={`flex items-center gap-3 ${collapsed ? "justify-center" : ""}`}
+      className={`flex items-center gap-2.5 min-w-0 ${collapsed ? "justify-center" : ""}`}
       aria-label="CSCA LMS - Trang chủ"
       title={collapsed ? "CSCA LMS - 知 行 合 一" : undefined}
     >
-      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white shadow-lg shadow-blue-600/20">
-        <BookOpen className="h-6 w-6" />
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white shadow-md shadow-blue-600/20">
+        <GraduationCap className="h-5 w-5" />
       </span>
       {!collapsed && (
         <span className="leading-none overflow-hidden">
-          <span className="block text-lg font-black tracking-tight text-[#102f63] dark:text-white">CSCA LMS</span>
-          <span className="mt-2 block font-['Ma_Shan_Zheng',cursive] text-xs tracking-[0.18em] text-slate-500 dark:text-slate-400">知 行 合 一</span>
+          <span className="block text-[15px] font-black tracking-tight text-[#102f63] dark:text-white">CSCA LMS</span>
+          <span className="mt-1 block font-['Ma_Shan_Zheng',cursive] text-[11px] tracking-[0.16em] text-slate-500 dark:text-slate-400">知 行 合 一</span>
         </span>
       )}
     </Link>
@@ -144,11 +149,11 @@ function StudentNavItem({ item, onNavigate, collapsed = false }) {
         title={collapsed ? item.label : undefined}
         className={({ isActive }) => {
           const active = isActive || isCourseSection || isCalendarSection || isAssignmentSection;
-          return `group relative flex items-center rounded-xl text-sm font-semibold transition ${
-            collapsed ? "justify-center px-0 py-2.5" : "gap-3 px-3 py-2.5"
+          return `group relative flex items-center rounded-xl text-[13px] font-semibold transition ${
+            collapsed ? "justify-center px-0 py-2" : "gap-2.5 px-2.5 py-2"
           } ${
             active
-              ? "bg-[#dff1ff] text-blue-700 shadow-sm dark:bg-sky-950/60 dark:text-sky-300"
+              ? "bg-[#dff1ff] text-blue-700 shadow-2xs dark:bg-sky-950/60 dark:text-sky-300"
               : "text-[#17365f] hover:bg-blue-50/80 hover:text-blue-700 dark:text-slate-300 dark:hover:bg-slate-800/70 dark:hover:text-white"
           }`;
         }}
@@ -157,7 +162,7 @@ function StudentNavItem({ item, onNavigate, collapsed = false }) {
           const active = isActive || isCourseSection || isCalendarSection || isAssignmentSection;
           return (
             <>
-              <Icon className={`h-4.5 w-4.5 shrink-0 ${active ? "text-blue-600 dark:text-sky-400" : "text-[#17365f] dark:text-slate-400 group-hover:text-blue-600 dark:group-hover:text-sky-400"}`} />
+              <Icon className={`h-4 w-4 shrink-0 ${active ? "text-blue-600 dark:text-sky-400" : "text-[#17365f] dark:text-slate-400 group-hover:text-blue-600 dark:group-hover:text-sky-400"}`} />
               {!collapsed && <span className="min-w-0 flex-1 truncate">{item.label}</span>}
             </>
           );
@@ -167,35 +172,35 @@ function StudentNavItem({ item, onNavigate, collapsed = false }) {
   }
 
   return (
-    <div className="space-y-1">
+    <div className="space-y-0.5">
       <div className="relative flex items-center">
         {collapsed ? (
           <Link
             to={item.path}
             onClick={onNavigate}
             title={item.label}
-            className={`group relative flex flex-1 items-center justify-center rounded-xl px-0 py-2.5 text-sm font-semibold transition ${
+            className={`group relative flex flex-1 items-center justify-center rounded-xl px-0 py-2 text-[13px] font-semibold transition ${
               isChildMatch
-                ? "bg-[#dff1ff] text-blue-700 shadow-sm dark:bg-sky-950/60 dark:text-sky-300"
+                ? "bg-[#dff1ff] text-blue-700 shadow-2xs dark:bg-sky-950/60 dark:text-sky-300"
                 : "text-[#17365f] hover:bg-blue-50/80 hover:text-blue-700 dark:text-slate-300 dark:hover:bg-slate-800/70"
             }`}
           >
-            <Icon className={`h-4.5 w-4.5 shrink-0 ${isChildMatch ? "text-blue-600 dark:text-sky-400" : "text-[#17365f] dark:text-slate-400 group-hover:text-blue-600"}`} />
+            <Icon className={`h-4 w-4 shrink-0 ${isChildMatch ? "text-blue-600 dark:text-sky-400" : "text-[#17365f] dark:text-slate-400 group-hover:text-blue-600"}`} />
           </Link>
         ) : (
           <button
             type="button"
             onClick={() => setIsOpen((prev) => !prev)}
             aria-expanded={isOpen}
-            className={`group relative flex flex-1 items-center gap-3 rounded-xl px-3 py-2.5 pr-8 text-left text-sm font-semibold transition ${
+            className={`group relative flex flex-1 items-center gap-2.5 rounded-xl px-2.5 py-2 pr-7 text-left text-[13px] font-semibold transition ${
               isChildMatch
-                ? "bg-[#dff1ff] text-blue-700 shadow-sm dark:bg-sky-950/60 dark:text-sky-300"
+                ? "bg-[#dff1ff] text-blue-700 shadow-2xs dark:bg-sky-950/60 dark:text-sky-300"
                 : "text-[#17365f] hover:bg-blue-50/80 hover:text-blue-700 dark:text-slate-300 dark:hover:bg-slate-800/70 dark:hover:text-white"
             }`}
           >
-            <Icon className={`h-4.5 w-4.5 shrink-0 ${isChildMatch ? "text-blue-600 dark:text-sky-400" : "text-[#17365f] dark:text-slate-400 group-hover:text-blue-600 dark:group-hover:text-sky-400"}`} />
+            <Icon className={`h-4 w-4 shrink-0 ${isChildMatch ? "text-blue-600 dark:text-sky-400" : "text-[#17365f] dark:text-slate-400 group-hover:text-blue-600 dark:group-hover:text-sky-400"}`} />
             <span className="min-w-0 flex-1 truncate">{item.label}</span>
-            <ChevronDown className={`absolute right-2.5 h-3.5 w-3.5 shrink-0 transition-transform duration-200 ${isOpen ? "rotate-180" : ""}`} />
+            <ChevronDown className={`absolute right-2 h-3.5 w-3.5 shrink-0 transition-transform duration-200 ${isOpen ? "rotate-180" : ""}`} />
           </button>
         )}
       </div>
@@ -231,9 +236,9 @@ function StudentNavItem({ item, onNavigate, collapsed = false }) {
   );
 }
 
-function Sidebar({ onNavigate, collapsed = false, onToggleCollapse, showMyCourses = false }) {
+function Sidebar({ onNavigate, collapsed = false, onToggleCollapse, showMyCourses = false, isAdminPreview = false }) {
   return (
-    <div className={`flex h-full min-h-0 flex-col overflow-hidden transition-[padding] duration-300 ${collapsed ? "px-2 py-4" : "px-4 py-5"}`}>
+    <div className={`flex h-full min-h-0 flex-col overflow-hidden transition-[padding] duration-300 ${collapsed ? "px-2 py-3.5" : "px-3 py-3.5"}`}>
       <div className={`shrink-0 flex items-center ${collapsed ? "flex-col gap-2 px-0" : "justify-between px-1"}`}>
         <Brand collapsed={collapsed} />
         {onToggleCollapse && (
@@ -249,76 +254,102 @@ function Sidebar({ onNavigate, collapsed = false, onToggleCollapse, showMyCourse
         )}
       </div>
 
-      {/* Role Pill */}
+      {/* Compact single-line Role Pill */}
       {collapsed ? (
         <div
-          className="mt-2 mb-2 flex shrink-0 items-center justify-center rounded-xl border border-sky-100 bg-[#eef7fd] dark:border-slate-800 dark:bg-slate-800/80 py-1.5 px-1 shadow-2xs"
-          title="Không gian Học viên CSCA"
+          className="mt-2.5 mb-2 flex shrink-0 items-center justify-center rounded-xl border border-sky-100 bg-[#eef7fd] dark:border-slate-800 dark:bg-slate-800/80 py-1.5 px-1 shadow-2xs"
+          title={isAdminPreview ? "Admin · Xem giao diện Học viên" : "Không gian Học viên"}
         >
-          <span className="h-2.5 w-2.5 rounded-full bg-emerald-500 animate-pulse" />
+          <span className={`h-2 w-2 rounded-full animate-pulse ${isAdminPreview ? "bg-violet-500" : "bg-emerald-500"}`} />
         </div>
       ) : (
-        <div className="mt-3 mb-2 flex shrink-0 items-center justify-between rounded-xl border border-sky-100 bg-[#eef7fd] dark:border-slate-800 dark:bg-slate-800/80 px-3 py-1.5 shadow-2xs">
-          <div className="flex items-center gap-2">
-            <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-            <span className="text-[11px] font-black tracking-wide text-[#102f63] dark:text-slate-200">
-              Không gian Học viên
+        <div className="mt-2.5 mb-2 flex shrink-0 items-center justify-between gap-2 rounded-xl border border-sky-100 bg-[#eef7fd] dark:border-slate-800 dark:bg-slate-800/80 px-2.5 py-1.5 shadow-2xs">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className={`h-2 w-2 shrink-0 rounded-full animate-pulse ${isAdminPreview ? "bg-violet-500" : "bg-emerald-500"}`} />
+            <span className="truncate whitespace-nowrap text-[11px] font-extrabold text-[#102f63] dark:text-slate-200">
+              {isAdminPreview ? "Xem Học viên" : "Học viên"}
             </span>
           </div>
-          <span className="rounded-md border border-emerald-500/20 bg-emerald-500/10 px-1.5 py-0.5 text-[9px] font-mono font-bold uppercase text-emerald-700 dark:text-emerald-400">
-            STUDENT
+          <span className={`shrink-0 rounded-md border px-1.5 py-0.5 text-[9px] font-mono font-bold uppercase ${
+            isAdminPreview
+              ? "border-violet-500/25 bg-violet-500/10 text-violet-700 dark:text-violet-300"
+              : "border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+          }`}>
+            {isAdminPreview ? "PREVIEW" : "STUDENT"}
           </span>
         </div>
       )}
 
-      <div className="my-2 h-px shrink-0 bg-slate-100 dark:bg-slate-800" />
-      <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain pr-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" aria-label="Điều hướng LMS học viên">
+      <div className="mb-1.5 h-px shrink-0 bg-slate-100 dark:bg-slate-800" />
+      <nav className="min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-contain pr-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" aria-label="Điều hướng LMS học viên">
         {STUDENT_NAV.filter((item) => item.path !== "/lms/my-learning" || showMyCourses).map((item) => (
           <StudentNavItem key={item.path + item.label} item={item} onNavigate={onNavigate} collapsed={collapsed} />
         ))}
       </nav>
-      <div className="mt-3 shrink-0 border-t border-slate-200 dark:border-slate-800 pt-3 space-y-1">
+
+      {/* Compact Footer: Record Pill + Side-by-Side Home & Settings */}
+      <div className="mt-2 shrink-0 border-t border-slate-200/80 dark:border-slate-800 pt-2 space-y-1.5">
         <Link
           to="/courses"
           onClick={onNavigate}
-          title={collapsed ? "Khóa học & Record" : undefined}
+          title={collapsed ? "Khóa học Record" : undefined}
           className={`flex items-center rounded-xl text-xs font-bold transition ${
-            collapsed ? "justify-center px-0 py-2" : "gap-3 px-3 py-2"
-          } text-purple-700 hover:bg-purple-50/80 dark:text-purple-300 dark:hover:bg-purple-950/40`}
+            collapsed ? "justify-center px-0 py-1.5" : "gap-2.5 px-2.5 py-1.5"
+          } bg-purple-50/70 text-purple-700 hover:bg-purple-100/80 dark:bg-purple-950/30 dark:text-purple-300 dark:hover:bg-purple-950/55`}
         >
-          <Video className="h-4 w-4 shrink-0 text-purple-600 dark:text-purple-400" />
+          <PlayCircle className="h-4 w-4 shrink-0 text-purple-600 dark:text-purple-400" />
           {!collapsed && <span className="min-w-0 flex-1 truncate">Khóa học Record</span>}
         </Link>
-        <Link
-          to="/"
-          onClick={onNavigate}
-          title={collapsed ? "Trang chủ CSCA" : undefined}
-          className={`flex items-center rounded-xl text-xs font-semibold text-[#17365f] dark:text-slate-400 transition hover:bg-blue-50/80 hover:text-blue-700 dark:hover:bg-slate-800 dark:hover:text-white ${
-            collapsed ? "justify-center px-0 py-2" : "gap-3 px-3 py-2"
-          }`}
-        >
-          <Home className="h-4 w-4 shrink-0" />
-          {!collapsed && <span className="min-w-0 flex-1 truncate">Trang chủ CSCA</span>}
-        </Link>
-        <NavLink
-          to="/lms/settings"
-          onClick={onNavigate}
-          title={collapsed ? "Cài đặt học viên" : undefined}
-          className={({ isActive }) => `flex items-center rounded-xl text-xs font-semibold transition ${
-            collapsed ? "justify-center px-0 py-2" : "gap-3 px-3 py-2"
-          } ${
-            isActive
-              ? "bg-[#dff1ff] text-blue-700 shadow-sm dark:bg-sky-950/60 dark:text-sky-300"
-              : "text-[#17365f] hover:bg-blue-50/80 hover:text-blue-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
-          }`}
-        >
-          {({ isActive }) => (
-            <>
-              <Settings className={`h-4 w-4 shrink-0 ${isActive ? "text-blue-600 dark:text-sky-400" : "text-[#17365f] dark:text-slate-400"}`} />
-              {!collapsed && <span className="min-w-0 flex-1 truncate">Cài đặt học viên</span>}
-            </>
-          )}
-        </NavLink>
+
+        {collapsed ? (
+          <div className="space-y-1">
+            <Link
+              to="/"
+              onClick={onNavigate}
+              title="Trang chủ CSCA"
+              className="flex items-center justify-center rounded-xl py-1.5 text-[#17365f] dark:text-slate-400 transition hover:bg-blue-50/80 hover:text-blue-700 dark:hover:bg-slate-800 dark:hover:text-white"
+            >
+              <Globe className="h-4 w-4 shrink-0" />
+            </Link>
+            <NavLink
+              to="/lms/settings"
+              onClick={onNavigate}
+              title="Cài đặt học viên"
+              className={({ isActive }) => `flex items-center justify-center rounded-xl py-1.5 transition ${
+                isActive
+                  ? "bg-[#dff1ff] text-blue-700 dark:bg-sky-950/60 dark:text-sky-300"
+                  : "text-[#17365f] hover:bg-blue-50/80 hover:text-blue-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
+              }`}
+            >
+              <Settings className="h-4 w-4 shrink-0" />
+            </NavLink>
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 gap-1.5">
+            <Link
+              to="/"
+              onClick={onNavigate}
+              title="Về trang chủ CSCA"
+              className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-200/70 bg-slate-50/80 px-2 py-1.5 text-[11.5px] font-semibold text-[#17365f] transition hover:bg-blue-50 hover:text-blue-700 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
+            >
+              <Globe className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">Trang chủ</span>
+            </Link>
+            <NavLink
+              to="/lms/settings"
+              onClick={onNavigate}
+              title="Cài đặt học viên"
+              className={({ isActive }) => `flex items-center justify-center gap-1.5 rounded-xl border px-2 py-1.5 text-[11.5px] font-semibold transition ${
+                isActive
+                  ? "border-blue-200 bg-[#dff1ff] text-blue-700 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-300"
+                  : "border-slate-200/70 bg-slate-50/80 text-[#17365f] hover:bg-blue-50 hover:text-blue-700 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
+              }`}
+            >
+              <Settings className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">Cài đặt</span>
+            </NavLink>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -438,6 +469,7 @@ export default function StudentLmsLayout({ children }) {
           </div>
 
           <div className="flex items-center gap-2 sm:gap-2.5">
+            <AdminWorkspaceSwitcher />
             {/* Dark Mode Toggle Button */}
             <button
               type="button"
@@ -490,12 +522,25 @@ export default function StudentLmsLayout({ children }) {
                   <img src={getAvatarUrl(authUser)} onError={handleAvatarError} alt={authUser.username} className="h-8 w-8 rounded-full border-2 border-white dark:border-slate-700 object-cover shadow-sm" />
                   <span className="hidden min-w-0 text-left sm:block">
                     <span className="block max-w-[130px] truncate text-xs font-bold text-[#102f63] dark:text-white">{authUser.fullName || authUser.username}</span>
-                    <span className="block text-[10px] text-slate-500 dark:text-slate-400">Học viên</span>
+                    <span className="block text-[10px] text-slate-500 dark:text-slate-400">
+                      {authUser.role === "admin" ? "Admin · Xem Học viên" : "Học viên"}
+                    </span>
                   </span>
                   <ChevronDown className="hidden h-4 w-4 text-[#17365f] dark:text-slate-400 sm:block" />
                 </button>
                 {profileMenuOpen && (
                   <div role="menu" className="absolute right-0 top-full mt-2 w-56 rounded-2xl border border-white/80 dark:border-slate-700 bg-white dark:bg-slate-900 p-2 shadow-xl dark:text-slate-100">
+                    {authUser.role === "admin" && (
+                      <>
+                        <Link to="/admin/dashboard" onClick={() => setProfileMenuOpen(false)} className="flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold text-blue-700 dark:text-sky-300 hover:bg-blue-50 dark:hover:bg-slate-800">
+                          Quay về Quản trị (Admin)
+                        </Link>
+                        <Link to="/lms/teach" onClick={() => setProfileMenuOpen(false)} className="flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-slate-800">
+                          Chuyển sang Giảng viên
+                        </Link>
+                        <div className="my-1.5 h-px bg-slate-100 dark:bg-slate-800" />
+                      </>
+                    )}
                     <Link to="/lms/settings" onClick={() => setProfileMenuOpen(false)} className="flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-800 hover:text-blue-700 dark:hover:text-white">
                       <Settings className="h-4 w-4" /> Cài đặt & Hồ sơ
                     </Link>
@@ -524,7 +569,8 @@ export default function StudentLmsLayout({ children }) {
         <Sidebar
           collapsed={isSidebarCollapsed}
           onToggleCollapse={toggleSidebarCollapse}
-          showMyCourses={authUser?.hasActiveLiveEnrollment === true}
+          showMyCourses={authUser?.role === "admin" || authUser?.hasActiveLiveEnrollment === true}
+          isAdminPreview={authUser?.role === "admin"}
         />
       </aside>
 
@@ -535,7 +581,8 @@ export default function StudentLmsLayout({ children }) {
             <Sidebar
               onNavigate={() => setMobileOpen(false)}
               collapsed={false}
-              showMyCourses={authUser?.hasActiveLiveEnrollment === true}
+              showMyCourses={authUser?.role === "admin" || authUser?.hasActiveLiveEnrollment === true}
+              isAdminPreview={authUser?.role === "admin"}
             />
           </div>
         </>

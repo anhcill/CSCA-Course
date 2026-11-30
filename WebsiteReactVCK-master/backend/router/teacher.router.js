@@ -6,7 +6,7 @@ import { query, getClient } from "../db/connect.js";
 import { getMeetingProvider } from "../services/liveClass.service.js";
 import { recordAuditEvent } from "../services/audit.service.js";
 import { assertGradebookOpen, assertManagedClass, notifyWorkflow, workflowError } from "../services/lmsWorkflow.service.js";
-import { getTeacherSalaryDetail } from "../services/salary.service.js";
+import { canTeacherViewOwnSalary, getTeacherSalaryDetail } from "../services/salary.service.js";
 import { getDeterministicClassCover } from "../utils/classWallpapers.js";
 
 const router = express.Router();
@@ -472,8 +472,20 @@ router.get("/dashboard-stats", protectRoute, requireTeacher, requirePermission("
 });
 
 // GET /api/teacher/salary-summary — full salary breakdown by class and session.
+// Locked by default for non-admin teachers until Admin explicitly opens visibility for them.
 router.get("/salary-summary", protectRoute, requireTeacher, async (req, res) => {
   try {
+    if (req.user.role !== "admin") {
+      const canView = await canTeacherViewOwnSalary(req.user.id);
+      if (!canView) {
+        return res.status(403).json({
+          success: false,
+          message: "Bảng lương hiện đang tạm khóa và sẽ được quản trị viên mở vào dịp tổng kết cuối kỳ.",
+          errorCode: "SALARY_LOCKED",
+        });
+      }
+    }
+
     const targetTeacherId = (req.user.role === "admin" && req.query.teacherId)
       ? parsePositiveId(req.query.teacherId) || req.user.id
       : req.user.id;

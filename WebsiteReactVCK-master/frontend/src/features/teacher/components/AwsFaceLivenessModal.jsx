@@ -112,6 +112,12 @@ export default function AwsFaceLivenessModal({
   const videoRef = useRef(null);
   const streamRef = useRef(null);
   const captureLockRef = useRef(false);
+  const initSeqRef = useRef(0);
+  const compareTeacherIdRef = useRef("");
+
+  useEffect(() => {
+    compareTeacherIdRef.current = compareTeacherId;
+  }, [compareTeacherId]);
 
   const isCheckIn = type === "check_in";
   const actionLabel = adminTestMode
@@ -158,6 +164,7 @@ export default function AwsFaceLivenessModal({
   }, [stopFallbackCamera]);
 
   const initSession = useCallback(async () => {
+    const seq = ++initSeqRef.current;
     captureLockRef.current = false;
     setPhase("init");
     setErrorMessage("");
@@ -171,6 +178,7 @@ export default function AwsFaceLivenessModal({
       const res = adminTestMode
         ? await startAdminFaceSelfTest()
         : await createTeacherSessionFaceLiveness(sessionId, type);
+      if (seq !== initSeqRef.current) return;
       const data = res?.data;
       setLivenessData(data);
       if (data?.mockMode || data?.mode === "mock") {
@@ -181,6 +189,7 @@ export default function AwsFaceLivenessModal({
         setPhase("aws_liveness");
       }
     } catch (error) {
+      if (seq !== initSeqRef.current) return;
       setErrorMessage(error?.message || "Không thể khởi tạo phiên Face ID.");
       setPhase("error");
     }
@@ -188,13 +197,16 @@ export default function AwsFaceLivenessModal({
 
   useEffect(() => {
     if (!isOpen) {
+      initSeqRef.current += 1;
       stopFallbackCamera();
       return undefined;
     }
+    let cancelled = false;
     initSession();
     if (adminTestMode) {
       fetchAdminTeacherFaceEnrollments()
         .then((res) => {
+          if (cancelled) return;
           const list = (res?.data?.enrollments || []).filter((item) => item.status !== "not_enrolled");
           setEnrolledTeachers(list);
           if (list.length > 0) {
@@ -208,7 +220,11 @@ export default function AwsFaceLivenessModal({
         })
         .catch(() => {});
     }
-    return () => stopFallbackCamera();
+    return () => {
+      cancelled = true;
+      initSeqRef.current += 1;
+      stopFallbackCamera();
+    };
   }, [isOpen, adminTestMode, defaultCompareTeacherId, initSession, stopFallbackCamera]);
 
   useEffect(() => {
@@ -232,6 +248,8 @@ export default function AwsFaceLivenessModal({
     };
   }, [livenessData]);
 
+  const livenessConfig = useMemo(() => ({ credentialProvider }), [credentialProvider]);
+
   const finishSuccess = (record, message) => {
     if (!adminTestMode) {
       toast.success(message || `${actionLabel} thành công!`);
@@ -251,7 +269,7 @@ export default function AwsFaceLivenessModal({
       const res = adminTestMode
         ? await verifyAdminFaceSelfTest({
             livenessSessionId: livenessData?.livenessSessionId,
-            compareTeacherId: compareTeacherId || null,
+            compareTeacherId: compareTeacherIdRef.current || null,
           })
         : await verifyTeacherSessionFace({
             sessionId,
@@ -397,12 +415,23 @@ export default function AwsFaceLivenessModal({
               )}
             </div>
             <div className="min-w-0">
-              <h3 className="text-sm font-black text-slate-900 dark:text-white truncate">
-                {adminTestMode ? "Test Face ID" : `Face ID · ${actionLabel}`}
-              </h3>
+              <div className="flex items-center gap-1.5">
+                <h3 className="text-sm font-black text-slate-900 dark:text-white truncate">
+                  {adminTestMode ? "Test AWS Face ID" : `AWS Face ID · ${actionLabel}`}
+                </h3>
+                {livenessData?.mode && (
+                  <span className="shrink-0 rounded-full bg-indigo-50 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700 dark:bg-indigo-950/70 dark:text-sky-300">
+                    {livenessData.mode === "streaming_liveness"
+                      ? "3D"
+                      : livenessData.mode === "active_challenge"
+                        ? "2 bước"
+                        : "Mock"}
+                  </span>
+                )}
+              </div>
               <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">
                 {adminTestMode
-                  ? "Thử nghiệm · Không lưu công"
+                  ? `Thử nghiệm · Không lưu công${livenessData?.region ? ` · ${livenessData.region}` : ""}`
                   : sessionTitle || `Buổi #${sessionId}`}
               </p>
             </div>
@@ -530,8 +559,14 @@ export default function AwsFaceLivenessModal({
                   </div>
                 )}
                 <div className="flex items-center justify-between border-t border-slate-200 pt-2 dark:border-slate-700">
-                  <span className="text-slate-500 dark:text-slate-400">AWS · Tốc độ</span>
+                  <span className="text-slate-500 dark:text-slate-400">Chế độ AWS</span>
                   <span className="font-mono font-bold text-indigo-600 dark:text-sky-400">
+                    {receipt.mode === "streaming_liveness"
+                      ? "3D Liveness"
+                      : receipt.mode === "active_challenge"
+                        ? "Rekognition 2 bước"
+                        : receipt.mode || "AWS"}
+                    {" · "}
                     {receipt.region} · {receipt.latencyMs}ms
                   </span>
                 </div>
@@ -628,7 +663,7 @@ export default function AwsFaceLivenessModal({
                       setPhase("error");
                     }}
                     displayText={VIETNAMESE_LIVENESS_TEXT}
-                    config={{ credentialProvider }}
+                    config={livenessConfig}
                   />
                 </AmplifyThemeProvider>
               </div>
@@ -671,11 +706,18 @@ export default function AwsFaceLivenessModal({
               </div>
 
               {/* Single Crisp Prompt */}
-              <p className="text-center text-base font-black text-slate-900 dark:text-white">
-                {challengeStep === 1
-                  ? "Nhìn thẳng vào camera"
-                  : livenessData?.challenge?.title || "Thực hiện cử chỉ"}
-              </p>
+              <div className="text-center space-y-1">
+                <p className="text-base font-black text-slate-900 dark:text-white">
+                  {challengeStep === 1
+                    ? "Nhìn thẳng vào camera"
+                    : livenessData?.challenge?.title || "Thực hiện cử chỉ"}
+                </p>
+                {challengeStep === 2 && livenessData?.challenge?.instruction && (
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {livenessData.challenge.instruction}
+                  </p>
+                )}
+              </div>
 
               {/* Big Clean Camera Ring */}
               <div

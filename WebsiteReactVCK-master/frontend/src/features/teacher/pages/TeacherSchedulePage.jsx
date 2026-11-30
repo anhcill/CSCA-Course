@@ -11,6 +11,11 @@ import {
 } from "../../api/lmsClient";
 import { LoadingState, EmptyState, ErrorState } from "../../../components/common/StateView";
 import { subscribeToCalendarChanges } from "../../calendar/calendarSync";
+import {
+  findOverlappingSessionIds,
+  formatCompactTimeRange,
+  getSessionPalette,
+} from "../../calendar/utils/calendarEventLayout.js";
 import { useAuthContext } from "../../../context/AuthContext";
 import { closeReservedMeeting, openReservedMeeting, reserveMeetingWindow } from "../../liveClass/utils/meetingLaunch";
 import usePersistentClassSelection from "../hooks/usePersistentClassSelection";
@@ -76,7 +81,7 @@ const STATUS_CFG = {
   ENDED:    { label: "ĐÃ HOÀN THÀNH",   cls: "bg-slate-200/60 dark:bg-slate-800/60 text-slate-500 dark:text-slate-400 border-slate-300 dark:border-slate-700/50" },
 };
 
-const WEEKDAYS = ["Chủ Nhật", "Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7"];
+const WEEKDAYS = ["Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7", "Chủ Nhật"];
 
 export default function TeacherSchedulePage() {
   const navigate = useNavigate();
@@ -323,9 +328,17 @@ export default function TeacherSchedulePage() {
 
   const calGrid = useMemo(() => {
     const g = Array.from({ length: 7 }, () => []);
-    filtered.forEach((s) => g[new Date(s.start_time).getDay()].push(s));
+    filtered.forEach((s) => {
+      const mondayFirstIdx = (new Date(s.start_time).getDay() + 6) % 7;
+      g[mondayFirstIdx].push(s);
+    });
+    g.forEach((bucket) => {
+      bucket.sort((a, b) => new Date(a.start_time).getTime() - new Date(b.start_time).getTime());
+    });
     return g;
   }, [filtered]);
+
+  const overlappingSessionIds = useMemo(() => findOverlappingSessionIds(filtered), [filtered]);
 
   return (
     <div className="min-h-full px-3 pb-12 pt-3 sm:px-5 lg:px-6 text-slate-900 dark:text-slate-100 space-y-6">
@@ -612,42 +625,97 @@ export default function TeacherSchedulePage() {
           })}
         </div>
       ) : (
-        /* Calendar Grid View */
-        <div className="grid grid-cols-1 md:grid-cols-7 gap-3">
-          {WEEKDAYS.map((day, i) => (
-            <div
-              key={day}
-              className="space-y-2 rounded-3xl border border-white/80 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80 p-3.5 backdrop-blur-xl shadow-[0_10px_30px_rgba(49,91,125,0.06)]"
-            >
-              <div className="text-center text-xs font-bold text-[#102f63] dark:text-sky-300 pb-2 border-b border-slate-200/80 dark:border-slate-800">
-                {day}
-              </div>
-              {calGrid[i].length === 0 ? (
-                <div className="h-24 rounded-2xl flex items-center justify-center text-[11px] text-slate-400 dark:text-slate-500 font-medium">
-                  Trống lịch
-                </div>
-              ) : (
-                calGrid[i].map((s) => {
-                  const cfg = STATUS_CFG[s._st] || STATUS_CFG.UPCOMING;
-                  return (
-                    <div
-                      key={s.id}
-                      onClick={() => handleHostMeeting(s)}
-                      className="cursor-pointer w-full text-left rounded-2xl border border-white/90 dark:border-slate-800 bg-white/90 dark:bg-slate-950/70 p-2.5 text-[11px] space-y-1.5 transition hover:border-sky-400/80 hover:shadow-sm"
-                    >
-                      <span className={`inline-block px-1.5 py-0.5 rounded-full text-[9px] font-bold border ${cfg.cls}`}>
-                        {cfg.label}
-                      </span>
-                      <p className="font-bold text-slate-900 dark:text-white truncate">{s.title}</p>
-                      <p className="text-slate-500 dark:text-slate-400 font-mono text-[10px]">
-                        {new Date(s.start_time).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}
-                      </p>
+        /* Calendar Grid View (Monday -> Sunday, sorted chronologically with overlap indicators) */
+        <div className="overflow-x-auto pb-1">
+          <div className="grid min-w-[820px] grid-cols-7 gap-2.5">
+            {WEEKDAYS.map((day, i) => {
+              const dayItems = calGrid[i];
+              const hasDayOverlap = dayItems.some((s) => overlappingSessionIds.has(s.id));
+              return (
+                <div
+                  key={day}
+                  className="flex flex-col rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white/95 dark:bg-slate-900/90 p-2.5 shadow-xs"
+                >
+                  <div className="flex items-center justify-between gap-1 pb-2 mb-2 border-b border-slate-200/80 dark:border-slate-800">
+                    <span className="text-xs font-extrabold text-slate-800 dark:text-slate-100">
+                      {day}
+                    </span>
+                    <div className="flex items-center gap-1">
+                      {hasDayOverlap && (
+                        <span
+                          className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[9px] font-extrabold text-amber-800 dark:bg-amber-950/80 dark:text-amber-300"
+                          title="Có buổi dạy trùng khung giờ"
+                        >
+                          Trùng giờ
+                        </span>
+                      )}
+                      {dayItems.length > 0 && (
+                        <span className="text-[10px] font-bold tabular-nums text-slate-400">
+                          {dayItems.length}
+                        </span>
+                      )}
                     </div>
-                  );
-                })
-              )}
-            </div>
-          ))}
+                  </div>
+
+                  {dayItems.length === 0 ? (
+                    <div className="flex flex-1 min-h-[110px] items-center justify-center rounded-xl border border-dashed border-slate-200/80 dark:border-slate-800 text-[11px] text-slate-400 dark:text-slate-500 font-medium">
+                      Trống lịch
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {dayItems.map((s) => {
+                        const palette = getSessionPalette(s);
+                        const isLive = s._st === "LIVE";
+                        const isOverlapping = overlappingSessionIds.has(s.id);
+                        const dateBadge = new Date(s.start_time).toLocaleDateString("vi-VN", {
+                          day: "2-digit",
+                          month: "2-digit",
+                        });
+                        return (
+                          <button
+                            key={s.id}
+                            type="button"
+                            onClick={() => handleHostMeeting(s)}
+                            className={`relative w-full overflow-hidden rounded-xl border p-2.5 pl-3 text-left transition hover:shadow-sm ${palette.surface} ${palette.border} ${
+                              isOverlapping ? "ring-1 ring-amber-400/70 dark:ring-amber-500/60" : ""
+                            }`}
+                          >
+                            <span
+                              aria-hidden="true"
+                              className={`absolute inset-y-0 left-0 w-[3px] ${isLive ? "bg-rose-500" : palette.accentBar}`}
+                            />
+                            <div className="flex items-center justify-between gap-1 text-[10px] font-bold tabular-nums">
+                              <span className={`whitespace-nowrap ${isLive ? "text-rose-600 dark:text-rose-300" : palette.time}`}>
+                                {formatCompactTimeRange(s, { tight: true })}
+                              </span>
+                              <span className="text-slate-400 dark:text-slate-500">{dateBadge}</span>
+                            </div>
+
+                            <p className={`mt-1 line-clamp-2 text-[11.5px] font-bold leading-snug ${palette.title}`}>
+                              {s.title}
+                            </p>
+
+                            <div className="mt-1.5 flex items-center justify-between gap-1">
+                              {s.class_title && (
+                                <span className={`truncate text-[10px] font-semibold ${palette.meta}`}>
+                                  {s.class_title}
+                                </span>
+                              )}
+                              {isOverlapping && (
+                                <span className="shrink-0 rounded bg-amber-500/15 px-1 py-[1px] text-[9px] font-extrabold text-amber-700 dark:text-amber-300">
+                                  Trùng
+                                </span>
+                              )}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
 

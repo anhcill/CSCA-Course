@@ -1,7 +1,26 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import process from 'node:process';
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import compression from 'vite-plugin-compression';
 import { VitePWA } from 'vite-plugin-pwa';
+
+const resolveBackendProxyTarget = () => {
+    if (process.env.VITE_API_PROXY_TARGET) return process.env.VITE_API_PROXY_TARGET;
+    try {
+        const configDir = path.dirname(fileURLToPath(import.meta.url));
+        const backendEnvPath = path.resolve(configDir, '../backend/.env');
+        if (fs.existsSync(backendEnvPath)) {
+            const match = fs.readFileSync(backendEnvPath, 'utf8').match(/^\s*PORT\s*=\s*(\d+)/m);
+            if (match?.[1]) return `http://localhost:${match[1]}`;
+        }
+    } catch {
+        // Fallback to default local backend port
+    }
+    return 'http://localhost:7000';
+};
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -105,7 +124,7 @@ export default defineConfig({
     server: {
         proxy: {
             '/api': {
-                target: 'http://localhost:7000',
+                target: resolveBackendProxyTarget(),
                 changeOrigin: true,
                 secure: false,
             },

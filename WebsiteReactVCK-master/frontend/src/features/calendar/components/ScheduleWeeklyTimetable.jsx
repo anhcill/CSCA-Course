@@ -1,23 +1,41 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CalendarDays, Clock, MapPin, Moon, Sun, Sunset } from "lucide-react";
+import {
+  AlertTriangle,
+  CalendarDays,
+  ChevronRight,
+  Clock,
+  Layers,
+  Moon,
+  Play,
+  Sun,
+  Sunset,
+  X,
+} from "lucide-react";
+import {
+  formatCompactTime,
+  formatCompactTimeRange,
+  getSessionPalette,
+  layoutDayEvents,
+} from "../utils/calendarEventLayout.js";
+import { isSessionRescheduled } from "../sessionScheduleChange.js";
 
 const TIME_RANGES = {
   evening_only: {
-    label: "Buổi tối (17h - 23h)",
+    label: "Buổi tối (17h – 23h)",
     shortLabel: "Tối",
     hours: [17, 18, 19, 20, 21, 22, 23],
     startHour: 17,
     icon: Moon,
   },
   afternoon_evening: {
-    label: "Chiều & Tối (14h - 23h)",
+    label: "Chiều & Tối (14h – 23h)",
     shortLabel: "Chiều & Tối",
     hours: [14, 15, 16, 17, 18, 19, 20, 21, 22, 23],
     startHour: 14,
     icon: Sunset,
   },
   all_day: {
-    label: "Cả ngày (08h - 23h)",
+    label: "Cả ngày (08h – 23h)",
     shortLabel: "Cả ngày",
     hours: [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23],
     startHour: 8,
@@ -25,8 +43,8 @@ const TIME_RANGES = {
   },
 };
 
-const ROW_HEIGHT = 62; // desktop px per hour
-const MOBILE_ROW_HEIGHT = 56; // mobile px per hour
+const ROW_HEIGHT = 68; // desktop px per hour (spacious, clean 2-hour cards)
+const MOBILE_ROW_HEIGHT = 60; // mobile px per hour
 const WEEKDAY_NAMES = ["Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7", "Chủ nhật"];
 const WEEKDAY_SHORT = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
 const TIME_RANGE_STORAGE_KEY = "csca_calendar_time_range";
@@ -68,63 +86,306 @@ const getWeekDates = (date) => {
   });
 };
 
-const getEventColor = (title = "") => {
-  const lower = title.toLowerCase();
-  if (lower.includes("trung") || lower.includes("hsk") || lower.includes("hskk") || lower.includes("tiếng")) {
-    return {
-      border: "border-l-rose-500",
-      bg: "bg-rose-50/95 hover:bg-rose-100/90 dark:bg-rose-950/45 dark:hover:bg-rose-950/65",
-      cardBorder: "border-rose-200/80 dark:border-rose-900/50",
-      time: "text-rose-600 dark:text-rose-400",
-      text: "text-rose-950 dark:text-rose-100",
-      dot: "bg-rose-500",
-    };
-  }
-  if (lower.includes("vật lý") || lower.includes("lý") || lower.includes("physics") || lower.includes("hóa")) {
-    return {
-      border: "border-l-emerald-500",
-      bg: "bg-emerald-50/95 hover:bg-emerald-100/90 dark:bg-emerald-950/45 dark:hover:bg-emerald-950/65",
-      cardBorder: "border-emerald-200/80 dark:border-emerald-900/50",
-      time: "text-emerald-600 dark:text-emerald-400",
-      text: "text-emerald-950 dark:text-emerald-100",
-      dot: "bg-emerald-500",
-    };
-  }
-  if (lower.includes("kỹ năng") || lower.includes("thảo luận") || lower.includes("phản xạ") || lower.includes("nhóm")) {
-    return {
-      border: "border-l-amber-500",
-      bg: "bg-amber-50/95 hover:bg-amber-100/90 dark:bg-amber-950/45 dark:hover:bg-amber-950/65",
-      cardBorder: "border-amber-200/80 dark:border-amber-900/50",
-      time: "text-amber-600 dark:text-amber-400",
-      text: "text-amber-950 dark:text-amber-100",
-      dot: "bg-amber-500",
-    };
-  }
-  return {
-    border: "border-l-blue-500",
-    bg: "bg-blue-50/95 hover:bg-blue-100/90 dark:bg-blue-950/45 dark:hover:bg-blue-950/65",
-    cardBorder: "border-blue-200/80 dark:border-blue-900/50",
-    time: "text-blue-600 dark:text-sky-400",
-    text: "text-blue-950 dark:text-blue-100",
-    dot: "bg-blue-500",
-  };
+const getLineClampClass = (heightPx, isCompact) => {
+  if (heightPx < 58) return "line-clamp-1";
+  if (heightPx < 96) return "line-clamp-2";
+  return isCompact ? "line-clamp-3" : "line-clamp-3";
 };
 
-const formatHourRange = (ev) => {
-  const start = new Date(ev.start_time || ev.due_date);
-  const end = ev.end_time ? new Date(ev.end_time) : new Date(start.getTime() + 90 * 60 * 1000);
-  return `${start.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })} - ${end.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}`;
-};
+function TimetableEventCard({
+  card,
+  isNarrow = false,
+  onSelectEvent,
+}) {
+  const { event, topPx, heightPx, leftPct, widthPct, visibleCols, isOverlap } = card;
+  const palette = getSessionPalette(event);
+  const isCompact = isNarrow || visibleCols >= 2;
+  const isLive = event.uiState === "live";
+  const isCompleted = event.uiState === "completed";
+  const isRescheduled = isSessionRescheduled(event);
+
+  const timeRange = formatCompactTimeRange(event, { tight: isCompact });
+  const scopeLabel = event.class_title || event.room || event.course_title || "";
+  const showMeta = heightPx >= 78 && Boolean(scopeLabel);
+  const clampClass = getLineClampClass(showMeta ? heightPx - 20 : heightPx, isCompact);
+
+  const fullTooltip = [
+    timeRange,
+    event.title,
+    scopeLabel ? `Lớp: ${scopeLabel}` : "",
+    event.instructor_name ? `GV: ${event.instructor_name}` : "",
+  ].filter(Boolean).join(" · ");
+
+  // Horizontal spacing keeps a crisp 3px gutter between adjacent lanes with zero overlap
+  const leftExpr = `calc(${leftPct}% + 2px)`;
+  const widthExpr = `calc(${widthPct}% - 4px)`;
+
+  return (
+    <button
+      type="button"
+      onClick={() => onSelectEvent?.(event)}
+      title={fullTooltip}
+      style={{
+        top: `${topPx}px`,
+        height: `${heightPx}px`,
+        left: leftExpr,
+        width: widthExpr,
+      }}
+      className={`group absolute z-10 flex flex-col justify-between overflow-hidden rounded-lg border text-left transition-all duration-150 focus:outline-none focus:ring-2 focus:ring-blue-500/60 hover:z-30 hover:shadow-md ${
+        isLive ? "ring-1 ring-rose-500/60 dark:ring-rose-400/60" : ""
+      } ${isCompleted ? "opacity-75 hover:opacity-100" : ""} ${palette.surface} ${palette.border}`}
+    >
+      {/* Crisp left color accent bar */}
+      <span
+        aria-hidden="true"
+        className={`pointer-events-none absolute inset-y-0 left-0 w-[3px] ${
+          isLive ? "bg-rose-500" : palette.accentBar
+        }`}
+      />
+
+      <div className={`flex h-full w-full flex-col justify-between overflow-hidden ${isCompact ? "py-1 pl-2 pr-1.5" : "py-1.5 pl-2.5 pr-2"}`}>
+        <div className="min-w-0">
+          {/* Top row: Single-line tabular time + subtle live/rescheduled dot */}
+          <div className="flex items-center justify-between gap-1">
+            <span
+              className={`whitespace-nowrap tabular-nums font-bold tracking-tight leading-none ${
+                isCompact ? "text-[10px]" : "text-[11px]"
+              } ${isLive ? "text-rose-600 dark:text-rose-300" : palette.time}`}
+            >
+              {timeRange}
+            </span>
+            <span className="flex shrink-0 items-center gap-1">
+              {isLive && (
+                <span className="inline-flex items-center gap-0.5 rounded bg-rose-600 px-1 py-[1px] text-[8px] font-black uppercase tracking-wider text-white">
+                  <span className="h-1 w-1 rounded-full bg-white animate-pulse" />
+                  {!isCompact && "LIVE"}
+                </span>
+              )}
+              {!isLive && isRescheduled && (
+                <span
+                  className="h-1.5 w-1.5 rounded-full bg-amber-500"
+                  title="Buổi học đã đổi lịch"
+                />
+              )}
+            </span>
+          </div>
+
+          {/* Title: clean word wrapping (never mid-word letter split), exact line-clamp */}
+          <h4
+            className={`mt-1 break-normal font-bold leading-[1.28] ${clampClass} ${
+              isCompact ? "text-[11px]" : "text-[12px]"
+            } ${palette.title}`}
+          >
+            {event.title}
+          </h4>
+        </div>
+
+        {/* Bottom metadata row (only when vertical height allows clean breathing room) */}
+        {showMeta && (
+          <div className={`mt-1 flex items-center gap-1.5 min-w-0 ${palette.meta}`}>
+            <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${palette.dot}`} />
+            <span className="truncate text-[10px] font-semibold leading-none">
+              {scopeLabel}
+            </span>
+          </div>
+        )}
+      </div>
+
+      {/* Subtle corner indicator when this card is part of a multi-event overlap */}
+      {isOverlap && !isLive && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute right-1 bottom-1 h-1 w-1 rounded-full bg-amber-500/70 opacity-0 transition group-hover:opacity-100"
+        />
+      )}
+    </button>
+  );
+}
+
+function OverflowClusterBadge({ badge, onOpenCluster }) {
+  const leftExpr = `calc(${badge.leftPct}% + 2px)`;
+  const widthExpr = `calc(${badge.widthPct}% - 4px)`;
+
+  if (badge.isCollapsedSlot) {
+    return (
+      <button
+        type="button"
+        onClick={() => onOpenCluster?.(badge)}
+        style={{
+          top: `${badge.topPx}px`,
+          height: `${badge.heightPx}px`,
+          left: leftExpr,
+          width: widthExpr,
+        }}
+        className="absolute z-10 flex flex-col items-center justify-center gap-0.5 overflow-hidden rounded-lg border border-amber-400/70 bg-amber-50/95 px-1.5 py-1 text-center shadow-2xs transition hover:z-30 hover:border-amber-500 hover:bg-amber-100 dark:border-amber-500/45 dark:bg-amber-950/75 dark:hover:border-amber-400 dark:hover:bg-amber-900/80"
+      >
+        <span className="inline-flex items-center gap-1 text-[10px] font-extrabold text-amber-800 dark:text-amber-200 whitespace-nowrap">
+          <Layers className="h-3 w-3 shrink-0" />
+          {badge.hiddenCount} buổi trùng
+        </span>
+        <span className="text-[9.5px] font-bold tabular-nums text-amber-700/90 dark:text-amber-300/90 whitespace-nowrap">
+          {badge.timeLabel}
+        </span>
+      </button>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={() => onOpenCluster?.(badge)}
+      style={{
+        top: `${badge.topPx}px`,
+        height: `${badge.heightPx}px`,
+        left: leftExpr,
+        width: widthExpr,
+      }}
+      className="absolute z-10 flex items-center justify-center gap-1 overflow-hidden rounded-md border border-amber-400/80 bg-amber-100/95 px-1.5 text-[10px] font-extrabold text-amber-900 shadow-2xs transition hover:z-30 hover:bg-amber-200 dark:border-amber-500/50 dark:bg-amber-950/90 dark:text-amber-200 dark:hover:bg-amber-900/95"
+      title={`Xem ${badge.clusterEvents.length} buổi học trùng khung giờ này`}
+    >
+      <Layers className="h-3 w-3 shrink-0" />
+      <span className="truncate whitespace-nowrap">+{badge.hiddenCount} trùng giờ</span>
+    </button>
+  );
+}
+
+function ConflictClusterModal({ cluster, onClose, onSelectEvent, onJoinSession, isTeacher }) {
+  if (!cluster) return null;
+
+  const { dayDate, events = [] } = cluster;
+  const dateLabel = dayDate
+    ? dayDate.toLocaleDateString("vi-VN", { weekday: "long", day: "2-digit", month: "2-digit", year: "numeric" })
+    : "";
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Danh sách buổi học trùng khung giờ"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-3 border-b border-slate-200/80 bg-amber-50/70 px-5 py-3.5 dark:border-slate-800 dark:bg-amber-950/30">
+          <div>
+            <div className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-amber-700 dark:text-amber-300">
+              <AlertTriangle className="h-3.5 w-3.5" />
+              <span>{events.length} buổi học trùng khung giờ</span>
+            </div>
+            <h3 className="mt-0.5 text-sm font-black capitalize text-slate-900 dark:text-white">
+              {dateLabel}
+            </h3>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Đóng"
+            className="flex h-8 w-8 items-center justify-center rounded-xl text-slate-500 transition hover:bg-white/80 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="max-h-[65vh] space-y-2.5 overflow-y-auto p-4">
+          {events.map((ev) => {
+            const palette = getSessionPalette(ev);
+            const isLive = ev.uiState === "live";
+            const isJoinable = isLive || ev.uiState === "open";
+            const scopeLabel = ev.class_title || ev.room || ev.course_title;
+
+            return (
+              <div
+                key={`cluster-ev-${ev.id}`}
+                onClick={() => {
+                  onClose();
+                  onSelectEvent?.(ev);
+                }}
+                className={`relative cursor-pointer overflow-hidden rounded-xl border p-3 pl-4 transition hover:shadow-sm ${palette.surface} ${palette.border}`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`absolute inset-y-0 left-0 w-1 ${isLive ? "bg-rose-500" : palette.accentBar}`}
+                />
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className={`inline-flex items-center gap-1 text-xs font-extrabold tabular-nums ${isLive ? "text-rose-600 dark:text-rose-300" : palette.time}`}>
+                        <Clock className="h-3.5 w-3.5 shrink-0" />
+                        {formatCompactTimeRange(ev)}
+                      </span>
+                      {isLive && (
+                        <span className="rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-black text-white">
+                          Đang diễn ra
+                        </span>
+                      )}
+                      {isSessionRescheduled(ev) && (
+                        <span className="rounded-full bg-amber-500 px-2 py-0.5 text-[10px] font-black text-white">
+                          Đổi lịch
+                        </span>
+                      )}
+                    </div>
+                    <h4 className={`mt-1 text-sm font-bold leading-snug ${palette.title}`}>
+                      {ev.title}
+                    </h4>
+                    <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-slate-600 dark:text-slate-300">
+                      {scopeLabel && (
+                        <span className="inline-flex items-center gap-1.5 font-semibold">
+                          <span className={`h-2 w-2 rounded-full ${palette.dot}`} />
+                          {scopeLabel}
+                        </span>
+                      )}
+                      {ev.instructor_name && (
+                        <span className="text-slate-500 dark:text-slate-400">
+                          GV: {ev.instructor_name}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-1.5 self-center">
+                    {isJoinable && onJoinSession ? (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onClose();
+                          onJoinSession(ev);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1.5 text-xs font-bold text-white shadow-2xs transition hover:bg-blue-700"
+                      >
+                        <Play className="h-3 w-3 fill-current" />
+                        <span>{isTeacher ? "Vào dạy" : "Vào lớp"}</span>
+                      </button>
+                    ) : (
+                      <ChevronRight className="h-4 w-4 text-slate-400" />
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export default function ScheduleWeeklyTimetable({
   currentDate,
   onDateChange,
+  onSelectDay,
   events = [],
   onSelectEvent,
+  onJoinSession,
+  isTeacher = false,
 }) {
   const [rangeKey, setRangeKey] = useState(getInitialTimeRange);
-  const [mobileSpan, setMobileSpan] = useState(getInitialMobileSpan); // 1 | 3 (Google Calendar mobile 1-day or 3-day)
+  const [mobileSpan, setMobileSpan] = useState(getInitialMobileSpan); // 1 | 3
   const [nowTick, setNowTick] = useState(() => new Date());
+  const [activeCluster, setActiveCluster] = useState(null);
   const touchStartRef = useRef(null);
 
   useEffect(() => {
@@ -135,6 +396,7 @@ export default function ScheduleWeeklyTimetable({
   const selectedRange = TIME_RANGES[rangeKey] || TIME_RANGES[DEFAULT_TIME_RANGE];
   const hours = selectedRange.hours;
   const minHour = selectedRange.startHour;
+  const maxHour = minHour + hours.length;
 
   const handleRangeChange = (nextRange) => {
     setRangeKey(nextRange);
@@ -158,6 +420,7 @@ export default function ScheduleWeeklyTimetable({
   const selectedDayStr = new Date(currentDate).toDateString();
   const todayStr = nowTick.toDateString();
   const nowHoursFloat = nowTick.getHours() + nowTick.getMinutes() / 60;
+  const nowTimeText = formatCompactTime(nowTick);
 
   // Events in current week
   const displayEvents = useMemo(() => {
@@ -169,7 +432,7 @@ export default function ScheduleWeeklyTimetable({
     });
   }, [weekDays, events]);
 
-  // Index events by day string for fast O(1) lookup (zero lag on mobile!)
+  // Index events by day string for fast O(1) lookup
   const eventsByDay = useMemo(() => {
     const map = new Map();
     for (const ev of displayEvents) {
@@ -188,10 +451,43 @@ export default function ScheduleWeeklyTimetable({
     return map;
   }, [displayEvents]);
 
-  const hasAnySessionThisWeek = displayEvents.some((ev) => ev.eventType === "SESSION");
+  // Precompute collision-free layouts for all 7 desktop columns
+  const desktopLayoutsByDay = useMemo(() => {
+    const map = new Map();
+    for (const dayDate of weekDays) {
+      const key = dayDate.toDateString();
+      const sessions = eventsByDay.get(key)?.sessions || [];
+      map.set(
+        key,
+        layoutDayEvents(sessions, {
+          minHour,
+          maxHour,
+          rowHeight: ROW_HEIGHT,
+          minCardHeight: 48,
+          maxVisibleLanes: 2,
+        }),
+      );
+    }
+    return map;
+  }, [weekDays, eventsByDay, minHour, maxHour]);
+
+  // Distinct class/subject legend for current week
+  const legendItems = useMemo(() => {
+    const seen = new Map();
+    for (const ev of displayEvents) {
+      if (ev.eventType && ev.eventType !== "SESSION") continue;
+      const label = ev.class_title || ev.course_title;
+      if (!label) continue;
+      if (!seen.has(label)) {
+        seen.set(label, { label, palette: getSessionPalette(ev) });
+      }
+    }
+    return [...seen.values()].slice(0, 6);
+  }, [displayEvents]);
+
+  const hasAnySessionThisWeek = displayEvents.some((ev) => !ev.eventType || ev.eventType === "SESSION");
 
   const hiddenOutOfRangeSessionsCount = useMemo(() => {
-    const maxHour = minHour + hours.length;
     return displayEvents.filter((ev) => {
       if (ev.eventType && ev.eventType !== "SESSION") return false;
       const start = new Date(ev.start_time || ev.due_date);
@@ -200,20 +496,20 @@ export default function ScheduleWeeklyTimetable({
       const endHours = end.getHours() + end.getMinutes() / 60;
       return endHours <= minHour || startHours >= maxHour;
     }).length;
-  }, [displayEvents, minHour, hours.length]);
+  }, [displayEvents, minHour, maxHour]);
 
-  // Mobile 1-day or 3-day slice (fits 100% of mobile viewport — ZERO horizontal scroll!)
+  // Mobile 1-day or 3-day slice (fits 100% of mobile viewport)
   const mobileVisibleDays = useMemo(() => {
     const selectedIdx = Math.max(
       0,
       weekDays.findIndex((d) => d.toDateString() === selectedDayStr),
     );
     if (mobileSpan === 1) return [weekDays[selectedIdx]];
-    const startIdx = Math.min(Math.max(0, selectedIdx), 4); // 0..4 so 3 days stay in week
+    const startIdx = Math.min(Math.max(0, selectedIdx), 4);
     return weekDays.slice(startIdx, startIdx + 3);
   }, [weekDays, selectedDayStr, mobileSpan]);
 
-  // Auto-fit hours on mobile so a morning class is never clipped off-screen in 1-day / 3-day view
+  // Auto-fit hours on mobile so morning classes are never clipped off-screen
   const mobileHours = useMemo(() => {
     let startH = minHour;
     let endH = minHour + hours.length - 1;
@@ -229,10 +525,9 @@ export default function ScheduleWeeklyTimetable({
     }
     const list = [];
     for (let h = startH; h <= endH; h += 1) list.push(h);
-    return { hours: list, minHour: startH };
+    return { hours: list, minHour: startH, maxHour: startH + list.length };
   }, [mobileVisibleDays, eventsByDay, minHour, hours.length]);
 
-  // Lightweight swipe left/right on mobile to step days without horizontal scroll lag
   const handleTouchStart = (e) => {
     if (e.touches.length !== 1) return;
     touchStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
@@ -253,17 +548,23 @@ export default function ScheduleWeeklyTimetable({
   const otherWeekSessions = useMemo(
     () =>
       displayEvents
-        .filter((ev) => ev.eventType === "SESSION" && new Date(ev.start_time).toDateString() !== selectedDayStr)
+        .filter((ev) => (!ev.eventType || ev.eventType === "SESSION") && new Date(ev.start_time).toDateString() !== selectedDayStr)
         .sort((a, b) => new Date(a.start_time).getTime() - new Date(b.start_time).getTime()),
     [displayEvents, selectedDayStr],
   );
 
+  const showGutterNowLabel =
+    weekDays.some((d) => d.toDateString() === todayStr)
+    && nowHoursFloat >= minHour
+    && nowHoursFloat <= maxHour;
+  const desktopNowTopPx = (nowHoursFloat - minHour) * ROW_HEIGHT;
+
   return (
-    <div className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
-      {/* Top Toolbar: Mobile (1 ngày / 3 ngày + Time Range) & Desktop (Time Range) */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 bg-slate-50/90 px-3 py-2 sm:px-4 sm:py-2.5 dark:border-slate-800 dark:bg-slate-950/80">
-        {/* Mobile Google-Calendar 1-day / 3-day toggle */}
-        <div className="flex items-center gap-1 rounded-xl border border-slate-200/80 bg-white p-0.5 dark:border-slate-800 dark:bg-slate-900 md:hidden">
+    <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+      {/* Top Toolbar: Mobile Span + Time Range + Legend hint */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 bg-slate-50/80 px-3 py-2 sm:px-4 dark:border-slate-800 dark:bg-slate-950/70">
+        {/* Mobile 1-day / 3-day toggle */}
+        <div className="flex items-center gap-0.5 rounded-xl border border-slate-200/80 bg-white p-0.5 dark:border-slate-800 dark:bg-slate-900 md:hidden">
           <button
             type="button"
             onClick={() => handleMobileSpanChange(1)}
@@ -288,14 +589,29 @@ export default function ScheduleWeeklyTimetable({
           </button>
         </div>
 
-        {/* Desktop label */}
-        <div className="hidden md:flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-300">
-          <Clock className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
-          <span>Khung giờ hiển thị:</span>
+        {/* Desktop: Quick Subject Color Legend OR Time Range label */}
+        <div className="hidden md:flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+          {legendItems.length > 1 ? (
+            legendItems.map((item) => (
+              <span
+                key={item.label}
+                className="inline-flex max-w-[180px] items-center gap-1.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300"
+                title={item.label}
+              >
+                <span className={`h-2 w-2 shrink-0 rounded-full ${item.palette.dot}`} />
+                <span className="truncate">{item.label}</span>
+              </span>
+            ))
+          ) : (
+            <div className="flex items-center gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-300">
+              <Clock className="h-3.5 w-3.5 text-blue-600 dark:text-sky-400" />
+              <span>Khung giờ hiển thị</span>
+            </div>
+          )}
         </div>
 
         {/* Time range pills */}
-        <div className="flex items-center gap-0.5 sm:gap-1 rounded-xl border border-slate-200/70 bg-white p-0.5 sm:p-1 dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex shrink-0 items-center gap-0.5 rounded-xl border border-slate-200/80 bg-white p-0.5 dark:border-slate-800 dark:bg-slate-900">
           {Object.entries(TIME_RANGES).map(([key, config]) => {
             const Icon = config.icon;
             const isActive = rangeKey === key;
@@ -304,14 +620,14 @@ export default function ScheduleWeeklyTimetable({
                 key={key}
                 type="button"
                 onClick={() => handleRangeChange(key)}
-                className={`flex items-center gap-1 rounded-lg px-2 sm:px-2.5 py-1 text-[11px] sm:text-xs font-bold transition ${
+                className={`flex items-center gap-1 rounded-lg px-2 sm:px-2.5 py-1 text-[11px] font-bold transition ${
                   isActive
-                    ? "bg-blue-600 text-white shadow-2xs"
+                    ? "bg-blue-600 text-white shadow-2xs dark:bg-sky-600"
                     : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
                 }`}
                 title={config.label}
               >
-                <Icon className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" />
+                <Icon className="h-3 w-3 shrink-0" />
                 <span>{config.shortLabel}</span>
               </button>
             );
@@ -320,11 +636,10 @@ export default function ScheduleWeeklyTimetable({
       </div>
 
       {/* ===================================================================== */}
-      {/* MOBILE GOOGLE CALENDAR VIEW (< md): 7-Day Strip + 1-Day / 3-Day Grid  */}
-      {/* Zero horizontal scroll — 100% fits viewport at buttery 60fps!         */}
+      {/* MOBILE VIEW (< md): 7-Day Strip + Collision-Free 1-Day / 3-Day Grid   */}
       {/* ===================================================================== */}
       <div className="md:hidden">
-        {/* Google Calendar 7-Day Week Strip (always visible, fits 100% width!) */}
+        {/* 7-Day Week Strip */}
         <div className="grid grid-cols-7 gap-0.5 border-b border-slate-200/80 bg-white px-2 py-2 dark:border-slate-800 dark:bg-slate-900">
           {weekDays.map((dayDate, idx) => {
             const dStr = dayDate.toDateString();
@@ -367,9 +682,7 @@ export default function ScheduleWeeklyTimetable({
                   {hasSess && (
                     <span className={`h-1.5 w-1.5 rounded-full ${isSelected ? "bg-blue-500 dark:bg-sky-400" : "bg-blue-500/80"}`} />
                   )}
-                  {hasDl && (
-                    <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-                  )}
+                  {hasDl && <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />}
                 </span>
               </button>
             );
@@ -407,13 +720,8 @@ export default function ScheduleWeeklyTimetable({
           </div>
         )}
 
-        {/* Mobile Timeline Body (Swipe left/right to navigate days, ZERO horizontal scroll!) */}
-        <div
-          onTouchStart={handleTouchStart}
-          onTouchEnd={handleTouchEnd}
-          className="select-none"
-        >
-          {/* 3-day column headers when mobileSpan === 3 */}
+        {/* Mobile Timeline Body */}
+        <div onTouchStart={handleTouchStart} onTouchEnd={handleTouchEnd} className="select-none">
           {mobileSpan === 3 && (
             <div className="grid grid-cols-[44px_repeat(3,minmax(0,1fr))] border-b border-slate-200/80 bg-slate-50/60 dark:border-slate-800 dark:bg-slate-950/50">
               <div className="py-1.5 text-center text-[10px] font-bold text-slate-400">Giờ</div>
@@ -439,7 +747,6 @@ export default function ScheduleWeeklyTimetable({
             </div>
           )}
 
-          {/* Selected day empty-state helper + Quick Jump to other sessions in this week (1-day mode) */}
           {mobileSpan === 1 && selectedMobileBucket.sessions.length === 0 ? (
             <div className="p-4 space-y-3">
               <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 px-4 py-5 text-center dark:border-slate-800 dark:bg-slate-950/40">
@@ -460,21 +767,20 @@ export default function ScheduleWeeklyTimetable({
                   {otherWeekSessions.map((ev) => {
                     const start = new Date(ev.start_time);
                     const wdIdx = (start.getDay() + 6) % 7;
-                    const color = getEventColor(ev.title);
+                    const palette = getSessionPalette(ev);
                     return (
                       <button
                         key={`wk-jump-${ev.id}`}
                         type="button"
                         onClick={() => onSelectEvent?.(ev)}
-                        className={`flex w-full items-center justify-between gap-2.5 rounded-2xl border border-l-4 p-3 text-left transition active:scale-[0.99] ${color.border} ${color.bg} ${color.cardBorder}`}
+                        className={`relative flex w-full items-center justify-between gap-2.5 overflow-hidden rounded-xl border p-3 pl-4 text-left transition active:scale-[0.99] ${palette.surface} ${palette.border}`}
                       >
+                        <span aria-hidden="true" className={`absolute inset-y-0 left-0 w-1 ${palette.accentBar}`} />
                         <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5 text-[11px] font-bold">
-                            <span className={color.time}>
-                              {WEEKDAY_SHORT[wdIdx]} {start.getDate()}/{start.getMonth() + 1} · {formatHourRange(ev)}
-                            </span>
+                          <div className={`text-[11px] font-bold tabular-nums ${palette.time}`}>
+                            {WEEKDAY_SHORT[wdIdx]} {start.getDate()}/{start.getMonth() + 1} · {formatCompactTimeRange(ev)}
                           </div>
-                          <p className={`mt-0.5 truncate text-xs font-extrabold ${color.text}`}>
+                          <p className={`mt-0.5 truncate text-xs font-extrabold ${palette.title}`}>
                             {ev.title}
                           </p>
                           {(ev.class_title || ev.room) && (
@@ -490,7 +796,6 @@ export default function ScheduleWeeklyTimetable({
               )}
             </div>
           ) : (
-            /* Vertical Google Calendar Hourly Grid (1-Day or 3-Day — zero horizontal scroll!) */
             <div
               className={`relative grid ${
                 mobileSpan === 1
@@ -504,14 +809,14 @@ export default function ScheduleWeeklyTimetable({
                   <div
                     key={`mh-${hour}`}
                     style={{ height: `${MOBILE_ROW_HEIGHT}px` }}
-                    className="flex items-start justify-center pt-1.5 text-[10px] font-bold text-slate-400 dark:text-slate-500"
+                    className="flex items-start justify-center pt-1.5 text-[10px] font-bold tabular-nums text-slate-400 dark:text-slate-500"
                   >
                     {hour < 10 ? `0${hour}:00` : `${hour}:00`}
                   </div>
                 ))}
               </div>
 
-              {/* Day Columns (1 or 3) */}
+              {/* Mobile Day Columns */}
               {mobileVisibleDays.map((dayDate) => {
                 const dStr = dayDate.toDateString();
                 const isToday = dStr === todayStr;
@@ -520,94 +825,63 @@ export default function ScheduleWeeklyTimetable({
                 const showNowLine =
                   isToday
                   && nowHoursFloat >= mobileHours.minHour
-                  && nowHoursFloat <= mobileHours.minHour + mobileHours.hours.length;
+                  && nowHoursFloat <= mobileHours.maxHour;
                 const nowTopPx = (nowHoursFloat - mobileHours.minHour) * MOBILE_ROW_HEIGHT;
+
+                const dayLayout = layoutDayEvents(dayEvents, {
+                  minHour: mobileHours.minHour,
+                  maxHour: mobileHours.maxHour,
+                  rowHeight: MOBILE_ROW_HEIGHT,
+                  minCardHeight: 46,
+                  maxVisibleLanes: mobileSpan === 1 ? 3 : 1,
+                });
 
                 return (
                   <div
                     key={`mcol-${dStr}`}
                     style={{ height: `${totalHeight}px` }}
                     className={`relative border-l border-slate-100 dark:border-slate-800/80 ${
-                      isToday ? "bg-blue-50/15 dark:bg-blue-950/10" : ""
+                      isToday ? "bg-blue-50/15 dark:bg-sky-950/10" : ""
                     }`}
                   >
                     {mobileHours.hours.map((hour) => (
                       <div
                         key={`ml-${hour}`}
                         style={{ height: `${MOBILE_ROW_HEIGHT}px` }}
-                        className="border-b border-slate-100/90 dark:border-slate-800/70"
-                      />
+                        className="relative border-b border-slate-100/90 dark:border-slate-800/70"
+                      >
+                        <div className="pointer-events-none absolute inset-x-0 top-1/2 border-t border-dashed border-slate-100/80 dark:border-slate-800/35" />
+                      </div>
                     ))}
 
-                    {/* Google Calendar Live Red Current-Time Line */}
                     {showNowLine && (
                       <div
                         style={{ top: `${nowTopPx}px` }}
                         className="pointer-events-none absolute inset-x-0 z-20 flex items-center"
                       >
-                        <span className="-ml-1.5 h-2.5 w-2.5 rounded-full bg-rose-500 shadow-xs" />
-                        <div className="h-[2px] flex-1 bg-rose-500" />
+                        <span className="-ml-1 h-2 w-2 rounded-full bg-rose-500 shadow-xs" />
+                        <div className="h-[1.5px] flex-1 bg-rose-500/85" />
                       </div>
                     )}
 
-                    {/* Event Blocks */}
-                    {dayEvents.map((ev, evIndex) => {
-                      const start = new Date(ev.start_time || ev.due_date);
-                      const end = ev.end_time
-                        ? new Date(ev.end_time)
-                        : new Date(start.getTime() + 90 * 60 * 1000);
-                      const startH = start.getHours() + start.getMinutes() / 60;
-                      const endH = end.getHours() + end.getMinutes() / 60;
-                      const topPx = Math.max(0, (startH - mobileHours.minHour) * MOBILE_ROW_HEIGHT);
-                      const durH = Math.max(0.5, endH - Math.max(mobileHours.minHour, startH));
-                      const heightPx = Math.max(58, durH * MOBILE_ROW_HEIGHT - 4);
-                      const color = getEventColor(ev.title);
+                    {dayLayout.cards.map((card) => (
+                      <TimetableEventCard
+                        key={`mev-${card.event.id}`}
+                        card={card}
+                        isNarrow={mobileSpan === 3}
+                        onSelectEvent={onSelectEvent}
+                      />
+                    ))}
 
-                      const overlapPrev =
-                        evIndex > 0
-                        && Math.abs(new Date(dayEvents[evIndex - 1].start_time).getTime() - start.getTime()) < 30 * 60 * 1000;
-                      const overlapNext =
-                        evIndex < dayEvents.length - 1
-                        && Math.abs(new Date(dayEvents[evIndex + 1].start_time).getTime() - start.getTime()) < 30 * 60 * 1000;
-
-                      const posStyle = overlapPrev
-                        ? { left: "51%", right: "3px" }
-                        : overlapNext
-                          ? { left: "3px", right: "51%" }
-                          : { left: "4px", right: "4px" };
-
-                      return (
-                        <button
-                          key={`mev-${ev.id}`}
-                          type="button"
-                          onClick={() => onSelectEvent?.(ev)}
-                          style={{
-                            top: `${topPx + 2}px`,
-                            height: `${heightPx}px`,
-                            ...posStyle,
-                          }}
-                          className={`absolute z-10 flex flex-col justify-between overflow-hidden rounded-xl border border-l-4 p-2 text-left shadow-2xs transition active:scale-[0.98] ${color.border} ${color.bg} ${color.cardBorder}`}
-                        >
-                          <div className="min-w-0">
-                            <p className={`text-[10px] font-bold leading-tight ${color.time}`}>
-                              {formatHourRange(ev)}
-                            </p>
-                            <h4
-                              className={`mt-0.5 break-words font-extrabold leading-snug ${
-                                mobileSpan === 1 ? "text-xs line-clamp-3" : "text-[11px] line-clamp-2"
-                              } ${color.text}`}
-                            >
-                              {ev.title}
-                            </h4>
-                          </div>
-                          {(ev.class_title || ev.room) && (
-                            <p className="mt-1 truncate text-[10px] font-semibold text-slate-500 dark:text-slate-400">
-                              {ev.class_title || ev.room}
-                            </p>
-                          )}
-                        </button>
-                      );
-                    })}
+                    {dayLayout.overflowBadges.map((badge) => (
+                      <OverflowClusterBadge
+                        key={badge.id}
+                        badge={badge}
+                        onOpenCluster={(selectedBadge) =>
+                          setActiveCluster({ dayDate, events: selectedBadge.clusterEvents })
+                        }
+                      />
+                    ))}
                   </div>
                 );
               })}
@@ -617,7 +891,7 @@ export default function ScheduleWeeklyTimetable({
       </div>
 
       {/* ===================================================================== */}
-      {/* DESKTOP 7-DAY GOOGLE CALENDAR GRID (>= md) — GPU-smooth, zero blur    */}
+      {/* DESKTOP 7-DAY SCIENTIFIC TIMETABLE (>= md)                            */}
       {/* ===================================================================== */}
       <div className="hidden md:block">
         {hiddenOutOfRangeSessionsCount > 0 && rangeKey !== "all_day" && (
@@ -628,20 +902,20 @@ export default function ScheduleWeeklyTimetable({
             <button
               type="button"
               onClick={() => handleRangeChange("all_day")}
-              className="rounded-lg bg-amber-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-amber-700"
+              className="rounded-lg bg-amber-600 px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-amber-700"
             >
-              Xem Cả ngày (08h–23h)
+              Mở rộng Cả ngày (08h–23h)
             </button>
           </div>
         )}
 
         {!hasAnySessionThisWeek && (
-          <div className="flex items-center justify-between border-b border-blue-100/60 bg-blue-50/40 px-4 py-2 text-xs dark:border-slate-800 dark:bg-slate-900/90">
+          <div className="flex items-center justify-between border-b border-slate-200/70 bg-slate-50/60 px-4 py-2 text-xs dark:border-slate-800 dark:bg-slate-900/90">
             <span className="font-medium text-slate-600 dark:text-slate-300">
-              Tuần này không có buổi học trực tuyến nào được xếp lịch.
+              Tuần này chưa có buổi học trực tuyến nào được xếp lịch.
             </span>
             <span className="text-[11px] text-slate-400 dark:text-slate-500">
-              Sử dụng các nút điều hướng hoặc lịch mini để chọn tuần khác.
+              Dùng mũi tên hoặc lịch tháng để chuyển sang tuần khác.
             </span>
           </div>
         )}
@@ -650,67 +924,92 @@ export default function ScheduleWeeklyTimetable({
           className="overflow-x-auto [scrollbar-width:thin]"
           style={{ WebkitOverflowScrolling: "touch", contain: "layout style" }}
         >
-          <div className="min-w-[780px]">
+          <div className="min-w-[840px]">
             {/* 7-Day Column Header */}
-            <div className="grid grid-cols-[64px_repeat(7,1fr)] border-b border-slate-200/80 bg-slate-50/50 dark:border-slate-800 dark:bg-slate-950/60">
-              <div className="flex items-center justify-center py-3 text-xs font-semibold text-slate-400 dark:text-slate-500">
+            <div className="grid grid-cols-[58px_repeat(7,minmax(110px,1fr))] border-b border-slate-200/90 bg-slate-50/70 dark:border-slate-800 dark:bg-slate-950/70">
+              <div className="flex items-center justify-center py-2.5 text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
                 Giờ
               </div>
 
               {weekDays.map((dayDate, idx) => {
-                const isToday = dayDate.toDateString() === todayStr;
                 const dateIsoDay = dayDate.toDateString();
+                const isToday = dateIsoDay === todayStr;
                 const dayNum = dayDate.getDate();
                 const monthNum = dayDate.getMonth() + 1;
                 const dayDeadlines = eventsByDay.get(dateIsoDay)?.deadlines || [];
+                const dayLayout = desktopLayoutsByDay.get(dateIsoDay);
+                const sessionCount = eventsByDay.get(dateIsoDay)?.sessions.length || 0;
 
                 return (
-                  <div
+                  <button
                     key={dayDate.toISOString()}
-                    className={`relative flex flex-col items-center justify-center border-l border-slate-200/70 py-2.5 text-center dark:border-slate-800 ${
-                      isToday ? "bg-blue-50/40 dark:bg-blue-950/30" : ""
+                    type="button"
+                    onClick={() => onSelectDay?.(dayDate)}
+                    title={`Nhấn để xem chi tiết ngày ${dayNum}/${monthNum}`}
+                    className={`group relative flex flex-col items-center justify-center border-l border-slate-200/80 py-2.5 px-1 text-center transition hover:bg-blue-50/40 dark:border-slate-800 dark:hover:bg-slate-900/80 ${
+                      isToday ? "bg-blue-50/50 dark:bg-sky-950/30" : ""
                     }`}
                   >
                     <span
-                      className={`text-xs font-bold ${
-                        isToday ? "text-blue-600 dark:text-blue-400" : "text-slate-700 dark:text-slate-200"
+                      className={`text-[11px] font-bold uppercase tracking-wide ${
+                        isToday ? "text-blue-600 dark:text-sky-400" : "text-slate-500 dark:text-slate-400"
                       }`}
                     >
                       {WEEKDAY_NAMES[idx]}
                     </span>
-                    <span
-                      className={`mt-0.5 text-[11px] font-semibold ${
-                        isToday ? "text-blue-600 dark:text-blue-400" : "text-slate-400 dark:text-slate-500"
-                      }`}
-                    >
-                      {dayNum}/{monthNum < 10 ? `0${monthNum}` : monthNum}
-                    </span>
 
-                    {dayDeadlines.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onSelectEvent?.(dayDeadlines[0]);
-                        }}
-                        className="mt-1 inline-flex items-center gap-0.5 rounded-full border border-amber-200/80 bg-amber-50 px-1.5 py-0.5 text-[9px] font-bold text-amber-700 hover:bg-amber-100 dark:border-amber-800/80 dark:bg-amber-950/60 dark:text-amber-300"
+                    <div className="mt-1 flex items-center gap-1.5">
+                      <span
+                        className={`inline-flex h-7 min-w-[28px] items-center justify-center rounded-full px-1.5 text-xs font-black tabular-nums transition ${
+                          isToday
+                            ? "bg-blue-600 text-white shadow-xs dark:bg-sky-500"
+                            : "text-slate-800 group-hover:bg-slate-200/70 dark:text-slate-100 dark:group-hover:bg-slate-800"
+                        }`}
                       >
-                        {dayDeadlines.length} hạn nộp
-                      </button>
+                        {dayNum}
+                      </span>
+                      <span className="text-[10.5px] font-semibold tabular-nums text-slate-400 dark:text-slate-500">
+                        /{monthNum < 10 ? `0${monthNum}` : monthNum}
+                      </span>
+                    </div>
+
+                    {/* Subtle per-day indicator strip */}
+                    {(dayLayout?.hasConflicts || dayDeadlines.length > 0 || sessionCount > 0) && (
+                      <div className="mt-1 flex flex-wrap items-center justify-center gap-1">
+                        {dayLayout?.hasConflicts && (
+                          <span
+                            className="inline-flex items-center gap-0.5 rounded-full bg-amber-100 px-1.5 py-[1px] text-[9px] font-extrabold text-amber-800 dark:bg-amber-950/80 dark:text-amber-300"
+                            title="Ngày này có lịch trùng giờ — nhấn để xem chế độ Ngày"
+                          >
+                            <Layers className="h-2.5 w-2.5" />
+                            Trùng giờ
+                          </span>
+                        )}
+                        {!dayLayout?.hasConflicts && sessionCount > 0 && (
+                          <span className="text-[9.5px] font-semibold text-slate-400 dark:text-slate-500">
+                            {sessionCount} buổi
+                          </span>
+                        )}
+                        {dayDeadlines.length > 0 && (
+                          <span className="rounded-full bg-purple-100 px-1.5 py-[1px] text-[9px] font-bold text-purple-700 dark:bg-purple-950/70 dark:text-purple-300">
+                            {dayDeadlines.length} hạn nộp
+                          </span>
+                        )}
+                      </div>
                     )}
 
                     {isToday && (
-                      <div className="absolute bottom-0 h-0.5 w-8 rounded-full bg-blue-600 dark:bg-blue-500" />
+                      <div className="absolute bottom-0 inset-x-4 h-[2px] rounded-full bg-blue-600 dark:bg-sky-400" />
                     )}
-                  </div>
+                  </button>
                 );
               })}
             </div>
 
             {/* Deadlines Strip Row */}
-            {displayEvents.some((ev) => ev.eventType !== "SESSION") && (
-              <div className="grid grid-cols-[64px_repeat(7,1fr)] border-b border-amber-200/60 bg-amber-50/30 dark:border-amber-900/40 dark:bg-amber-950/20">
-                <div className="flex items-center justify-center p-2 text-center text-[10px] font-bold text-amber-700 dark:text-amber-400">
+            {displayEvents.some((ev) => ev.eventType && ev.eventType !== "SESSION") && (
+              <div className="grid grid-cols-[58px_repeat(7,minmax(110px,1fr))] border-b border-amber-200/70 bg-amber-50/35 dark:border-amber-900/40 dark:bg-amber-950/15">
+                <div className="flex items-center justify-center p-1.5 text-center text-[10px] font-extrabold uppercase tracking-wider text-amber-700 dark:text-amber-400">
                   Hạn nộp
                 </div>
                 {weekDays.map((dayDate) => {
@@ -719,38 +1018,32 @@ export default function ScheduleWeeklyTimetable({
                   return (
                     <div
                       key={`deadline-row-${dateIsoDay}`}
-                      className="space-y-1 border-l border-slate-200/60 p-1.5 dark:border-slate-800"
+                      className="space-y-1 border-l border-slate-200/70 p-1.5 dark:border-slate-800"
                     >
                       {dayDeadlines.map((dl) => {
                         const isQuiz = dl.eventType === "QUIZ_DUE";
                         const scopeLabel = dl.class_title || dl.course_title || "Lớp học";
-                        const dueTime = new Date(dl.due_date).toLocaleTimeString("vi-VN", {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        });
+                        const dueTime = formatCompactTime(dl.due_date);
                         return (
                           <button
                             key={`dl-chip-${dl.eventType}-${dl.id}`}
                             type="button"
                             onClick={() => onSelectEvent?.(dl)}
                             title={`${dl.title} - ${scopeLabel}`}
-                            className={`w-full rounded-lg border p-1.5 text-left transition ${
+                            className={`w-full rounded-lg border px-2 py-1 text-left transition ${
                               isQuiz
-                                ? "border-purple-200/70 bg-purple-50/90 text-purple-900 hover:bg-purple-100 dark:border-purple-800/70 dark:bg-purple-950/60 dark:text-purple-200"
-                                : "border-blue-200/70 bg-blue-50/90 text-blue-900 hover:bg-blue-100 dark:border-blue-800/70 dark:bg-blue-950/60 dark:text-blue-200"
+                                ? "border-purple-200/80 bg-purple-50/90 text-purple-900 hover:bg-purple-100 dark:border-purple-800/70 dark:bg-purple-950/60 dark:text-purple-200"
+                                : "border-blue-200/80 bg-blue-50/90 text-blue-900 hover:bg-blue-100 dark:border-blue-800/70 dark:bg-blue-950/60 dark:text-blue-200"
                             }`}
                           >
-                            <div className="mb-0.5 flex items-center justify-between text-[9px] font-bold text-slate-500 dark:text-slate-400">
-                              <span className={isQuiz ? "text-purple-600 dark:text-purple-400" : "text-blue-600 dark:text-blue-400"}>
+                            <div className="flex items-center justify-between gap-1 text-[9.5px] font-bold">
+                              <span className={isQuiz ? "text-purple-600 dark:text-purple-300" : "text-blue-600 dark:text-sky-300"}>
                                 {isQuiz ? "Quiz" : "Bài tập"}
                               </span>
-                              <span>{dueTime}</span>
+                              <span className="tabular-nums text-slate-500 dark:text-slate-400">{dueTime}</span>
                             </div>
-                            <p className="line-clamp-2 text-[10px] font-bold leading-tight text-slate-800 dark:text-slate-100">
+                            <p className="mt-0.5 truncate text-[10.5px] font-bold text-slate-800 dark:text-slate-100">
                               {dl.title}
-                            </p>
-                            <p className="mt-0.5 truncate text-[9px] font-semibold text-slate-500 dark:text-slate-400">
-                              {scopeLabel}
                             </p>
                           </button>
                         );
@@ -761,115 +1054,90 @@ export default function ScheduleWeeklyTimetable({
               </div>
             )}
 
-            {/* Desktop Timetable Grid */}
-            <div className="relative grid grid-cols-[64px_repeat(7,1fr)]">
-              <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            {/* Desktop Hourly Timetable Grid */}
+            <div className="relative grid grid-cols-[58px_repeat(7,minmax(110px,1fr))]">
+              {/* Left Hour Gutter */}
+              <div className="relative divide-y divide-slate-100 bg-slate-50/40 dark:divide-slate-800/80 dark:bg-slate-950/40">
                 {hours.map((hour) => (
                   <div
                     key={hour}
                     style={{ height: `${ROW_HEIGHT}px` }}
-                    className="flex items-start justify-center pt-2 text-[11px] font-bold text-slate-500 dark:text-slate-400"
+                    className="flex items-start justify-end pr-2 pt-1.5 text-[11px] font-bold tabular-nums text-slate-400 dark:text-slate-500"
                   >
                     {hour < 10 ? `0${hour}:00` : `${hour}:00`}
                   </div>
                 ))}
+
+                {/* Current time pill aligned with red line */}
+                {showGutterNowLabel && (
+                  <div
+                    style={{ top: `${desktopNowTopPx}px` }}
+                    className="pointer-events-none absolute right-1 z-30 -translate-y-1/2 rounded bg-rose-500 px-1 py-[1px] text-[9.5px] font-black tabular-nums text-white shadow-xs"
+                  >
+                    {nowTimeText}
+                  </div>
+                )}
               </div>
 
+              {/* 7 Day Columns */}
               {weekDays.map((dayDate, dayIdx) => {
-                const isToday = dayDate.toDateString() === todayStr;
                 const dateIsoDay = dayDate.toDateString();
-                const dayEvents = eventsByDay.get(dateIsoDay)?.sessions || [];
+                const isToday = dateIsoDay === todayStr;
+                const dayLayout = desktopLayoutsByDay.get(dateIsoDay) || { cards: [], overflowBadges: [] };
                 const showNowLine =
                   isToday
                   && nowHoursFloat >= minHour
-                  && nowHoursFloat <= minHour + hours.length;
-                const nowTopPx = (nowHoursFloat - minHour) * ROW_HEIGHT;
+                  && nowHoursFloat <= maxHour;
 
                 return (
                   <div
                     key={dayIdx}
-                    className={`relative border-l border-slate-100 dark:border-slate-800 ${
-                      isToday ? "bg-blue-50/15 dark:bg-blue-950/10" : ""
+                    className={`relative border-l border-slate-200/70 dark:border-slate-800 ${
+                      isToday ? "bg-blue-50/15 dark:bg-sky-950/10" : ""
                     }`}
                     style={{ height: `${hours.length * ROW_HEIGHT}px` }}
                   >
+                    {/* Hourly + subtle half-hour dashed grid lines */}
                     {hours.map((_, hIdx) => (
                       <div
                         key={hIdx}
                         style={{ height: `${ROW_HEIGHT}px` }}
-                        className="border-b border-slate-100/90 dark:border-slate-800/80"
-                      />
+                        className="relative border-b border-slate-100 dark:border-slate-800/80"
+                      >
+                        <div className="pointer-events-none absolute inset-x-0 top-1/2 border-t border-dashed border-slate-100/80 dark:border-slate-800/35" />
+                      </div>
                     ))}
 
+                    {/* Subtle Current-Time Red Indicator Line */}
                     {showNowLine && (
                       <div
-                        style={{ top: `${nowTopPx}px` }}
+                        style={{ top: `${desktopNowTopPx}px` }}
                         className="pointer-events-none absolute inset-x-0 z-20 flex items-center"
                       >
-                        <span className="-ml-1.5 h-2.5 w-2.5 rounded-full bg-rose-500" />
-                        <div className="h-[2px] flex-1 bg-rose-500" />
+                        <span className="-ml-1 h-2 w-2 rounded-full bg-rose-500 ring-2 ring-white dark:ring-slate-900" />
+                        <div className="h-[1.5px] flex-1 bg-rose-500/85" />
                       </div>
                     )}
 
-                    {dayEvents.map((ev, evIndex) => {
-                      const start = new Date(ev.start_time || ev.due_date);
-                      const end = ev.end_time
-                        ? new Date(ev.end_time)
-                        : new Date(start.getTime() + 90 * 60 * 1000);
+                    {/* Collision-free Event Cards */}
+                    {dayLayout.cards.map((card) => (
+                      <TimetableEventCard
+                        key={card.event.id}
+                        card={card}
+                        onSelectEvent={onSelectEvent}
+                      />
+                    ))}
 
-                      const startHours = start.getHours() + start.getMinutes() / 60;
-                      const endHours = end.getHours() + end.getMinutes() / 60;
-
-                      if (endHours <= minHour || startHours >= minHour + hours.length) {
-                        return null;
-                      }
-
-                      const topPx = Math.max(0, (startHours - minHour) * ROW_HEIGHT);
-                      const durationHours = Math.max(0.5, endHours - Math.max(minHour, startHours));
-                      const heightPx = Math.max(66, durationHours * ROW_HEIGHT - 4);
-                      const color = getEventColor(ev.title);
-
-                      const overlappingWithPrevious =
-                        evIndex > 0
-                        && Math.abs(new Date(dayEvents[evIndex - 1].start_time).getTime() - start.getTime()) < 30 * 60 * 1000;
-                      const widthStyle = overlappingWithPrevious
-                        ? { left: "51%", right: "2px" }
-                        : evIndex < dayEvents.length - 1
-                            && Math.abs(new Date(dayEvents[evIndex + 1].start_time).getTime() - start.getTime()) < 30 * 60 * 1000
-                          ? { left: "2px", right: "51%" }
-                          : { left: "3px", right: "3px" };
-
-                      return (
-                        <div
-                          key={ev.id}
-                          onClick={() => onSelectEvent?.(ev)}
-                          style={{
-                            top: `${topPx + 2}px`,
-                            height: `${heightPx}px`,
-                            ...widthStyle,
-                          }}
-                          className={`absolute z-10 flex cursor-pointer flex-col justify-between overflow-y-auto rounded-xl border border-l-4 p-2 shadow-2xs transition hover:z-30 hover:shadow-md [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${color.border} ${color.bg} ${color.cardBorder}`}
-                        >
-                          <div className="min-w-0">
-                            <p className={`text-[11px] font-bold leading-tight ${color.time}`}>
-                              {formatHourRange(ev)}
-                            </p>
-                            <h4 className={`mt-1 break-words whitespace-normal text-xs font-bold leading-snug ${color.text}`}>
-                              {ev.title}
-                            </h4>
-                          </div>
-
-                          {(ev.room || ev.class_title) && (
-                            <div className="mt-1 flex items-start gap-1 text-[11px] text-slate-500 dark:text-slate-400">
-                              <MapPin className="mt-0.5 h-3 w-3 shrink-0 text-slate-400 dark:text-slate-500" />
-                              <span className="break-words whitespace-normal font-medium leading-tight">
-                                {ev.room || ev.class_title}
-                              </span>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
+                    {/* Non-overlapping +N Conflict Cluster Badges */}
+                    {dayLayout.overflowBadges.map((badge) => (
+                      <OverflowClusterBadge
+                        key={badge.id}
+                        badge={badge}
+                        onOpenCluster={(selectedBadge) =>
+                          setActiveCluster({ dayDate, events: selectedBadge.clusterEvents })
+                        }
+                      />
+                    ))}
                   </div>
                 );
               })}
@@ -877,6 +1145,15 @@ export default function ScheduleWeeklyTimetable({
           </div>
         </div>
       </div>
+
+      {/* Interactive Cluster Modal for 3+ concurrent sessions */}
+      <ConflictClusterModal
+        cluster={activeCluster}
+        onClose={() => setActiveCluster(null)}
+        onSelectEvent={onSelectEvent}
+        onJoinSession={onJoinSession}
+        isTeacher={isTeacher}
+      />
     </div>
   );
 }

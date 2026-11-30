@@ -19,6 +19,8 @@ import {
   FiCheck,
   FiX,
   FiShield,
+  FiLock,
+  FiUnlock,
 } from "react-icons/fi";
 import toast from "react-hot-toast";
 import {
@@ -29,6 +31,8 @@ import {
   updateSessionSalaryParameters,
   cancelLiveSession,
   updateTeacherSalarySettlement,
+  updateTeacherSalaryVisibility,
+  bulkUpdateTeacherSalaryVisibility,
   adminTeacherSalariesExportUrl,
 } from "../../api/lmsClient";
 import Loading from "../../../components/Loading.jsx";
@@ -87,6 +91,45 @@ export default function AdminTeacherSalaryPage() {
   // Face attendance photo preview & override busy state
   const [facePreviewSession, setFacePreviewSession] = useState(null);
   const [overridingSessionId, setOverridingSessionId] = useState(null);
+
+  // Per-teacher & bulk salary visibility lock state
+  const [togglingVisibilityId, setTogglingVisibilityId] = useState(null);
+  const [bulkTogglingVisibility, setBulkTogglingVisibility] = useState(false);
+
+  const handleToggleTeacherSalaryVisibility = async (teacher) => {
+    if (!teacher || teacher.role === "admin" || togglingVisibilityId) return;
+    const nextVisible = !teacher.salaryVisibleToTeacher;
+    setTogglingVisibilityId(teacher.id);
+    try {
+      const res = await updateTeacherSalaryVisibility(teacher.id, nextVisible);
+      toast.success(res?.message || (nextVisible ? "Đã mở bảng lương cho GV xem" : "Đã tạm khóa bảng lương GV"));
+      await loadSalaries();
+    } catch (error) {
+      toast.error(error?.message || "Không thể cập nhật trạng thái mở/khóa bảng lương");
+    } finally {
+      setTogglingVisibilityId(null);
+    }
+  };
+
+  const handleBulkSalaryVisibility = async (visible) => {
+    if (bulkTogglingVisibility) return;
+    const confirmed = window.confirm(
+      visible
+        ? "Mở quyền xem bảng lương tổng kết cho TẤT CẢ giảng viên?"
+        : "Tạm khóa bảng lương đối với TẤT CẢ giảng viên (chỉ Admin xem được)?",
+    );
+    if (!confirmed) return;
+    setBulkTogglingVisibility(true);
+    try {
+      const res = await bulkUpdateTeacherSalaryVisibility({ visible });
+      toast.success(res?.message || (visible ? "Đã mở bảng lương cho tất cả giảng viên" : "Đã khóa bảng lương tất cả giảng viên"));
+      await loadSalaries();
+    } catch (error) {
+      toast.error(error?.message || "Không thể cập nhật hàng loạt quyền xem bảng lương");
+    } finally {
+      setBulkTogglingVisibility(false);
+    }
+  };
 
   const formatVnd = (amount) => `${Number(amount || 0).toLocaleString("vi-VN")} ₫`;
 
@@ -580,6 +623,48 @@ export default function AdminTeacherSalaryPage() {
       {/* Payroll Section */}
       {activeSection === "payroll" && (
         <div className="space-y-4">
+          {/* End-of-Term Salary Visibility Lock Banner */}
+          <div className="flex flex-col gap-2.5 rounded-2xl border border-amber-200/80 bg-amber-50/75 px-4 py-3 sm:flex-row sm:items-center sm:justify-between dark:border-amber-900/50 dark:bg-amber-950/25">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                {(kpis.salaryVisibleCount || 0) > 0 ? <FiUnlock className="h-4 w-4" /> : <FiLock className="h-4 w-4" />}
+              </span>
+              <div className="min-w-0">
+                <p className="text-xs font-black text-slate-900 dark:text-white">
+                  Kiểm soát hiển thị bảng lương cho Giảng viên:{" "}
+                  <span className={(kpis.salaryVisibleCount || 0) > 0 ? "text-emerald-700 dark:text-emerald-400" : "text-amber-700 dark:text-amber-300"}>
+                    {(kpis.salaryVisibleCount || 0) > 0
+                      ? `Đang mở cho ${kpis.salaryVisibleCount}/${kpis.nonAdminTeachersCount || 0} giảng viên`
+                      : "Đang khóa toàn bộ (chỉ Admin xem được)"}
+                  </span>
+                </p>
+                <p className="mt-0.5 text-[11px] text-slate-600 dark:text-slate-400">
+                  Mặc định giảng viên không thấy bảng lương. Khi tổng kết cuối kỳ, nhấn nút ở cột <strong>Hiển thị GV</strong> để mở riêng cho từng giảng viên chỉ định hoặc mở/khóa nhanh toàn bộ.
+                </p>
+              </div>
+            </div>
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={bulkTogglingVisibility || (kpis.nonAdminTeachersCount || 0) === 0}
+                onClick={() => handleBulkSalaryVisibility(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-[11px] font-bold text-emerald-700 transition hover:bg-emerald-100 disabled:opacity-50 dark:border-emerald-800/80 dark:bg-emerald-950/60 dark:text-emerald-300"
+              >
+                <FiUnlock className="h-3.5 w-3.5" />
+                <span>Mở tất cả GV</span>
+              </button>
+              <button
+                type="button"
+                disabled={bulkTogglingVisibility || (kpis.salaryVisibleCount || 0) === 0}
+                onClick={() => handleBulkSalaryVisibility(false)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-white px-3 py-1.5 text-[11px] font-bold text-amber-800 transition hover:bg-amber-100 disabled:opacity-50 dark:border-amber-800/80 dark:bg-slate-900 dark:text-amber-300"
+              >
+                <FiLock className="h-3.5 w-3.5" />
+                <span>Khóa tất cả GV</span>
+              </button>
+            </div>
+          </div>
+
           {/* Filter Toolbar */}
           <div className="flex flex-col gap-2.5 rounded-2xl border border-slate-200/80 bg-white/90 p-3 md:flex-row md:items-center md:justify-between dark:border-slate-800 dark:bg-slate-900/90">
             <div className="relative w-full md:w-72">
@@ -633,6 +718,7 @@ export default function AdminTeacherSalaryPage() {
                     <th className="px-3 py-2.5 text-right">Thưởng / Phạt</th>
                     <th className="px-3 py-2.5 text-right">Thực lĩnh</th>
                     <th className="px-3 py-2.5 text-center">Trạng thái</th>
+                    <th className="px-3 py-2.5 text-center">Hiển thị GV</th>
                     <th className="px-3 py-2.5 pr-4 text-right">Thao tác</th>
                   </tr>
                 </thead>
@@ -640,7 +726,7 @@ export default function AdminTeacherSalaryPage() {
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
                   {loading ? (
                     <tr>
-                      <td colSpan={10} className="py-12">
+                      <td colSpan={11} className="py-12">
                         <Loading
                           loading={true}
                           text="Đang tải dữ liệu bảng lương..."
@@ -650,7 +736,7 @@ export default function AdminTeacherSalaryPage() {
                     </tr>
                   ) : data.teachers.length === 0 ? (
                     <tr>
-                      <td colSpan={10} className="py-12 text-center text-slate-400 dark:text-slate-500">
+                      <td colSpan={11} className="py-12 text-center text-slate-400 dark:text-slate-500">
                         Không tìm thấy giảng viên nào phù hợp.
                       </td>
                     </tr>
@@ -757,6 +843,42 @@ export default function AdminTeacherSalaryPage() {
 
                           <td className="px-3 py-2.5 text-center whitespace-nowrap">
                             {renderPaymentBadge(t.paymentStatus)}
+                          </td>
+
+                          <td className="px-3 py-2.5 text-center whitespace-nowrap">
+                            {t.role === "admin" ? (
+                              <span className="inline-flex items-center gap-1 rounded-full border border-purple-200 bg-purple-50 px-2 py-0.5 text-[10px] font-bold text-purple-700 dark:border-purple-800/70 dark:bg-purple-950/50 dark:text-purple-300">
+                                Quyền Admin
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={togglingVisibilityId === t.id}
+                                onClick={() => handleToggleTeacherSalaryVisibility(t)}
+                                title={
+                                  t.salaryVisibleToTeacher
+                                    ? "Giảng viên này đang xem được bảng lương — nhấn để khóa lại"
+                                    : "Bảng lương đang tạm khóa với giảng viên này — nhấn để mở quyền xem"
+                                }
+                                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10.5px] font-extrabold transition disabled:opacity-60 ${
+                                  t.salaryVisibleToTeacher
+                                    ? "border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-700/70 dark:bg-emerald-950/60 dark:text-emerald-300"
+                                    : "border-slate-200 bg-slate-100 text-slate-600 hover:border-amber-300 hover:bg-amber-50 hover:text-amber-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-amber-700 dark:hover:bg-amber-950/50 dark:hover:text-amber-300"
+                                }`}
+                              >
+                                {t.salaryVisibleToTeacher ? (
+                                  <>
+                                    <FiUnlock className="h-3 w-3 shrink-0" />
+                                    <span>Đang mở</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <FiLock className="h-3 w-3 shrink-0" />
+                                    <span>Đang khóa</span>
+                                  </>
+                                )}
+                              </button>
+                            )}
                           </td>
 
                           <td className="px-3 py-2.5 pr-4 text-right whitespace-nowrap">

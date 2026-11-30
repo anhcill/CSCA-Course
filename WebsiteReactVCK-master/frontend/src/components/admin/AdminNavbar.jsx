@@ -5,6 +5,7 @@ import {
   ChevronDown,
   CornerDownLeft,
   Globe,
+  GraduationCap,
   Home,
   LogOut,
   Moon,
@@ -21,6 +22,7 @@ import { useAuthContext } from '../../context/AuthContext';
 import useLogout from '../../hooks/useLogout';
 import { getAvatarUrl, handleAvatarError } from '../../utils/avatar';
 import NotificationBell from '../../features/notifications/components/NotificationBell';
+import AdminWorkspaceSwitcher from '../common/AdminWorkspaceSwitcher';
 import { ADMIN_NAV_GROUPS, getAdminRouteMeta } from './adminNavigation';
 
 function AdminQuickJumpModal({ isOpen, onClose, isAdmin }) {
@@ -262,14 +264,7 @@ const AdminNavbar = ({ collapsed = false }) => {
             </kbd>
           </button>
 
-          <Link
-            to="/lms/teach"
-            title="Chuyển sang không gian Giảng viên"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200/80 bg-emerald-50/90 px-2.5 py-2 text-xs font-bold text-emerald-700 transition hover:bg-emerald-100 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300 dark:hover:bg-emerald-950"
-          >
-            <Presentation className="h-4 w-4 shrink-0" />
-            <span className="hidden sm:inline">Giảng viên</span>
-          </Link>
+          <AdminWorkspaceSwitcher />
 
           <button
             type="button"
@@ -338,6 +333,15 @@ const AdminNavbar = ({ collapsed = false }) => {
                 >
                   <Presentation className="h-4 w-4" />
                   <span>Chế độ Giảng viên</span>
+                </Link>
+
+                <Link
+                  to="/lms/dashboard"
+                  onClick={() => setShowProfileMenu(false)}
+                  className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold text-violet-700 hover:bg-violet-50 dark:text-violet-400 dark:hover:bg-violet-950/40"
+                >
+                  <GraduationCap className="h-4 w-4" />
+                  <span>Xem giao diện Học viên</span>
                 </Link>
 
                 <button

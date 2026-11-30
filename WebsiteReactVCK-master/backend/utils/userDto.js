@@ -52,6 +52,8 @@ export const toUserDto = (row, extras = {}) => {
     avatarUrl: row.avatar_url ?? null,
     fullName: row.management_display_name || studentProfile?.fullName || row.full_name || row.username,
     hourlyRate: Number(row.hourly_rate || 0),
+    salaryVisibleToTeacher: Boolean(row.salary_visible_to_teacher),
+    canViewSalary: row.role === "admin" || Boolean(row.salary_visible_to_teacher),
     isVip: Boolean(row.is_vip),
     vipExpiresAt: row.vip_expires_at ?? null,
     emailVerified: Boolean(row.email_verified),
@@ -84,6 +86,7 @@ export const getUserDtoById = async (userId, db = { query }) => {
   const { rows } = await db.query(
     `SELECT u.id, u.username, u.email, u.role, u.gender, u.avatar_url,
             u.hourly_rate,
+            u.salary_visible_to_teacher,
             u.welcome_seen_at,
             u.is_vip, u.vip_expires_at, u.email_verified, u.is_locked, u.oauth_provider,
             u.is_management_managed, u.lms_account_status, u.is_internal_test_account,

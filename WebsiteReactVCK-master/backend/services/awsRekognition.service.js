@@ -120,6 +120,77 @@ const createStsClient = (cfg) => new STSClient({
   },
 });
 
+export const mapAwsRekognitionError = (error, cfg = {}) => {
+  if (error?.status) return error;
+
+  const name = String(error?.name || error?.Code || "");
+  const rawMessage = String(error?.message || "");
+  const region = cfg.region || DEFAULT_AWS_REKOGNITION_REGION;
+
+  const makeMapped = (status, message, code) => {
+    const mapped = new Error(message);
+    mapped.status = status;
+    mapped.code = code;
+    mapped.awsErrorName = name || undefined;
+    return mapped;
+  };
+
+  if (name === "InvalidParameterException") {
+    return makeMapped(
+      422,
+      "Không thể nhận diện rõ khuôn mặt trong ảnh chụp hoặc ảnh mẫu. Vui lòng chụp lại ở nơi đủ sáng và nhìn thẳng camera.",
+      "NO_FACE_IN_COMPARE_IMAGE",
+    );
+  }
+  if (name === "InvalidImageFormatException") {
+    return makeMapped(
+      422,
+      "Định dạng ảnh không được AWS Rekognition hỗ trợ (chỉ nhận JPG hoặc PNG).",
+      "INVALID_IMAGE_FORMAT",
+    );
+  }
+  if (name === "ImageTooLargeException") {
+    return makeMapped(
+      422,
+      "Ảnh khuôn mặt vượt quá dung lượng AWS cho phép (tối đa 5MB).",
+      "IMAGE_TOO_LARGE",
+    );
+  }
+  if (name === "SessionNotFoundException") {
+    return makeMapped(
+      422,
+      "Phiên AWS Face Liveness không tồn tại hoặc đã hết hạn. Vui lòng thử lại.",
+      "LIVENESS_SESSION_NOT_FOUND",
+    );
+  }
+  if (name === "ThrottlingException" || name === "ProvisionedThroughputExceededException") {
+    return makeMapped(
+      429,
+      "Hệ thống AWS Rekognition đang bận. Vui lòng thử lại sau vài giây.",
+      "AWS_THROTTLED",
+    );
+  }
+  if (
+    name === "AccessDeniedException"
+    || name === "AccessDenied"
+    || name === "UnrecognizedClientException"
+    || name === "InvalidClientTokenId"
+    || /service control policy/i.test(rawMessage)
+  ) {
+    return makeMapped(
+      503,
+      `AWS Rekognition từ chối quyền truy cập tại region ${region}. Vui lòng kiểm tra IAM/SCP hoặc biến AWS_REKOGNITION_REGION.`,
+      "AWS_ACCESS_DENIED",
+    );
+  }
+
+  return makeMapped(
+    502,
+    rawMessage || "Không thể kết nối dịch vụ AWS Rekognition. Vui lòng thử lại.",
+    "AWS_REKOGNITION_ERROR",
+  );
+};
+
 const assertAwsConfigured = (cfg, { requireRole = false } = {}) => {
   if (!cfg.hasAwsKeys) {
     const error = new Error(
@@ -216,10 +287,15 @@ export const detectSingleClearFace = async ({ imageBytes, attributes = ["DEFAULT
   }
 
   const client = createRekognitionClient(cfg);
-  const response = await client.send(new DetectFacesCommand({
-    Image: { Bytes: imageBytes },
-    Attributes: attributes,
-  }));
+  let response;
+  try {
+    response = await client.send(new DetectFacesCommand({
+      Image: { Bytes: imageBytes },
+      Attributes: attributes,
+    }));
+  } catch (error) {
+    throw mapAwsRekognitionError(error, cfg);
+  }
 
   const faces = Array.isArray(response.FaceDetails) ? response.FaceDetails : [];
   if (faces.length === 0) {
@@ -387,19 +463,25 @@ export const createFaceLivenessSession = async ({ teacherId, sessionId, type }, 
     .digest("hex")
     .slice(0, 64);
 
-  const [sessionResp, stsResp] = await Promise.all([
-    rekognition.send(new CreateFaceLivenessSessionCommand({
-      ClientRequestToken: clientRequestToken,
-      Settings: {
-        AuditImagesLimit: 1,
-      },
-    })),
-    sts.send(new AssumeRoleCommand({
-      RoleArn: cfg.livenessRoleArn,
-      RoleSessionName: `moly-liveness-t${teacherId}-${Date.now()}`.slice(0, 64),
-      DurationSeconds: 900,
-    })),
-  ]);
+  let sessionResp;
+  let stsResp;
+  try {
+    [sessionResp, stsResp] = await Promise.all([
+      rekognition.send(new CreateFaceLivenessSessionCommand({
+        ClientRequestToken: clientRequestToken,
+        Settings: {
+          AuditImagesLimit: 1,
+        },
+      })),
+      sts.send(new AssumeRoleCommand({
+        RoleArn: cfg.livenessRoleArn,
+        RoleSessionName: `moly-liveness-t${teacherId}-${Date.now()}`.slice(0, 64),
+        DurationSeconds: 900,
+      })),
+    ]);
+  } catch (error) {
+    throw mapAwsRekognitionError(error, cfg);
+  }
 
   if (!sessionResp?.SessionId || !stsResp?.Credentials) {
     const error = new Error("Không thể khởi tạo phiên AWS Face Liveness.");
@@ -441,9 +523,14 @@ export const getFaceLivenessSessionResults = async ({ livenessSessionId }, env =
 
   assertAwsConfigured(cfg);
   const rekognition = createRekognitionClient(cfg);
-  const result = await rekognition.send(new GetFaceLivenessSessionResultsCommand({
-    SessionId: livenessSessionId,
-  }));
+  let result;
+  try {
+    result = await rekognition.send(new GetFaceLivenessSessionResultsCommand({
+      SessionId: livenessSessionId,
+    }));
+  } catch (error) {
+    throw mapAwsRekognitionError(error, cfg);
+  }
 
   const confidence = Number(result?.Confidence || 0);
   const status = String(result?.Status || "UNKNOWN");
@@ -474,11 +561,16 @@ export const compareFaces = async ({ sourceImageBytes, targetImageBytes }, env =
 
   assertAwsConfigured(cfg);
   const rekognition = createRekognitionClient(cfg);
-  const response = await rekognition.send(new CompareFacesCommand({
-    SourceImage: { Bytes: sourceImageBytes },
-    TargetImage: { Bytes: targetImageBytes },
-    SimilarityThreshold: 0,
-  }));
+  let response;
+  try {
+    response = await rekognition.send(new CompareFacesCommand({
+      SourceImage: { Bytes: sourceImageBytes },
+      TargetImage: { Bytes: targetImageBytes },
+      SimilarityThreshold: 0,
+    }));
+  } catch (error) {
+    throw mapAwsRekognitionError(error, cfg);
+  }
 
   const matches = Array.isArray(response?.FaceMatches) ? response.FaceMatches : [];
   const bestSimilarity = matches.reduce(

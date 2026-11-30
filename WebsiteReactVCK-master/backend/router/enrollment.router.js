@@ -2,7 +2,7 @@ import express from "express";
 import { query } from "../db/connect.js";
 import protectRoute from "../middleware/protectRoute.js";
 import requireRole from "../middleware/requireRole.js";
-import requireActiveStudentLmsAccess from "../middleware/requireActiveStudentLmsAccess.js";
+import { requireStudentOrAdminPreview } from "../middleware/requireActiveStudentLmsAccess.js";
 import { EFFECTIVE_COURSE_GRANT_EXISTS_SQL } from "../services/externalEntitlementAccess.service.js";
 import { sendCourseEnrollmentEmail } from "../services/brevoEmail.service.js";
 import { getDeterministicClassCover } from "../utils/classWallpapers.js";
@@ -123,33 +123,40 @@ router.post("/", protectRoute, async (req, res) => {
   }
 });
 
-// GET /api/enrollments/my - Get user's enrolled courses
-router.get("/my", protectRoute, requireRole("user"), requireActiveStudentLmsAccess, async (req, res) => {
+// GET /api/enrollments/my - Get user's enrolled courses (admin can preview active courses)
+router.get("/my", protectRoute, requireRole(["user", "admin"]), requireStudentOrAdminPreview, async (req, res) => {
   try {
     const userId = req.user.id;
-    const result = await query(
-      `WITH accessible_courses AS (
-         SELECT course_id, MIN(valid_from) AS access_granted_at
-         FROM (
-           SELECT course_id, valid_from
-           FROM lms_access_grants
-         WHERE user_id = $1 AND access_status = 'active'
-             AND valid_from <= NOW() AND (valid_until IS NULL OR valid_until > NOW())
-           UNION ALL
-           SELECT local_course_id AS course_id, valid_from
-           FROM external_entitlements
-           WHERE user_id = $1 AND local_course_id IS NOT NULL AND status = 'active'
-             AND valid_from <= NOW() AND (valid_until IS NULL OR valid_until > NOW())
-         ) combined_grants
-         GROUP BY course_id
-       )
-       SELECT c.id AS enrollment_id, ac.access_granted_at AS enrolled_at, c.*
-       FROM accessible_courses ac
-       JOIN courses c ON c.id = ac.course_id
-       WHERE ${EFFECTIVE_COURSE_GRANT_EXISTS_SQL("$1", "c.id")}
-       ORDER BY ac.access_granted_at DESC`,
-      [userId],
-    );
+    const result = req.user.role === "admin"
+      ? await query(
+        `SELECT DISTINCT c.id AS enrollment_id, c.created_at AS enrolled_at, c.*
+         FROM courses c
+         JOIN live_classes lc ON lc.course_id = c.id AND lc.status = 'active'
+         ORDER BY c.created_at DESC`,
+      )
+      : await query(
+        `WITH accessible_courses AS (
+           SELECT course_id, MIN(valid_from) AS access_granted_at
+           FROM (
+             SELECT course_id, valid_from
+             FROM lms_access_grants
+           WHERE user_id = $1 AND access_status = 'active'
+               AND valid_from <= NOW() AND (valid_until IS NULL OR valid_until > NOW())
+             UNION ALL
+             SELECT local_course_id AS course_id, valid_from
+             FROM external_entitlements
+             WHERE user_id = $1 AND local_course_id IS NOT NULL AND status = 'active'
+               AND valid_from <= NOW() AND (valid_until IS NULL OR valid_until > NOW())
+           ) combined_grants
+           GROUP BY course_id
+         )
+         SELECT c.id AS enrollment_id, ac.access_granted_at AS enrolled_at, c.*
+         FROM accessible_courses ac
+         JOIN courses c ON c.id = ac.course_id
+         WHERE ${EFFECTIVE_COURSE_GRANT_EXISTS_SQL("$1", "c.id")}
+         ORDER BY ac.access_granted_at DESC`,
+        [userId],
+      );
 
     return res.json({
       success: true,
@@ -162,10 +169,109 @@ router.get("/my", protectRoute, requireRole("user"), requireActiveStudentLmsAcce
 });
 
 // GET /api/enrollments/my-courses - Get detailed user enrolled courses with progress
-router.get("/my-courses", protectRoute, requireRole("user"), requireActiveStudentLmsAccess, async (req, res) => {
+router.get("/my-courses", protectRoute, requireRole(["user", "admin"]), requireStudentOrAdminPreview, async (req, res) => {
   try {
     const userId = req.user.id;
-    const result = await query(
+    const isAdminPreview = req.user.role === "admin";
+    const result = isAdminPreview
+      ? await query(
+        `WITH accessible_courses AS (
+           SELECT lc_live.course_id, MAX(lc_live.created_at) AS access_granted_at
+           FROM live_classes lc_live
+           WHERE lc_live.status = 'active' AND lc_live.course_id IS NOT NULL
+           GROUP BY lc_live.course_id
+         )
+         SELECT
+          c.id AS enrollment_id,
+          ac.access_granted_at AS enrolled_at,
+          c.id AS course_id,
+          COALESCE(c.title, c.name) AS title,
+          c.slug,
+          COALESCE(c.thumbnail_url, c.image_url) AS thumbnail_url,
+          c.category,
+          c.level,
+          c.description,
+          COALESCE(
+            (
+              SELECT json_agg(
+                json_build_object(
+                  'id', lc.id,
+                  'title', lc.title,
+                  'description', lc.description,
+                  'cover_image_url', lc.cover_image_url,
+                  'coverImageUrl', lc.cover_image_url,
+                  'instructor_id', lc.instructor_id,
+                  'instructor_name', COALESCE(NULLIF(lc.teacher_display_name, ''), instructor.username, instructor.email),
+                  'progress_total', (
+                    SELECT COUNT(*)
+                    FROM class_sessions class_session
+                    WHERE class_session.live_class_id = lc.id
+                      AND class_session.status <> 'cancelled'
+                  ),
+                  'progress_completed', (
+                    SELECT COUNT(*)
+                    FROM class_sessions class_session
+                    WHERE class_session.live_class_id = lc.id
+                      AND class_session.status <> 'cancelled'
+                      AND (class_session.status = 'ended' OR class_session.end_time <= NOW())
+                  ),
+                  'progress_source', 'sessions',
+                  'progress_percent', CASE
+                    WHEN (
+                      SELECT COUNT(*)
+                      FROM class_sessions class_session
+                      WHERE class_session.live_class_id = lc.id
+                        AND class_session.status <> 'cancelled'
+                    ) > 0 THEN ROUND(100.0 * (
+                      SELECT COUNT(*)
+                      FROM class_sessions class_session
+                      WHERE class_session.live_class_id = lc.id
+                        AND class_session.status <> 'cancelled'
+                        AND (class_session.status = 'ended' OR class_session.end_time <= NOW())
+                    ) / (
+                      SELECT COUNT(*)
+                      FROM class_sessions class_session
+                      WHERE class_session.live_class_id = lc.id
+                        AND class_session.status <> 'cancelled'
+                    ))
+                    ELSE 0
+                  END
+                )
+                ORDER BY lc.created_at DESC, lc.id DESC
+              )
+              FROM live_classes lc
+              LEFT JOIN users instructor ON instructor.id = lc.instructor_id
+              WHERE lc.course_id = c.id AND lc.status = 'active'
+            ),
+            '[]'::json
+          ) AS classes,
+          COALESCE((SELECT COUNT(*) FROM lessons l WHERE l.course_id = c.id AND l.is_published = true), 0) AS total_lessons,
+          0 AS completed_lessons,
+          COALESCE(
+            (
+              SELECT COUNT(*)
+              FROM class_sessions cs
+              JOIN live_classes lc ON lc.id = cs.live_class_id
+              WHERE lc.course_id = c.id AND lc.status = 'active' AND cs.status <> 'cancelled'
+            ),
+            0
+          ) AS total_sessions,
+          COALESCE(
+            (
+              SELECT COUNT(*)
+              FROM class_sessions cs
+              JOIN live_classes lc ON lc.id = cs.live_class_id
+              WHERE lc.course_id = c.id AND lc.status = 'active' AND cs.status <> 'cancelled'
+                AND (cs.status = 'ended' OR cs.end_time <= NOW())
+            ),
+            0
+          ) AS completed_sessions,
+          NULL::json AS last_lesson
+        FROM accessible_courses ac
+        JOIN courses c ON c.id = ac.course_id
+        ORDER BY ac.access_granted_at DESC`,
+      )
+      : await query(
         `WITH accessible_courses AS (
            SELECT g.course_id, MIN(g.valid_from) AS access_granted_at
            FROM lms_access_grants g

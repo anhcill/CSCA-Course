@@ -58,7 +58,15 @@ export default function AttendanceReceiptModal({
 
   const isTest = mode === "test";
   const isCheckOut = mode === "check_out";
-  const BioIcon = biometricKind === "face_id" ? ScanFace : Fingerprint;
+  const provider = isCheckOut ? record?.checkOutProvider : record?.checkInProvider;
+  const livenessScore = isCheckOut ? record?.checkOutLivenessScore : record?.checkInLivenessScore;
+  const faceSimilarity = isCheckOut ? record?.checkOutFaceSimilarity : record?.checkInFaceSimilarity;
+  const isAwsOrFace =
+    biometricKind === "face_id"
+    || provider === "aws_rekognition"
+    || provider === "mock"
+    || provider === "manual";
+  const BioIcon = isAwsOrFace ? ScanFace : Fingerprint;
 
   const timestamp = isTest
     ? record?.verifiedAt || record?.testedAt || new Date().toISOString()
@@ -128,10 +136,10 @@ export default function AttendanceReceiptModal({
   const hasScheduleWindow = Boolean(session?.startTime || session?.endTime);
 
   const methodText = (() => {
-    const provider = isCheckOut ? record?.checkOutProvider : record?.checkInProvider;
-    if (provider === "aws_rekognition") return "Camera · AWS Rekognition";
+    if (provider === "aws_rekognition") return deviceLabel || "Camera · AWS Rekognition";
+    if (provider === "mock") return "Camera · AWS (Thử nghiệm)";
     if (provider === "manual") return "Ảnh gửi Admin duyệt tay";
-    const base = deviceLabel || (biometricKind === "face_id" ? "Face ID thiết bị" : "Vân tay thiết bị");
+    const base = deviceLabel || (biometricKind === "face_id" ? "AWS Face ID" : "Vân tay thiết bị");
     return latencyMs != null ? `${base} · ${latencyMs}ms` : base;
   })();
 
@@ -282,6 +290,19 @@ export default function AttendanceReceiptModal({
                 {methodText}
               </span>
             </div>
+
+            {!isTest && (livenessScore != null || faceSimilarity != null) && (
+              <div className="flex items-center justify-between gap-3">
+                <span className="inline-flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
+                  <ShieldCheck className="h-3.5 w-3.5 text-indigo-500" /> Độ khớp AWS
+                </span>
+                <span className="font-mono font-bold text-indigo-700 dark:text-sky-300">
+                  {livenessScore != null ? `Live ${livenessScore}%` : ""}
+                  {livenessScore != null && faceSimilarity != null ? " · " : ""}
+                  {faceSimilarity != null ? `Khớp ${faceSimilarity}%` : ""}
+                </span>
+              </div>
+            )}
           </div>
 
           {/* Payroll Eligibility Banner */}

@@ -12,6 +12,7 @@ import {
   createActiveChallengeToken,
   evaluateActiveChallengePair,
   getAwsRekognitionConfig,
+  mapAwsRekognitionError,
   verifyActiveChallengeToken,
 } from "./awsRekognition.service.js";
 import {
@@ -444,4 +445,31 @@ test("AWS Rekognition active_challenge mode selects automatically for ap-southea
     }).passed,
     true,
   );
+});
+
+test("AWS Rekognition streaming_liveness selects in supported regions with IAM role and maps AWS SDK errors cleanly", () => {
+  const streamingCfg = getAwsRekognitionConfig({
+    AWS_REKOGNITION_REGION: "ap-northeast-1",
+    AWS_ACCESS_KEY_ID: "AKIA_TEST",
+    AWS_SECRET_ACCESS_KEY: "SECRET_TEST",
+    AWS_LIVENESS_ROLE_ARN: "arn:aws:iam::123:role/MolyLivenessClientRole",
+  });
+  assert.equal(streamingCfg.configured, true);
+  assert.equal(streamingCfg.supportsStreamingLiveness, true);
+  assert.equal(streamingCfg.mode, "streaming_liveness");
+
+  const invalidParam = mapAwsRekognitionError(
+    Object.assign(new Error("Request has invalid parameters"), { name: "InvalidParameterException" }),
+    { region: "ap-southeast-2" },
+  );
+  assert.equal(invalidParam.status, 422);
+  assert.equal(invalidParam.code, "NO_FACE_IN_COMPARE_IMAGE");
+
+  const scpDenied = mapAwsRekognitionError(
+    Object.assign(new Error("explicit deny in a service control policy"), { name: "AccessDeniedException" }),
+    { region: "ap-northeast-1" },
+  );
+  assert.equal(scpDenied.status, 503);
+  assert.equal(scpDenied.code, "AWS_ACCESS_DENIED");
+  assert.match(scpDenied.message, /ap-northeast-1/);
 });

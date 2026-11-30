@@ -2,9 +2,10 @@ import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react"
 import { Link } from "react-router-dom";
 import {
   CalendarDays,
+  Camera,
   CheckCircle2,
   Clock,
-  Fingerprint,
+  FlaskConical,
   Loader2,
   LogIn,
   LogOut,
@@ -13,16 +14,8 @@ import {
   ScanFace,
   ShieldCheck,
 } from "lucide-react";
-import toast from "react-hot-toast";
 import { useAuthContext } from "../../../context/AuthContext";
 import { fetchTeacherTodaySmartAttendance } from "../../api/teacherFaceAttendanceClient";
-import {
-  checkInOrOutWithDeviceBiometrics,
-  detectDeviceBiometricInfo,
-  isDeviceBiometricsSupported,
-  registerDeviceBiometrics,
-  testDeviceBiometrics,
-} from "../utils/deviceBiometrics";
 import AttendanceReceiptModal from "./AttendanceReceiptModal.jsx";
 
 const AwsFaceLivenessModal = lazy(() => import("./AwsFaceLivenessModal.jsx"));
@@ -35,18 +28,22 @@ const fmtTime = (value) => {
     : d.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
 };
 
+const getAwsTag = (aws) => {
+  if (!aws) return "AWS";
+  if (aws.mode === "streaming_liveness") return "AWS 3D";
+  if (aws.mode === "active_challenge") return "AWS";
+  if (aws.mockMode) return "Mock";
+  return "Chưa cài AWS";
+};
+
 export default function TeacherHeaderAttendanceButton({ isDarkMode, variant = "header" }) {
   const { authUser } = useAuthContext();
   const isAdmin = authUser?.role === "admin";
   const isDock = variant === "dock";
-  const bioSupported = isDeviceBiometricsSupported();
-  const bioInfo = detectDeviceBiometricInfo();
-  const BioIcon = bioInfo.kind === "face_id" ? ScanFace : Fingerprint;
 
   const [open, setOpen] = useState(false);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [bioBusy, setBioBusy] = useState(false);
   const [activeModal, setActiveModal] = useState(null);
   const [receiptState, setReceiptState] = useState(null);
   const containerRef = useRef(null);
@@ -87,11 +84,11 @@ export default function TeacherHeaderAttendanceButton({ isDarkMode, variant = "h
     };
   }, []);
 
-  const biometrics = data?.biometricCredentials || [];
-  const hasDeviceBio = biometrics.length > 0;
+  const aws = data?.aws || null;
   const enrollment = data?.enrollment || null;
-  const enrollmentApproved = enrollment?.status === "approved";
-  const canAttend = hasDeviceBio || enrollmentApproved;
+  const enrollmentStatus = enrollment?.status || "not_enrolled";
+  const enrollmentApproved = enrollmentStatus === "approved";
+  const canAttend = enrollmentApproved;
 
   const recommended = data?.recommended || null;
   const sessions = data?.sessions || [];
@@ -101,66 +98,14 @@ export default function TeacherHeaderAttendanceButton({ isDarkMode, variant = "h
   const isCheckOutReady = canAttend && recommended?.actionType === "check_out";
   const isAllDone = canAttend && recommended?.actionType === "completed_today" && summary.totalTodaySessions > 0;
 
-  const triggerAttendance = async (session, type) => {
-    if (hasDeviceBio && bioSupported) {
-      try {
-        setBioBusy(true);
-        const startedAt = Date.now();
-        const res = await checkInOrOutWithDeviceBiometrics({ sessionId: session.id, type });
-        const latencyMs = Date.now() - startedAt;
-        setOpen(false);
-        setReceiptState({
-          mode: type,
-          record: res?.data || null,
-          session,
-          deviceLabel: res?.data?.deviceLabel || bioInfo.label,
-          latencyMs,
-        });
-        await loadToday();
-      } catch (error) {
-        toast.error(error?.message || `Xác thực ${bioInfo.label} thất bại`);
-      } finally {
-        setBioBusy(false);
-      }
-      return;
-    }
-
+  const triggerAttendance = (session, type) => {
     setOpen(false);
     setActiveModal({ session, type, adminTestMode: false });
   };
 
-  const handleQuickRegister = async () => {
-    try {
-      setBioBusy(true);
-      await registerDeviceBiometrics();
-      toast.success(`Đã bật ${bioInfo.label} máy này!`);
-      await loadToday();
-    } catch (error) {
-      toast.error(error?.message || `Không thể đăng ký ${bioInfo.label}`);
-    } finally {
-      setBioBusy(false);
-    }
-  };
-
-  const handleQuickTest = async () => {
-    try {
-      setBioBusy(true);
-      const res = await testDeviceBiometrics();
-      setOpen(false);
-      setReceiptState({
-        mode: "test",
-        record: res?.data || null,
-        session: recommended?.session || sessions[0] || null,
-        deviceLabel: res?.data?.deviceLabel || bioInfo.label,
-        latencyMs: res?.data?.latencyMs ?? null,
-      });
-      await loadToday();
-    } catch (error) {
-      toast.error(error?.message || "Xác thực thất bại");
-    } finally {
-      setBioBusy(false);
-    }
-  };
+  const awsMethodLabel = aws?.mode === "streaming_liveness"
+    ? "AWS 3D Face Liveness"
+    : "Camera · AWS Rekognition";
 
   const triggerClass = isCheckInReady
     ? "border-indigo-400/70 bg-indigo-600 text-white shadow-md shadow-indigo-600/30 hover:bg-indigo-500"
@@ -182,7 +127,7 @@ export default function TeacherHeaderAttendanceButton({ isDarkMode, variant = "h
     ? "Chấm Vào"
     : isCheckOutReady
       ? "Chấm Ra"
-      : bioInfo.shortLabel;
+      : "Face ID";
 
   const dockCircleClass = isCheckInReady
     ? "bg-gradient-to-br from-indigo-500 via-blue-600 to-indigo-700 text-white ring-2 ring-indigo-300/60 shadow-[0_8px_22px_rgba(79,70,229,0.48)]"
@@ -210,8 +155,8 @@ export default function TeacherHeaderAttendanceButton({ isDarkMode, variant = "h
               if (next) loadToday();
             }}
             aria-expanded={open}
-            aria-label={`Chấm công ${bioInfo.label}`}
-            title={`Chấm công ${bioInfo.label}`}
+            aria-label="Chấm công khuôn mặt AWS"
+            title="Chấm công khuôn mặt AWS"
             className="group flex flex-col items-center focus:outline-none"
           >
             <span
@@ -222,7 +167,7 @@ export default function TeacherHeaderAttendanceButton({ isDarkMode, variant = "h
               {isAllDone ? (
                 <ShieldCheck className="h-6 w-6" />
               ) : (
-                <BioIcon className="h-6 w-6" />
+                <ScanFace className="h-6 w-6" />
               )}
               {(isCheckInReady || isCheckOutReady) && (
                 <span className="absolute -right-0.5 -top-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-white dark:bg-slate-900">
@@ -260,13 +205,13 @@ export default function TeacherHeaderAttendanceButton({ isDarkMode, variant = "h
               if (next) loadToday();
             }}
             aria-expanded={open}
-            title={`Chấm công ${bioInfo.label}`}
+            title="Chấm công khuôn mặt AWS"
             className={`relative inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-bold transition ${triggerClass}`}
           >
             {isAllDone ? (
               <ShieldCheck className="h-4 w-4 text-emerald-500 dark:text-emerald-400" />
             ) : (
-              <BioIcon className="h-4 w-4" />
+              <ScanFace className="h-4 w-4" />
             )}
             <span className="hidden sm:inline">{triggerLabel}</span>
             {(isCheckInReady || isCheckOutReady) && (
@@ -288,11 +233,23 @@ export default function TeacherHeaderAttendanceButton({ isDarkMode, variant = "h
           <div className={popoverClass}>
             {/* Header */}
             <div className="flex items-center justify-between border-b border-slate-100 px-3.5 py-2.5 dark:border-slate-800">
-              <div className="flex items-center gap-2">
-                <BioIcon className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                <span className="text-xs font-black text-slate-900 dark:text-white">
-                  Chấm công · {bioInfo.label}
+              <div className="flex items-center gap-2 min-w-0">
+                <ScanFace className="h-4 w-4 shrink-0 text-indigo-600 dark:text-sky-400" />
+                <span className="truncate text-xs font-black text-slate-900 dark:text-white">
+                  Chấm công · Face ID
                 </span>
+                {aws && (
+                  <span
+                    title={aws.region ? `AWS region: ${aws.region}` : undefined}
+                    className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                      aws.configured
+                        ? "bg-indigo-50 text-indigo-700 dark:bg-indigo-950/70 dark:text-sky-300"
+                        : "bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
+                    }`}
+                  >
+                    {getAwsTag(aws)}
+                  </span>
+                )}
               </div>
               <button
                 type="button"
@@ -306,38 +263,47 @@ export default function TeacherHeaderAttendanceButton({ isDarkMode, variant = "h
             </div>
 
             <div className="max-h-[calc(100dvh-10rem)] overflow-y-auto p-3 space-y-2.5 text-xs sm:max-h-[70vh]">
-              {/* Primary 1-Tap Device Biometrics Action */}
-              {bioSupported && (
-                !hasDeviceBio ? (
-                  <button
-                    type="button"
-                    disabled={bioBusy}
-                    onClick={handleQuickRegister}
-                    className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50"
-                  >
-                    {bioBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <BioIcon className="h-4 w-4" />}
-                    Bật {bioInfo.label} máy này
-                  </button>
-                ) : (
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={bioBusy}
-                      onClick={handleQuickTest}
-                      className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white shadow-xs hover:bg-emerald-700 disabled:opacity-50"
-                    >
-                      {bioBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <BioIcon className="h-3.5 w-3.5" />}
-                      Test {bioInfo.label}
-                    </button>
+              {/* AWS Enrollment Status CTA */}
+              {!enrollmentApproved ? (
+                enrollmentStatus === "pending_approval" ? (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-2.5 dark:border-amber-800/70 dark:bg-amber-950/40 space-y-1.5">
+                    <p className="flex items-center gap-1.5 font-bold text-amber-800 dark:text-amber-300">
+                      <Clock className="h-3.5 w-3.5 shrink-0" />
+                      Ảnh khuôn mặt mẫu đang chờ Admin duyệt
+                    </p>
                     <Link
-                      to="/lms/teach/settings#face-enrollment"
+                      to={isAdmin ? "/admin/salaries" : "/lms/teach/settings#face-enrollment"}
                       onClick={() => setOpen(false)}
-                      className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                      className="inline-block text-[11px] font-bold text-amber-900 underline hover:text-amber-700 dark:text-amber-200"
                     >
-                      Thiết bị
+                      {isAdmin ? "Duyệt khuôn mặt ngay →" : "Xem ảnh mẫu trong Cài đặt →"}
                     </Link>
                   </div>
+                ) : (
+                  <Link
+                    to="/lms/teach/settings#face-enrollment"
+                    onClick={() => setOpen(false)}
+                    className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-indigo-700"
+                  >
+                    <Camera className="h-4 w-4" />
+                    {enrollmentStatus === "rejected" || enrollmentStatus === "unlocked"
+                      ? "Chụp lại khuôn mặt mẫu AWS"
+                      : "Đăng ký khuôn mặt mẫu AWS"}
+                  </Link>
                 )
+              ) : (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200/80 bg-emerald-50/70 px-2.5 py-2 dark:border-emerald-900/60 dark:bg-emerald-950/30">
+                  <span className="inline-flex items-center gap-1.5 font-bold text-emerald-700 dark:text-emerald-300">
+                    <ShieldCheck className="h-3.5 w-3.5" /> Khuôn mặt AWS đã duyệt
+                  </span>
+                  <Link
+                    to="/lms/teach/settings#face-enrollment"
+                    onClick={() => setOpen(false)}
+                    className="text-[11px] font-bold text-emerald-700 underline hover:text-emerald-800 dark:text-emerald-300"
+                  >
+                    Ảnh mẫu
+                  </Link>
+                </div>
               )}
 
               {/* Recommended active session */}
@@ -355,24 +321,22 @@ export default function TeacherHeaderAttendanceButton({ isDarkMode, variant = "h
                   {isCheckInReady && (
                     <button
                       type="button"
-                      disabled={bioBusy}
                       onClick={() => triggerAttendance(recommended.session, "check_in")}
-                      className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-indigo-600 py-2 text-xs font-black text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50"
+                      className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-indigo-600 py-2 text-xs font-black text-white shadow-sm hover:bg-indigo-700"
                     >
-                      {bioBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <LogIn className="h-3.5 w-3.5" />}
-                      Chấm Vào ngay
+                      <LogIn className="h-3.5 w-3.5" />
+                      Chấm Vào bằng Camera AWS
                     </button>
                   )}
 
                   {isCheckOutReady && (
                     <button
                       type="button"
-                      disabled={bioBusy}
                       onClick={() => triggerAttendance(recommended.session, "check_out")}
-                      className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 py-2 text-xs font-black text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50"
+                      className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 py-2 text-xs font-black text-white shadow-sm hover:bg-emerald-700"
                     >
-                      {bioBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <LogOut className="h-3.5 w-3.5" />}
-                      Chấm Ra ngay
+                      <LogOut className="h-3.5 w-3.5" />
+                      Chấm Ra bằng Camera AWS
                     </button>
                   )}
 
@@ -424,7 +388,7 @@ export default function TeacherHeaderAttendanceButton({ isDarkMode, variant = "h
                                 mode: "check_out",
                                 record: att,
                                 session: sess,
-                                deviceLabel: bioInfo.label,
+                                deviceLabel: awsMethodLabel,
                                 latencyMs: null,
                               });
                             }}
@@ -436,18 +400,16 @@ export default function TeacherHeaderAttendanceButton({ isDarkMode, variant = "h
                         ) : canOut ? (
                           <button
                             type="button"
-                            disabled={bioBusy}
                             onClick={() => triggerAttendance(sess, "check_out")}
-                            className="shrink-0 rounded-lg bg-emerald-600 px-2.5 py-1 text-[10px] font-bold text-white"
+                            className="shrink-0 rounded-lg bg-emerald-600 px-2.5 py-1 text-[10px] font-bold text-white hover:bg-emerald-700"
                           >
                             Ra
                           </button>
                         ) : canIn ? (
                           <button
                             type="button"
-                            disabled={bioBusy}
                             onClick={() => triggerAttendance(sess, "check_in")}
-                            className="shrink-0 rounded-lg bg-indigo-600 px-2.5 py-1 text-[10px] font-bold text-white"
+                            className="shrink-0 rounded-lg bg-indigo-600 px-2.5 py-1 text-[10px] font-bold text-white hover:bg-indigo-700"
                           >
                             Vào
                           </button>
@@ -460,7 +422,7 @@ export default function TeacherHeaderAttendanceButton({ isDarkMode, variant = "h
                                 mode: att?.checkOutAt ? "check_out" : "check_in",
                                 record: att,
                                 session: sess,
-                                deviceLabel: bioInfo.label,
+                                deviceLabel: awsMethodLabel,
                                 latencyMs: null,
                               });
                             }}
@@ -489,13 +451,13 @@ export default function TeacherHeaderAttendanceButton({ isDarkMode, variant = "h
               )}
 
               {isAdmin && (
-                <div className="border-t border-slate-100 pt-2 dark:border-slate-800 flex items-center justify-between text-[11px]">
+                <div className="border-t border-slate-100 pt-2 dark:border-slate-800 flex items-center justify-between gap-2 text-[11px]">
                   <Link
-                    to="/admin/teacher-salaries"
+                    to="/admin/salaries"
                     onClick={() => setOpen(false)}
                     className="font-semibold text-indigo-600 hover:underline dark:text-sky-400"
                   >
-                    Bảng lương & Công →
+                    Bảng lương & Duyệt mặt →
                   </Link>
                   <button
                     type="button"
@@ -503,9 +465,9 @@ export default function TeacherHeaderAttendanceButton({ isDarkMode, variant = "h
                       setOpen(false);
                       setActiveModal({ session: null, type: "admin_test", adminTestMode: true });
                     }}
-                    className="font-semibold text-slate-400 hover:text-violet-600 dark:hover:text-violet-400"
+                    className="inline-flex items-center gap-1 rounded-lg bg-violet-50 px-2 py-1 font-bold text-violet-700 hover:bg-violet-100 dark:bg-violet-950/60 dark:text-violet-300"
                   >
-                    Test AWS
+                    <FlaskConical className="h-3 w-3" /> Test AWS
                   </button>
                 </div>
               )}
@@ -520,7 +482,7 @@ export default function TeacherHeaderAttendanceButton({ isDarkMode, variant = "h
             <div className="fixed inset-0 z-[130] flex items-center justify-center bg-slate-950/60 backdrop-blur-xs">
               <div className="flex items-center gap-2 rounded-2xl bg-white px-5 py-4 text-xs font-bold text-slate-700 shadow-xl dark:bg-slate-900 dark:text-slate-100">
                 <Loader2 className="h-4 w-4 animate-spin text-indigo-600" />
-                Đang mở camera...
+                Đang mở camera AWS...
               </div>
             </div>
           }
@@ -547,11 +509,14 @@ export default function TeacherHeaderAttendanceButton({ isDarkMode, variant = "h
             onClose={() => setActiveModal(null)}
             onSuccess={(resultData) => {
               if (!activeModal.adminTestMode) {
+                const completedSession = activeModal.session || null;
+                const completedType = activeModal.type === "check_out" ? "check_out" : "check_in";
+                setActiveModal(null);
                 setReceiptState({
-                  mode: activeModal.type === "check_out" ? "check_out" : "check_in",
+                  mode: completedType,
                   record: resultData || null,
-                  session: activeModal.session || null,
-                  deviceLabel: "Camera AWS",
+                  session: completedSession,
+                  deviceLabel: awsMethodLabel,
                   latencyMs: null,
                 });
                 loadToday();
@@ -567,8 +532,8 @@ export default function TeacherHeaderAttendanceButton({ isDarkMode, variant = "h
         record={receiptState?.record || null}
         session={receiptState?.session || null}
         teacherName={authUser?.fullName || authUser?.username || ""}
-        deviceLabel={receiptState?.deviceLabel || bioInfo.label}
-        biometricKind={bioInfo.kind}
+        deviceLabel={receiptState?.deviceLabel || awsMethodLabel}
+        biometricKind="face_id"
         latencyMs={receiptState?.latencyMs ?? null}
         onClose={() => setReceiptState(null)}
       />

@@ -3,7 +3,7 @@ import { getClient } from "../db/connect.js";
 import protectRoute from "../middleware/protectRoute.js";
 import requireTeacher from "../middleware/requireTeacher.js";
 import requirePermission from "../middleware/requirePermission.js";
-import requireActiveStudentLmsAccess from "../middleware/requireActiveStudentLmsAccess.js";
+import { requireStudentOrAdminPreview } from "../middleware/requireActiveStudentLmsAccess.js";
 import { recordAuditEvent } from "../services/audit.service.js";
 import { makeCsv, makeXlsx } from "../services/spreadsheetExport.service.js";
 import { buildGradebook, gradebookTable } from "../services/gradebook.service.js";
@@ -34,10 +34,13 @@ const requireGradebookCapability = (capability) => async (req, res, db, classId)
   const capabilities = await gradebookCapabilities(db, classId, req.user);
   if (!capabilities[capability]) throw workflowError("Bạn không có quyền thực hiện thao tác sổ điểm này.", 403);
 };
-router.get("/gradebook/my-result", protectRoute, requireActiveStudentLmsAccess, async (req, res) => {
+router.get("/gradebook/my-result", protectRoute, requireStudentOrAdminPreview, async (req, res) => {
   const db = await getClient();
   try {
     const classId = positiveId(req.query.classId);
+    if (req.user.role === "admin") {
+      return res.json({ success: true, data: null });
+    }
     const access = await db.query(`SELECT 1 FROM class_enrollments ce JOIN live_classes lc ON lc.id=ce.live_class_id
       JOIN lms_access_grants g ON g.course_id=lc.course_id AND g.user_id=ce.user_id
       WHERE ce.live_class_id=$1 AND ce.user_id=$2 AND ce.status='active' AND g.access_status='active'
@@ -50,7 +53,7 @@ router.get("/gradebook/my-result", protectRoute, requireActiveStudentLmsAccess, 
   finally {db.release();}
 });
 
-router.get("/student-analytics", protectRoute, requireActiveStudentLmsAccess, async (req, res) => {
+router.get("/student-analytics", protectRoute, requireStudentOrAdminPreview, async (req, res) => {
   const db = await getClient();
   try {
     const userId = req.user.id;

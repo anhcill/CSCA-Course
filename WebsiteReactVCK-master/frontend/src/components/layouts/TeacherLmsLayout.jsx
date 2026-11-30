@@ -11,8 +11,9 @@ import {
   ClipboardCheck,
   FileQuestion,
   FolderOpen,
-  Home,
-  Library,
+  Globe,
+  GraduationCap,
+  Layers,
   LogOut,
   Menu,
   MessageSquare,
@@ -27,6 +28,7 @@ import {
 } from 'lucide-react';
 import NotificationBell from '../../features/notifications/components/NotificationBell';
 import TeacherHeaderAttendanceButton from '../../features/teacher/components/TeacherHeaderAttendanceButton.jsx';
+import AdminWorkspaceSwitcher from '../common/AdminWorkspaceSwitcher.jsx';
 import { useAuthContext } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import useLogout from '../../hooks/useLogout';
@@ -50,9 +52,9 @@ const TEACHER_NAV = [
       { label: 'Cảnh báo chuyên cần', path: '/lms/teach/student-progress?tab=alerts', icon: AlertTriangle },
     ],
   },
-  { label: 'Bảng lương', path: '/lms/teach/salary', icon: Wallet },
+  { label: 'Bảng lương', path: '/lms/teach/salary', icon: Wallet, requiresSalaryUnlock: true },
   { label: 'Tài liệu học tập', path: '/lms/teach/files', icon: FolderOpen, permission: 'lms.file.manage' },
-  { label: 'Ngân hàng câu hỏi', path: '/lms/teach/question-bank', icon: Library, permission: 'lms.quiz.manage' },
+  { label: 'Ngân hàng câu hỏi', path: '/lms/teach/question-bank', icon: Layers, permission: 'lms.quiz.manage' },
   { label: 'Hỗ trợ học viên', path: '/lms/teach/support', icon: MessageSquare, permission: 'lms.support.manage' },
 ];
 
@@ -120,17 +122,17 @@ function Brand({ collapsed = false }) {
   return (
     <Link
       to="/lms/teach"
-      className={`flex items-center gap-3 ${collapsed ? 'justify-center' : ''}`}
+      className={`flex items-center gap-2.5 min-w-0 ${collapsed ? 'justify-center' : ''}`}
       aria-label="CSCA Giảng Viên - Bàn làm việc"
       title={collapsed ? "CSCA LMS - 学 贵 得 师" : undefined}
     >
-      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white shadow-lg shadow-blue-600/20">
-        <BookOpen className="h-6 w-6" />
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white shadow-md shadow-blue-600/20">
+        <GraduationCap className="h-5 w-5" />
       </span>
       {!collapsed && (
         <span className="leading-none overflow-hidden">
-          <span className="block text-lg font-black tracking-tight text-[#102f63] dark:text-white">CSCA LMS</span>
-          <span className="mt-2 block font-['Ma_Shan_Zheng',cursive] text-xs tracking-[0.18em] text-slate-500 dark:text-slate-400">学 贵 得 师</span>
+          <span className="block text-[15px] font-black tracking-tight text-[#102f63] dark:text-white">CSCA LMS</span>
+          <span className="mt-1 block font-['Ma_Shan_Zheng',cursive] text-[11px] tracking-[0.16em] text-slate-500 dark:text-slate-400">学 贵 得 师</span>
         </span>
       )}
     </Link>
@@ -161,19 +163,19 @@ function TeacherNavItem({ item, onNavigate, collapsed = false }) {
         end={item.end}
         onClick={onNavigate}
         title={collapsed ? item.label : undefined}
-        className={({ isActive }) => `group relative flex items-center rounded-xl text-sm font-semibold transition ${
+        className={({ isActive }) => `group relative flex items-center rounded-xl text-[13px] font-semibold transition ${
           collapsed
-            ? 'justify-center px-0 py-2.5'
-            : 'gap-3 px-3 py-2.5'
+            ? 'justify-center px-0 py-2'
+            : 'gap-2.5 px-2.5 py-2'
         } ${
           isActive
-            ? 'bg-[#dff1ff] text-blue-700 dark:bg-sky-950/60 dark:text-sky-300 shadow-sm'
+            ? 'bg-[#dff1ff] text-blue-700 dark:bg-sky-950/60 dark:text-sky-300 shadow-2xs'
             : 'text-[#17365f] dark:text-slate-300 hover:bg-blue-50/80 hover:text-blue-700 dark:hover:bg-slate-800/60'
         }`}
       >
         {({ isActive }) => (
           <>
-            <Icon className={`h-4.5 w-4.5 shrink-0 transition ${isActive ? 'text-blue-600 dark:text-sky-400' : 'text-[#17365f] dark:text-slate-400 group-hover:text-blue-600'}`} />
+            <Icon className={`h-4 w-4 shrink-0 transition ${isActive ? 'text-blue-600 dark:text-sky-400' : 'text-[#17365f] dark:text-slate-400 group-hover:text-blue-600'}`} />
             {!collapsed && <span className="min-w-0 flex-1 truncate">{item.label}</span>}
           </>
         )}
@@ -182,24 +184,24 @@ function TeacherNavItem({ item, onNavigate, collapsed = false }) {
   }
 
   return (
-    <div className="space-y-1">
+    <div className="space-y-0.5">
       <div className="relative flex items-center">
         <NavLink
           to={item.path}
           end={item.end}
           onClick={onNavigate}
           title={collapsed ? item.label : undefined}
-          className={`group relative flex flex-1 items-center rounded-xl text-sm font-semibold transition ${
+          className={`group relative flex flex-1 items-center rounded-xl text-[13px] font-semibold transition ${
             collapsed
-              ? 'justify-center px-0 py-2.5'
-              : 'gap-3 px-3 py-2.5 pr-8'
+              ? 'justify-center px-0 py-2'
+              : 'gap-2.5 px-2.5 py-2 pr-7'
           } ${
             isParentActive
-              ? 'bg-[#dff1ff] text-blue-700 dark:bg-sky-950/60 dark:text-sky-300 shadow-sm'
+              ? 'bg-[#dff1ff] text-blue-700 dark:bg-sky-950/60 dark:text-sky-300 shadow-2xs'
               : 'text-[#17365f] dark:text-slate-300 hover:bg-blue-50/80 hover:text-blue-700 dark:hover:bg-slate-800/60'
           }`}
         >
-          <Icon className={`h-4.5 w-4.5 shrink-0 transition ${isParentActive ? 'text-blue-600 dark:text-sky-400' : 'text-[#17365f] dark:text-slate-400 group-hover:text-blue-600'}`} />
+          <Icon className={`h-4 w-4 shrink-0 transition ${isParentActive ? 'text-blue-600 dark:text-sky-400' : 'text-[#17365f] dark:text-slate-400 group-hover:text-blue-600'}`} />
           {!collapsed && <span className="min-w-0 flex-1 truncate">{item.label}</span>}
         </NavLink>
 
@@ -254,10 +256,13 @@ function TeacherNavItem({ item, onNavigate, collapsed = false }) {
   );
 }
 
-function TeacherSidebarContent({ onNavigate, isAdmin = false, permissions = new Set(), collapsed = false, onToggleCollapse }) {
-  const navigation = TEACHER_NAV.filter((item) => isAdmin || !item.permission || permissions.has(item.permission) || (item.path === '/lms/teach/student-progress' && permissions.has('lms.attendance.manage')));
+function TeacherSidebarContent({ onNavigate, isAdmin = false, canViewSalary = false, permissions = new Set(), collapsed = false, onToggleCollapse }) {
+  const navigation = TEACHER_NAV.filter((item) => {
+    if (item.requiresSalaryUnlock && !isAdmin && !canViewSalary) return false;
+    return isAdmin || !item.permission || permissions.has(item.permission) || (item.path === '/lms/teach/student-progress' && permissions.has('lms.attendance.manage'));
+  });
   return (
-    <div className={`flex h-full min-h-0 flex-col overflow-hidden transition-[padding] duration-300 ${collapsed ? 'px-2 py-4' : 'px-4 py-5'}`}>
+    <div className={`flex h-full min-h-0 flex-col overflow-hidden transition-[padding] duration-300 ${collapsed ? 'px-2 py-3.5' : 'px-3 py-3.5'}`}>
       {/* Brand Header */}
       <div className={`shrink-0 flex items-center ${collapsed ? 'flex-col gap-2 px-0' : 'justify-between px-1'}`}>
         <Brand collapsed={collapsed} />
@@ -274,69 +279,88 @@ function TeacherSidebarContent({ onNavigate, isAdmin = false, permissions = new 
         )}
       </div>
 
-      {/* Role Pill */}
+      {/* Compact single-line Role Pill */}
       {collapsed ? (
         <div
-          className="mt-2 mb-2 flex shrink-0 items-center justify-center rounded-xl border border-sky-100 bg-[#eef7fd] dark:border-slate-800 dark:bg-slate-800/80 py-1.5 px-1 shadow-2xs"
+          className="mt-2.5 mb-2 flex shrink-0 items-center justify-center rounded-xl border border-sky-100 bg-[#eef7fd] dark:border-slate-800 dark:bg-slate-800/80 py-1.5 px-1 shadow-2xs"
           title={isAdmin ? "Quản trị viên (ADMIN)" : "Giảng viên (TEACHER)"}
         >
-          <span className="h-2.5 w-2.5 rounded-full bg-blue-600 animate-pulse" />
+          <span className="h-2 w-2 rounded-full bg-blue-600 animate-pulse" />
         </div>
       ) : (
-        <div className="mt-3 mb-2 flex shrink-0 items-center justify-between rounded-xl border border-sky-100 bg-[#eef7fd] dark:border-slate-800 dark:bg-slate-800/80 px-3 py-1.5 shadow-2xs">
-          <div className="flex items-center gap-2">
-            <span className="h-2 w-2 rounded-full bg-blue-600 animate-pulse" />
-            <span className="text-[11px] font-black tracking-wide text-[#102f63] dark:text-slate-200">
+        <div className="mt-2.5 mb-2 flex shrink-0 items-center justify-between gap-2 rounded-xl border border-sky-100 bg-[#eef7fd] dark:border-slate-800 dark:bg-slate-800/80 px-2.5 py-1.5 shadow-2xs">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="h-2 w-2 shrink-0 rounded-full bg-blue-600 animate-pulse" />
+            <span className="truncate whitespace-nowrap text-[11px] font-extrabold text-[#102f63] dark:text-slate-200">
               {isAdmin ? 'Quản trị viên' : 'Giảng viên'}
             </span>
           </div>
-          <span className="rounded-md border border-blue-500/20 bg-blue-500/10 px-1.5 py-0.5 text-[9px] font-mono font-bold uppercase text-blue-700 dark:text-sky-400">
+          <span className="shrink-0 rounded-md border border-blue-500/20 bg-blue-500/10 px-1.5 py-0.5 text-[9px] font-mono font-bold uppercase text-blue-700 dark:text-sky-400">
             {isAdmin ? 'ADMIN' : 'TEACHER'}
           </span>
         </div>
       )}
 
-      <div className="my-2 h-px shrink-0 bg-slate-100 dark:bg-slate-800" />
+      <div className="mb-1.5 h-px shrink-0 bg-slate-100 dark:bg-slate-800" />
 
       {/* Navigation List */}
-      <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain pr-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" aria-label="Điều hướng LMS giảng viên">
+      <nav className="min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-contain pr-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" aria-label="Điều hướng LMS giảng viên">
         {navigation.map((item) => (
           <TeacherNavItem key={item.path} item={item} onNavigate={onNavigate} collapsed={collapsed} />
         ))}
       </nav>
 
-      {/* Sidebar Footer */}
-      <div className="mt-3 shrink-0 space-y-1 border-t border-slate-200 dark:border-slate-800 pt-3">
-        <Link
-          to="/"
-          onClick={onNavigate}
-          title={collapsed ? "Trang chủ CSCA" : undefined}
-          className={`flex items-center rounded-xl text-xs font-semibold text-[#17365f] dark:text-slate-400 transition hover:bg-blue-50/80 hover:text-blue-700 dark:hover:bg-slate-800 dark:hover:text-white ${
-            collapsed ? 'justify-center px-0 py-2' : 'gap-3 px-3 py-2'
-          }`}
-        >
-          <Home className="h-4 w-4 shrink-0" />
-          {!collapsed && <span>Trang chủ CSCA</span>}
-        </Link>
-        <NavLink
-          to="/lms/teach/settings"
-          onClick={onNavigate}
-          title={collapsed ? "Cài đặt giảng viên" : undefined}
-          className={({ isActive }) => `flex items-center rounded-xl text-xs font-semibold transition ${
-            collapsed ? 'justify-center px-0 py-2' : 'gap-3 px-3 py-2'
-          } ${
-            isActive
-              ? 'bg-[#dff1ff] text-blue-700 dark:bg-sky-950/60 dark:text-sky-300 shadow-sm'
-              : 'text-[#17365f] dark:text-slate-400 hover:bg-blue-50/80 hover:text-blue-700 dark:hover:bg-slate-800 dark:hover:text-white'
-          }`}
-        >
-          {({ isActive }) => (
-            <>
-              <Settings className={`h-4 w-4 shrink-0 transition ${isActive ? 'text-blue-600 dark:text-sky-400' : 'text-[#17365f] dark:text-slate-400 group-hover:text-blue-600'}`} />
-              {!collapsed && <span className="min-w-0 flex-1 truncate">Cài đặt giảng viên</span>}
-            </>
-          )}
-        </NavLink>
+      {/* Compact Side-by-Side Footer */}
+      <div className="mt-2 shrink-0 border-t border-slate-200/80 dark:border-slate-800 pt-2">
+        {collapsed ? (
+          <div className="space-y-1">
+            <Link
+              to="/"
+              onClick={onNavigate}
+              title="Trang chủ CSCA"
+              className="flex items-center justify-center rounded-xl py-1.5 text-[#17365f] dark:text-slate-400 transition hover:bg-blue-50/80 hover:text-blue-700 dark:hover:bg-slate-800 dark:hover:text-white"
+            >
+              <Globe className="h-4 w-4 shrink-0" />
+            </Link>
+            <NavLink
+              to="/lms/teach/settings"
+              onClick={onNavigate}
+              title="Cài đặt giảng viên"
+              className={({ isActive }) => `flex items-center justify-center rounded-xl py-1.5 transition ${
+                isActive
+                  ? 'bg-[#dff1ff] text-blue-700 dark:bg-sky-950/60 dark:text-sky-300'
+                  : 'text-[#17365f] dark:text-slate-400 hover:bg-blue-50/80 hover:text-blue-700 dark:hover:bg-slate-800 dark:hover:text-white'
+              }`}
+            >
+              <Settings className="h-4 w-4 shrink-0" />
+            </NavLink>
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 gap-1.5">
+            <Link
+              to="/"
+              onClick={onNavigate}
+              title="Về trang chủ CSCA"
+              className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-200/70 bg-slate-50/80 px-2 py-1.5 text-[11.5px] font-semibold text-[#17365f] transition hover:bg-blue-50 hover:text-blue-700 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
+            >
+              <Globe className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">Trang chủ</span>
+            </Link>
+            <NavLink
+              to="/lms/teach/settings"
+              onClick={onNavigate}
+              title="Cài đặt giảng viên"
+              className={({ isActive }) => `flex items-center justify-center gap-1.5 rounded-xl border px-2 py-1.5 text-[11.5px] font-semibold transition ${
+                isActive
+                  ? 'border-blue-200 bg-[#dff1ff] text-blue-700 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-300'
+                  : 'border-slate-200/70 bg-slate-50/80 text-[#17365f] hover:bg-blue-50 hover:text-blue-700 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white'
+              }`}
+            >
+              <Settings className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">Cài đặt</span>
+            </NavLink>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -469,6 +493,7 @@ export default function TeacherLmsLayout({ children }) {
         <TeacherSidebarContent
           onNavigate={closeMobile}
           isAdmin={isAdmin}
+          canViewSalary={Boolean(authUser?.canViewSalary)}
           permissions={permissions}
           collapsed={isSidebarCollapsed}
           onToggleCollapse={toggleSidebarCollapse}
@@ -485,7 +510,7 @@ export default function TeacherLmsLayout({ children }) {
             aria-label="Đóng menu giảng viên"
           />
           <div className="fixed inset-y-3 left-3 z-[60] w-[min(18rem,88vw)] overflow-hidden rounded-3xl border border-white/80 bg-white/95 dark:border-slate-800 dark:bg-slate-900/95 shadow-2xl lg:hidden">
-            <TeacherSidebarContent onNavigate={closeMobile} isAdmin={isAdmin} permissions={permissions} collapsed={false} />
+            <TeacherSidebarContent onNavigate={closeMobile} isAdmin={isAdmin} canViewSalary={Boolean(authUser?.canViewSalary)} permissions={permissions} collapsed={false} />
           </div>
         </>
       )}
@@ -517,6 +542,7 @@ export default function TeacherLmsLayout({ children }) {
             )}
           </div>
           <div className="flex items-center gap-1.5 sm:gap-2">
+          <AdminWorkspaceSwitcher />
           <div className="hidden lg:block">
             <TeacherHeaderAttendanceButton isDarkMode={isDarkMode} variant="header" />
           </div>
@@ -559,7 +585,12 @@ export default function TeacherLmsLayout({ children }) {
             </button>
             {profileMenuOpen && (
               <div className="absolute right-0 mt-2 w-56 overflow-hidden rounded-2xl border border-[#c4def0] bg-[#eef8ff]/95 p-2 shadow-2xl backdrop-blur-xl dark:border-slate-700 dark:bg-slate-900/95">
-                {isAdmin && <Link to="/admin/dashboard" className="block rounded-xl px-3 py-2 text-xs font-bold text-[#17365f] hover:bg-white/80 dark:text-slate-200 dark:hover:bg-slate-800">Bảng điều khiển Admin</Link>}
+                {isAdmin && (
+                  <>
+                    <Link to="/admin/dashboard" className="block rounded-xl px-3 py-2 text-xs font-bold text-blue-700 hover:bg-white/80 dark:text-sky-300 dark:hover:bg-slate-800">Bảng điều khiển Admin</Link>
+                    <Link to="/lms/dashboard" className="block rounded-xl px-3 py-2 text-xs font-bold text-violet-700 hover:bg-white/80 dark:text-violet-300 dark:hover:bg-slate-800">Xem giao diện Học viên</Link>
+                  </>
+                )}
                 <Link to="/profile" className="block rounded-xl px-3 py-2 text-xs font-bold text-[#17365f] hover:bg-white/80 dark:text-slate-200 dark:hover:bg-slate-800">Hồ sơ cá nhân</Link>
                 <button type="button" onClick={logout} className="mt-1 flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-bold text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/30">
                   <LogOut className="h-4 w-4" /> Đăng xuất

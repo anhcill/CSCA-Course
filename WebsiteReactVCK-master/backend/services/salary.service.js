@@ -47,13 +47,141 @@ export const isSessionCompleted = (session) => {
   return false;
 };
 
+const hasSalaryVisibilityColumns = async (db = { query: defaultQuery }) => {
+  try {
+    const res = await db.query(
+      `SELECT 1 FROM information_schema.columns
+       WHERE table_schema = 'public'
+         AND table_name = 'users'
+         AND column_name = 'salary_visible_to_teacher'
+       LIMIT 1`,
+    );
+    return res.rows.length > 0;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Checks whether a user is allowed to view their own teacher salary summary.
+ * Admins can always view; teachers can only view when Admin has explicitly unlocked them.
+ */
+export const canTeacherViewOwnSalary = async (userId, db = { query: defaultQuery }) => {
+  const hasCol = await hasSalaryVisibilityColumns(db);
+  const res = await db.query(
+    hasCol
+      ? `SELECT role, COALESCE(salary_visible_to_teacher, FALSE) AS salary_visible_to_teacher FROM users WHERE id = $1`
+      : `SELECT role, FALSE AS salary_visible_to_teacher FROM users WHERE id = $1`,
+    [userId],
+  );
+  const row = res.rows[0];
+  if (!row) return false;
+  if (row.role === "admin") return true;
+  return Boolean(row.salary_visible_to_teacher);
+};
+
+/**
+ * Updates salary visibility lock for a single designated teacher.
+ */
+export const updateTeacherSalaryVisibility = async ({
+  teacherId,
+  visible,
+  actorId,
+  db = { query: defaultQuery },
+}) => {
+  const isVisible = Boolean(visible);
+  const res = await db.query(
+    `UPDATE users
+     SET salary_visible_to_teacher = $2,
+         salary_visibility_updated_at = NOW(),
+         salary_visibility_updated_by = $3
+     WHERE id = $1
+     RETURNING id, username, email, role, salary_visible_to_teacher, salary_visibility_updated_at`,
+    [teacherId, isVisible, actorId || null],
+  );
+  const updated = res.rows[0];
+  if (!updated) throw new Error("TEACHER_NOT_FOUND");
+
+  await recordAuditEvent({
+    actorId,
+    action: isVisible ? "teacher.salary.unlocked" : "teacher.salary.locked",
+    entityType: "user",
+    entityId: teacherId,
+    details: { salaryVisibleToTeacher: isVisible },
+    db,
+  }).catch(() => {});
+
+  return {
+    id: updated.id,
+    username: updated.username,
+    email: updated.email,
+    role: updated.role,
+    salaryVisibleToTeacher: Boolean(updated.salary_visible_to_teacher),
+    salaryVisibilityUpdatedAt: updated.salary_visibility_updated_at || null,
+  };
+};
+
+/**
+ * Bulk updates salary visibility lock for designated teacher IDs or all non-admin teachers.
+ */
+export const bulkUpdateTeacherSalaryVisibility = async ({
+  teacherIds = null,
+  visible,
+  actorId,
+  db = { query: defaultQuery },
+}) => {
+  const isVisible = Boolean(visible);
+  const hasFilter = Array.isArray(teacherIds) && teacherIds.length > 0;
+  const res = hasFilter
+    ? await db.query(
+      `UPDATE users
+       SET salary_visible_to_teacher = $1,
+           salary_visibility_updated_at = NOW(),
+           salary_visibility_updated_by = $2
+       WHERE id = ANY($3::bigint[]) AND role <> 'admin'
+       RETURNING id`,
+      [isVisible, actorId || null, teacherIds],
+    )
+    : await db.query(
+      `UPDATE users
+       SET salary_visible_to_teacher = $1,
+           salary_visibility_updated_at = NOW(),
+           salary_visibility_updated_by = $2
+       WHERE role <> 'admin'
+         AND (role = 'creator'
+           OR EXISTS (SELECT 1 FROM live_classes lc WHERE lc.instructor_id = users.id)
+           OR EXISTS (SELECT 1 FROM class_teachers ct WHERE ct.teacher_id = users.id AND ct.status = 'active'))
+       RETURNING id`,
+      [isVisible, actorId || null],
+    );
+
+  const updatedIds = res.rows.map((r) => r.id);
+  await recordAuditEvent({
+    actorId,
+    action: isVisible ? "teacher.salary.bulk_unlocked" : "teacher.salary.bulk_locked",
+    entityType: "user",
+    entityId: actorId || 0,
+    details: { salaryVisibleToTeacher: isVisible, updatedCount: updatedIds.length, teacherIds: updatedIds },
+    db,
+  }).catch(() => {});
+
+  return {
+    salaryVisibleToTeacher: isVisible,
+    updatedCount: updatedIds.length,
+    updatedIds,
+  };
+};
+
 /**
  * Retrieves the full salary detail for a specific teacher, including breakdown by class, session, and settlement.
  */
 export const getTeacherSalaryDetail = async (teacherId, db = { query: defaultQuery }) => {
+  const hasVisibilityCols = await hasSalaryVisibilityColumns(db);
   const userResult = await db.query(
     `SELECT u.id, u.username, u.email, u.avatar_url, u.role,
             COALESCE(u.hourly_rate, 0)::numeric(12,2) AS hourly_rate,
+            ${hasVisibilityCols ? "COALESCE(u.salary_visible_to_teacher, FALSE)" : "FALSE"} AS salary_visible_to_teacher,
+            ${hasVisibilityCols ? "u.salary_visibility_updated_at" : "NULL::timestamptz"} AS salary_visibility_updated_at,
             COALESCE(sp.full_name, u.username) AS full_name
      FROM users u
      LEFT JOIN student_profiles sp ON sp.user_id = u.id
@@ -348,6 +476,8 @@ export const getTeacherSalaryDetail = async (teacherId, db = { query: defaultQue
       avatarUrl: teacher.avatar_url,
       role: teacher.role,
       hourlyRate: teacherHourlyRate,
+      salaryVisibleToTeacher: Boolean(teacher.salary_visible_to_teacher),
+      salaryVisibilityUpdatedAt: teacher.salary_visibility_updated_at || null,
       faceEnrollmentStatus: faceEnrollment?.status || "not_enrolled",
       faceEnrollmentApprovedAt: faceEnrollment?.reviewed_at || null,
     },
@@ -418,6 +548,7 @@ export const getAllTeachersSalaryOverview = async (
   // Check if teacher_salary_settlements & face attendance tables exist, fallback gracefully if not
   let hasSettlementTable = true;
   let hasFaceAttendanceTables = false;
+  const hasVisibilityCols = await hasSalaryVisibilityColumns(db);
   try {
     const regRes = await db.query(
       `SELECT to_regclass('public.teacher_salary_settlements') AS settlement_tbl,
@@ -474,6 +605,8 @@ export const getAllTeachersSalaryOverview = async (
   const sql = `
     SELECT u.id, u.username, u.email, u.avatar_url, u.role,
            COALESCE(u.hourly_rate, 0)::numeric(12,2) AS hourly_rate,
+           ${hasVisibilityCols ? "COALESCE(u.salary_visible_to_teacher, FALSE)" : "FALSE"} AS salary_visible_to_teacher,
+           ${hasVisibilityCols ? "u.salary_visibility_updated_at" : "NULL::timestamptz"} AS salary_visibility_updated_at,
            COALESCE(sp.full_name, u.username) AS full_name,
            u.created_at,
            COALESCE(tfe.status, 'not_enrolled') AS face_enrollment_status,
@@ -533,6 +666,8 @@ export const getAllTeachersSalaryOverview = async (
   let totalCompletedSessions = 0;
   let paidCount = 0;
   let pendingCount = 0;
+  let salaryVisibleCount = 0;
+  let nonAdminTeachersCount = 0;
 
   const teachers = result.rows.map((row) => {
     const rate = Number(row.hourly_rate || 0);
@@ -543,6 +678,7 @@ export const getAllTeachersSalaryOverview = async (
     const bonus = Number(row.bonus_amount || 0);
     const deduction = Number(row.deduction_amount || 0);
     const pStatus = row.payment_status || "pending";
+    const salaryVisibleToTeacher = Boolean(row.salary_visible_to_teacher);
 
     const accruedSalary = Math.round(compHours * rate);
     const netAccruedSalary = Math.max(0, Math.round(accruedSalary + bonus - deduction));
@@ -552,6 +688,10 @@ export const getAllTeachersSalaryOverview = async (
     if (rate > 0) assignedHourlyRateCount += 1;
     if (pStatus === "paid") paidCount += 1;
     else pendingCount += 1;
+    if (row.role !== "admin") {
+      nonAdminTeachersCount += 1;
+      if (salaryVisibleToTeacher) salaryVisibleCount += 1;
+    }
 
     totalAccruedSalary += accruedSalary;
     totalNetSalary += netAccruedSalary;
@@ -568,6 +708,8 @@ export const getAllTeachersSalaryOverview = async (
       role: row.role,
       hourlyRate: rate,
       hasHourlyRate: rate > 0,
+      salaryVisibleToTeacher,
+      salaryVisibilityUpdatedAt: row.salary_visibility_updated_at || null,
       classesCount: Number(row.classes_count || 0),
       totalSessions: totSessions,
       completedSessions: compSessions,
@@ -598,6 +740,8 @@ export const getAllTeachersSalaryOverview = async (
       totalProjectedSalary: Math.round(totalProjectedSalary),
       totalCompletedHours: Number(totalCompletedHours.toFixed(1)),
       totalCompletedSessions,
+      salaryVisibleCount,
+      nonAdminTeachersCount,
       paidCount,
       pendingCount,
     },

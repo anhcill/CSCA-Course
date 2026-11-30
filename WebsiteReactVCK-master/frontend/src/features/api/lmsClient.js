@@ -1606,6 +1606,23 @@ export const updateTeacherSalarySettlement = async (
   })
 );
 
+export const updateTeacherSalaryVisibility = async (teacherId, visible) => (
+  request(`/admin/teacher-salaries/${encodeURIComponent(teacherId)}/visibility`, {
+    method: "PUT",
+    body: JSON.stringify({ visible: Boolean(visible) }),
+  })
+);
+
+export const bulkUpdateTeacherSalaryVisibility = async ({ visible, teacherIds = null } = {}) => (
+  request("/admin/teacher-salaries/visibility/bulk", {
+    method: "PUT",
+    body: JSON.stringify({
+      visible: Boolean(visible),
+      ...(Array.isArray(teacherIds) ? { teacherIds } : {}),
+    }),
+  })
+);
+
 export const adminTeacherSalariesExportUrl = ({ format = "xlsx", search = "", rateStatus = "all", paymentStatus = "all" } = {}) => {
   const params = new URLSearchParams();
   if (format) params.set("format", format);

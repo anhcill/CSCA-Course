@@ -13,12 +13,14 @@ import {
   generateVideoHeadSignedUrl,
 } from "../services/video.service.js";
 import {
+  bulkUpdateTeacherSalaryVisibility,
   getAllTeachersSalaryOverview,
   getTeacherSalaryDetail,
   updateTeacherHourlyRate,
   updateTeacherClassHourlyRate,
   updateSessionSalaryParameters,
   updateTeacherSalarySettlement,
+  updateTeacherSalaryVisibility,
 } from "../services/salary.service.js";
 import {
   getWelcomeScreenConfig,
@@ -832,6 +834,67 @@ router.get("/teacher-salaries/export", ...adminOnly, async (req, res) => {
     return res.send(file);
   } catch (error) {
     return handleDbError(res, error, "Không thể xuất file bảng lương");
+  }
+});
+
+// PUT /api/admin/teacher-salaries/visibility/bulk — lock/unlock salary visibility for designated or all teachers
+router.put("/teacher-salaries/visibility/bulk", ...adminOnly, async (req, res) => {
+  const { visible, teacherIds } = req.body || {};
+  if (typeof visible !== "boolean") {
+    return sendError(res, 422, "visible phải là true hoặc false", "VALIDATION_ERROR");
+  }
+  let parsedIds = null;
+  if (Array.isArray(teacherIds)) {
+    parsedIds = teacherIds.map(parseId).filter(Boolean);
+    if (parsedIds.length !== teacherIds.length) {
+      return sendError(res, 422, "Danh sách teacherIds không hợp lệ", "VALIDATION_ERROR");
+    }
+  }
+  try {
+    const result = await bulkUpdateTeacherSalaryVisibility({
+      teacherIds: parsedIds,
+      visible,
+      actorId: req.user.id,
+      db: { query },
+    });
+    return res.json({
+      success: true,
+      message: visible
+        ? `Đã mở quyền xem bảng lương cho ${result.updatedCount} giảng viên`
+        : `Đã tạm khóa bảng lương đối với ${result.updatedCount} giảng viên`,
+      data: result,
+    });
+  } catch (error) {
+    return handleDbError(res, error, "Không thể cập nhật trạng thái mở/khóa bảng lương");
+  }
+});
+
+// PUT /api/admin/teacher-salaries/:id/visibility — toggle salary visibility for a single designated teacher
+router.put("/teacher-salaries/:id/visibility", ...adminOnly, async (req, res) => {
+  const teacherId = parseId(req.params.id);
+  if (!teacherId) return sendError(res, 422, "teacherId không hợp lệ", "VALIDATION_ERROR");
+  if (typeof req.body?.visible !== "boolean") {
+    return sendError(res, 422, "visible phải là true hoặc false", "VALIDATION_ERROR");
+  }
+  try {
+    const updated = await updateTeacherSalaryVisibility({
+      teacherId,
+      visible: req.body.visible,
+      actorId: req.user.id,
+      db: { query },
+    });
+    return res.json({
+      success: true,
+      message: updated.salaryVisibleToTeacher
+        ? "Đã mở bảng lương cho giảng viên này xem"
+        : "Đã tạm khóa bảng lương của giảng viên này",
+      data: updated,
+    });
+  } catch (error) {
+    if (error.message === "TEACHER_NOT_FOUND") {
+      return sendError(res, 404, "Không tìm thấy giảng viên", "NOT_FOUND");
+    }
+    return handleDbError(res, error, "Không thể cập nhật quyền xem bảng lương");
   }
 });
 

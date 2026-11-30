@@ -143,7 +143,7 @@ const isTeacherLmsPath = (p) => (
 
 const isSharedTeacherPath = (pathname, authUser) => (
   (pathname === "/lms/live-schedule" || pathname.startsWith("/lms/live-room/"))
-  && isTeacherRole(authUser?.role)
+  && authUser?.role === USER_ROLES.TEACHER
 );
 
 function CourseClassRedirect() {
@@ -161,7 +161,7 @@ function LegacyVideoCourseRedirect() {
 function LiveEnrollmentRoute({ children }) {
   const { authUser, loading } = useAuthContext();
   if (loading) return <RouteLoadingFallback />;
-  return authUser?.hasActiveLiveEnrollment === true
+  return authUser?.role === USER_ROLES.ADMIN || authUser?.hasActiveLiveEnrollment === true
     ? children
     : <Navigate to="/lms/dashboard" replace />;
 }
@@ -386,7 +386,7 @@ function AppContent() {
   }
 
   if (isAssessmentPage) {
-    if (isLmsPage && isTeacherRole(authUser?.role)) {
+    if (isLmsPage && isTeacherRole(authUser?.role) && authUser?.role !== USER_ROLES.ADMIN) {
       return <Navigate to="/lms/teach" replace />;
     }
     const assessmentContent = <AppRoutes pathname={pathname} />;
@@ -394,7 +394,7 @@ function AppContent() {
       <div className="assessment-shell">
         <GlobalToaster />
         {isLmsPage ? (
-          <LmsRouteGuard allowedRoles={[USER_ROLES.STUDENT]}>
+          <LmsRouteGuard allowedRoles={[USER_ROLES.STUDENT, USER_ROLES.ADMIN]}>
             {assessmentContent}
           </LmsRouteGuard>
         ) : assessmentContent}
@@ -432,11 +432,11 @@ function AppContent() {
 
   if (isLmsPage) {
     const Layout = isTeacherPage ? TeacherLmsLayout : StudentLmsLayout;
-    const allowedRoles = isTeacherPage ? TEACHER_ROLES : [USER_ROLES.STUDENT];
+    const allowedRoles = isTeacherPage ? TEACHER_ROLES : [USER_ROLES.STUDENT, USER_ROLES.ADMIN];
 
-    // Teacher/admin accounts live exclusively in the teaching workspace. They
-    // do not inherit the student dashboard or its navigation by role alone.
-    if (!isTeacherPage && isTeacherRole(authUser?.role)) {
+    // Pure teacher (creator) accounts live exclusively in the teaching workspace.
+    // Admin accounts can switch freely into Student LMS to inspect the learner UI.
+    if (!isTeacherPage && isTeacherRole(authUser?.role) && authUser?.role !== USER_ROLES.ADMIN) {
       return <Navigate to="/lms/teach" replace />;
     }
 
