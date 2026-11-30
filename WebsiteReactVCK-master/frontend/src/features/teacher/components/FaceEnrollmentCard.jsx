@@ -9,7 +9,6 @@ import {
   RefreshCw,
   ScanFace,
   ShieldAlert,
-  ShieldCheck,
   Unlock,
   X,
 } from "lucide-react";
@@ -25,12 +24,12 @@ const AwsFaceLivenessModal = lazy(() => import("./AwsFaceLivenessModal.jsx"));
 
 const STATUS_BADGES = {
   approved: {
-    label: "Đã duyệt & khóa",
+    label: "Đã kích hoạt",
     className: "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-emerald-300",
     icon: Lock,
   },
   pending_approval: {
-    label: "Chờ Admin duyệt",
+    label: "Chờ xác nhận",
     className: "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/60 dark:text-amber-300",
     icon: Clock,
   },
@@ -51,38 +50,11 @@ const STATUS_BADGES = {
   },
 };
 
-const getAwsModeBadge = (aws) => {
-  if (!aws) return null;
-  if (aws.mode === "streaming_liveness") {
-    return {
-      label: `AWS 3D Liveness · ${aws.region}`,
-      className: "border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-800/70 dark:bg-indigo-950/60 dark:text-indigo-300",
-    };
-  }
-  if (aws.mode === "active_challenge") {
-    return {
-      label: `AWS Rekognition · ${aws.region}`,
-      className: "border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-800/70 dark:bg-sky-950/60 dark:text-sky-300",
-    };
-  }
-  if (aws.mockMode) {
-    return {
-      label: "AWS Mock (Thử nghiệm)",
-      className: "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/60 dark:text-amber-300",
-    };
-  }
-  return {
-    label: "Chưa cấu hình AWS",
-    className: "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-800/70 dark:bg-rose-950/60 dark:text-rose-300",
-  };
-};
-
 export default function FaceEnrollmentCard() {
   const { authUser } = useAuthContext();
   const isAdmin = authUser?.role === "admin";
 
   const [loading, setLoading] = useState(true);
-  const [aws, setAws] = useState(null);
   const [enrollment, setEnrollment] = useState(null);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [cameraError, setCameraError] = useState("");
@@ -121,9 +93,8 @@ export default function FaceEnrollmentCard() {
       setLoading(true);
       const res = await fetchTeacherFaceStatus();
       setEnrollment(res?.data?.enrollment || null);
-      setAws(res?.data?.aws || null);
     } catch (error) {
-      console.error("Không thể tải trạng thái khuôn mặt AWS:", error);
+      console.error("Không thể tải trạng thái khuôn mặt:", error);
     } finally {
       setLoading(false);
     }
@@ -131,7 +102,12 @@ export default function FaceEnrollmentCard() {
 
   useEffect(() => {
     loadStatus();
-    return () => stopCamera();
+    const onUpdated = () => loadStatus();
+    window.addEventListener("csca:teacher-face-attendance-updated", onUpdated);
+    return () => {
+      window.removeEventListener("csca:teacher-face-attendance-updated", onUpdated);
+      stopCamera();
+    };
   }, [loadStatus, stopCamera]);
 
   useEffect(() => () => {
@@ -190,18 +166,18 @@ export default function FaceEnrollmentCard() {
     );
   };
 
-  const handleSubmitAws = async () => {
+  const handleSubmitFace = async () => {
     if (!capturedBlob || !consentAccepted) return;
     try {
       setSubmitting(true);
       await submitTeacherFaceEnrollment({ blob: capturedBlob, consentAccepted: true });
-      toast.success("Đã gửi ảnh khuôn mặt mẫu! Chờ Admin duyệt để bắt đầu chấm công.");
+      toast.success("Đã gửi đăng ký khuôn mặt thành công!");
       setCameraOpen(false);
       setCapturedBlob(null);
       await loadStatus();
       window.dispatchEvent(new CustomEvent("csca:teacher-face-attendance-updated"));
     } catch (error) {
-      toast.error(error?.message || "Không thể đăng ký ảnh mẫu");
+      toast.error(error?.message || "Không thể đăng ký khuôn mặt");
     } finally {
       setSubmitting(false);
     }
@@ -212,11 +188,11 @@ export default function FaceEnrollmentCard() {
     try {
       setReviewingSelf(true);
       await reviewAdminTeacherFaceEnrollment(authUser.id, { action, note: "" });
-      toast.success(action === "approve" ? "Đã duyệt & khóa khuôn mặt mẫu!" : "Đã mở khóa để chụp lại.");
+      toast.success(action === "approve" ? "Đã kích hoạt Face ID!" : "Đã mở khóa để chụp lại.");
       await loadStatus();
       window.dispatchEvent(new CustomEvent("csca:teacher-face-attendance-updated"));
     } catch (error) {
-      toast.error(error?.message || "Không thể cập nhật trạng thái duyệt");
+      toast.error(error?.message || "Không thể cập nhật trạng thái");
     } finally {
       setReviewingSelf(false);
     }
@@ -226,7 +202,6 @@ export default function FaceEnrollmentCard() {
   const badge = STATUS_BADGES[statusKey] || STATUS_BADGES.not_enrolled;
   const BadgeIcon = badge.icon;
   const isLocked = statusKey === "approved";
-  const awsBadge = getAwsModeBadge(aws);
 
   return (
     <>
@@ -240,24 +215,14 @@ export default function FaceEnrollmentCard() {
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-sky-400">
               <ScanFace className="h-5 w-5" />
             </div>
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-sm sm:text-base font-bold text-[#102f63] dark:text-white">
-                  Chấm công khuôn mặt (AWS)
-                </h2>
-                <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-bold ${badge.className}`}>
-                  <BadgeIcon className="h-3 w-3" />
-                  {badge.label}
-                </span>
-              </div>
-              {awsBadge && (
-                <p className="mt-1">
-                  <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold ${awsBadge.className}`}>
-                    <ShieldCheck className="h-3 w-3" />
-                    {awsBadge.label}
-                  </span>
-                </p>
-              )}
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <h2 className="text-sm sm:text-base font-bold text-[#102f63] dark:text-white">
+                Face ID chấm công
+              </h2>
+              <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-bold ${badge.className}`}>
+                <BadgeIcon className="h-3 w-3" />
+                {badge.label}
+              </span>
             </div>
           </div>
 
@@ -268,7 +233,7 @@ export default function FaceEnrollmentCard() {
               className="inline-flex items-center gap-1.5 rounded-xl bg-violet-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-violet-700"
             >
               <FlaskConical className="h-3.5 w-3.5" />
-              Test AWS
+              Quét thử Face ID
             </button>
           )}
         </div>
@@ -276,12 +241,12 @@ export default function FaceEnrollmentCard() {
         {loading ? (
           <div className="flex items-center justify-center gap-2 py-5 text-xs text-slate-500 dark:text-slate-400">
             <Loader2 className="h-4 w-4 animate-spin text-indigo-500" />
-            Đang tải trạng thái khuôn mặt...
+            Đang tải...
           </div>
         ) : (
           <div className="space-y-3">
             <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-              Chụp 1 ảnh khuôn mặt mẫu từ camera trực tiếp để Admin duyệt khóa. Khi dạy lớp, hệ thống dùng AWS Rekognition đối chiếu khuôn mặt thật vào/ra ca.
+              Chụp 1 ảnh khuôn mặt rõ nét để Admin xác nhận. Khi dạy lớp, bạn chỉ cần quét khuôn mặt để chấm công Vào/Ra.
             </p>
 
             {/* Current reference photo */}
@@ -303,7 +268,7 @@ export default function FaceEnrollmentCard() {
                   )}
                   {enrollment.reviewNote && (
                     <p className="text-[11px] font-medium text-amber-700 dark:text-amber-300">
-                      Ghi chú Admin: {enrollment.reviewNote}
+                      Ghi chú: {enrollment.reviewNote}
                     </p>
                   )}
                 </div>
@@ -320,7 +285,7 @@ export default function FaceEnrollmentCard() {
                     className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-indigo-700"
                   >
                     <Camera className="h-4 w-4" />
-                    {enrollment ? "Chụp lại ảnh mẫu" : "Chụp ảnh khuôn mặt mẫu"}
+                    {enrollment ? "Chụp lại khuôn mặt" : "Đăng ký khuôn mặt"}
                   </button>
                 )}
                 {isAdmin && statusKey === "pending_approval" && (
@@ -331,7 +296,7 @@ export default function FaceEnrollmentCard() {
                     className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-700 disabled:opacity-50"
                   >
                     {reviewingSelf ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
-                    Duyệt & Khóa ngay
+                    Kích hoạt ngay
                   </button>
                 )}
                 {isAdmin && isLocked && (
@@ -349,7 +314,7 @@ export default function FaceEnrollmentCard() {
               <div className="space-y-3 rounded-2xl border border-indigo-100 bg-indigo-50/40 p-3.5 dark:border-indigo-900/60 dark:bg-indigo-950/30">
                 <div className="flex items-center justify-between">
                   <p className="text-xs font-bold text-[#102f63] dark:text-white">
-                    {capturedPreview ? "Xem lại ảnh khuôn mặt mẫu" : "Nhìn thẳng vào camera nơi đủ sáng"}
+                    {capturedPreview ? "Xem lại ảnh khuôn mặt" : "Nhìn thẳng vào camera nơi đủ sáng"}
                   </p>
                   <button
                     type="button"
@@ -379,7 +344,7 @@ export default function FaceEnrollmentCard() {
                         type="checkbox"
                         checked={consentAccepted}
                         onChange={(e) => setConsentAccepted(e.target.checked)}
-                        className="h-4 w-4 rounded"
+                        className="h-4 w-4 rounded accent-indigo-600"
                       />
                       <span>Đồng ý dùng ảnh này cho chấm công giảng dạy</span>
                     </label>
@@ -395,11 +360,11 @@ export default function FaceEnrollmentCard() {
                       <button
                         type="button"
                         disabled={submitting || !consentAccepted}
-                        onClick={handleSubmitAws}
+                        onClick={handleSubmitFace}
                         className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50"
                       >
                         {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                        {submitting ? "Đang xác thực AWS..." : "Gửi đăng ký"}
+                        {submitting ? "Đang lưu..." : "Gửi đăng ký"}
                       </button>
                     </div>
                   </div>
@@ -436,7 +401,7 @@ export default function FaceEnrollmentCard() {
             <div className="fixed inset-0 z-[130] flex items-center justify-center bg-slate-950/60 backdrop-blur-xs">
               <div className="flex items-center gap-2 rounded-2xl bg-white px-5 py-4 text-xs font-bold text-slate-700 shadow-xl dark:bg-slate-900 dark:text-slate-100">
                 <Loader2 className="h-4 w-4 animate-spin text-indigo-600" />
-                Đang mở camera AWS...
+                Đang mở camera...
               </div>
             </div>
           }

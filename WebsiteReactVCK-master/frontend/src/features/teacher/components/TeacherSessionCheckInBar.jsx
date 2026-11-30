@@ -15,6 +15,7 @@ import {
 import { useAuthContext } from "../../../context/AuthContext";
 import { fetchTeacherSessionFaceState } from "../../api/teacherFaceAttendanceClient";
 import AttendanceReceiptModal from "./AttendanceReceiptModal.jsx";
+import FaceEnrollmentModal from "./FaceEnrollmentModal.jsx";
 
 const AwsFaceLivenessModal = lazy(() => import("./AwsFaceLivenessModal.jsx"));
 
@@ -32,6 +33,7 @@ export default function TeacherSessionCheckInBar({ sessionId, sessionTitle }) {
 
   const [state, setState] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [enrollModalOpen, setEnrollModalOpen] = useState(false);
   const [modalConfig, setModalConfig] = useState(null);
   const [receiptState, setReceiptState] = useState(null);
 
@@ -57,22 +59,19 @@ export default function TeacherSessionCheckInBar({ sessionId, sessionTitle }) {
 
   if (loading) {
     return (
-      <div className="flex items-center gap-2 rounded-2xl border border-white/80 bg-white/85 px-4 py-2.5 text-xs text-slate-500 shadow-2xs dark:border-slate-800 dark:bg-slate-900/90 dark:text-slate-400">
+      <div className="flex items-center gap-2 rounded-2xl border border-white/80 bg-white/90 px-4 py-2.5 text-xs text-slate-500 shadow-2xs dark:border-slate-800 dark:bg-slate-900/90 dark:text-slate-400">
         <Loader2 className="h-4 w-4 animate-spin text-indigo-500" />
-        Đang tải chấm công AWS...
+        Đang tải chấm công...
       </div>
     );
   }
 
   if (!state) return null;
 
-  const { aws, enrollment, attendance, policies } = state;
+  const { enrollment, attendance, policies } = state;
   const enrollmentStatus = enrollment?.status || "not_enrolled";
   const enrollmentApproved = enrollmentStatus === "approved";
   const canAttend = enrollmentApproved;
-  const awsMethodLabel = aws?.mode === "streaming_liveness"
-    ? "AWS 3D Face Liveness"
-    : "Camera · AWS Rekognition";
 
   const sessionInfo = {
     id: sessionId,
@@ -90,13 +89,13 @@ export default function TeacherSessionCheckInBar({ sessionId, sessionTitle }) {
 
   return (
     <>
-      <section className="rounded-2xl border border-white/85 bg-white/92 p-3.5 sm:px-4 shadow-[0_8px_28px_rgba(32,78,120,0.07)] backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/92 dark:shadow-none">
+      <section className="rounded-2xl border border-white/85 bg-white/95 p-3.5 sm:px-4 shadow-[0_8px_28px_rgba(32,78,120,0.07)] backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95 dark:shadow-none">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           {/* Left: Compact Status Pills */}
           <div className="min-w-0 flex-1 flex flex-wrap items-center gap-2 text-xs">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 text-[11px] font-black text-indigo-700 dark:bg-indigo-950/60 dark:border-indigo-800 dark:text-sky-300">
               <ScanFace className="h-3.5 w-3.5" />
-              {aws?.mode === "streaming_liveness" ? "AWS 3D Face ID" : "AWS Face ID"}
+              Face ID
             </span>
 
             {!canAttend ? (
@@ -106,16 +105,17 @@ export default function TeacherSessionCheckInBar({ sessionId, sessionTitle }) {
                   className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800 hover:bg-amber-100 dark:border-amber-800/70 dark:bg-amber-950/50 dark:text-amber-300"
                 >
                   <Clock className="h-3.5 w-3.5" />
-                  Ảnh mẫu đang chờ Admin duyệt
+                  Đang chờ Admin xác nhận khuôn mặt
                 </Link>
               ) : (
-                <Link
-                  to="/lms/teach/settings#face-enrollment"
+                <button
+                  type="button"
+                  onClick={() => setEnrollModalOpen(true)}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-700"
                 >
                   <Camera className="h-3.5 w-3.5" />
-                  Đăng ký khuôn mặt AWS
-                </Link>
+                  Đăng ký Face ID ngay
+                </button>
               )
             ) : (
               <>
@@ -166,7 +166,7 @@ export default function TeacherSessionCheckInBar({ sessionId, sessionTitle }) {
                   type="button"
                   disabled={!policies?.checkIn?.canCheckIn}
                   onClick={() => handleAction("check_in")}
-                  title={policies?.checkIn?.reason || "Chấm Vào bằng AWS Face ID"}
+                  title={policies?.checkIn?.reason || "Quét mặt chấm công Vào"}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500 dark:disabled:bg-slate-800 dark:disabled:text-slate-500"
                 >
                   <LogIn className="h-3.5 w-3.5" />
@@ -181,7 +181,7 @@ export default function TeacherSessionCheckInBar({ sessionId, sessionTitle }) {
                   type="button"
                   disabled={!policies?.checkOut?.canCheckOut}
                   onClick={() => handleAction("check_out")}
-                  title={policies?.checkOut?.reason || "Chấm Ra bằng AWS Face ID"}
+                  title={policies?.checkOut?.reason || "Quét mặt chấm công Ra"}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500 dark:disabled:bg-slate-800 dark:disabled:text-slate-500"
                 >
                   <LogOut className="h-3.5 w-3.5" />
@@ -195,7 +195,7 @@ export default function TeacherSessionCheckInBar({ sessionId, sessionTitle }) {
                       mode: "check_out",
                       record: attendance,
                       session: sessionInfo,
-                      deviceLabel: awsMethodLabel,
+                      deviceLabel: "Quét khuôn mặt 3D",
                       latencyMs: null,
                     })
                   }
@@ -214,7 +214,7 @@ export default function TeacherSessionCheckInBar({ sessionId, sessionTitle }) {
                     mode: "check_in",
                     record: attendance,
                     session: sessionInfo,
-                    deviceLabel: awsMethodLabel,
+                    deviceLabel: "Quét khuôn mặt 3D",
                     latencyMs: null,
                   })
                 }
@@ -230,12 +230,18 @@ export default function TeacherSessionCheckInBar({ sessionId, sessionTitle }) {
                 onClick={() => setModalConfig({ type: "admin_test", adminTestMode: true })}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-violet-600 px-3 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-violet-700"
               >
-                <FlaskConical className="h-3.5 w-3.5" /> Test AWS
+                <FlaskConical className="h-3.5 w-3.5" /> Quét thử
               </button>
             )}
           </div>
         </div>
       </section>
+
+      <FaceEnrollmentModal
+        isOpen={enrollModalOpen}
+        onClose={() => setEnrollModalOpen(false)}
+        onCompleted={loadState}
+      />
 
       {modalConfig && (
         <Suspense
@@ -243,7 +249,7 @@ export default function TeacherSessionCheckInBar({ sessionId, sessionTitle }) {
             <div className="fixed inset-0 z-[130] flex items-center justify-center bg-slate-950/60 backdrop-blur-xs">
               <div className="flex items-center gap-2 rounded-2xl bg-white px-5 py-4 text-xs font-bold text-slate-700 shadow-xl dark:bg-slate-900 dark:text-slate-100">
                 <Loader2 className="h-4 w-4 animate-spin text-indigo-600" />
-                Đang mở camera AWS...
+                Đang mở camera...
               </div>
             </div>
           }
@@ -272,7 +278,7 @@ export default function TeacherSessionCheckInBar({ sessionId, sessionTitle }) {
                   mode: completedType,
                   record: resultData || null,
                   session: sessionInfo,
-                  deviceLabel: awsMethodLabel,
+                  deviceLabel: "Quét khuôn mặt 3D",
                   latencyMs: null,
                 });
                 loadState();
@@ -288,7 +294,7 @@ export default function TeacherSessionCheckInBar({ sessionId, sessionTitle }) {
         record={receiptState?.record || null}
         session={receiptState?.session || null}
         teacherName={authUser?.fullName || authUser?.username || ""}
-        deviceLabel={receiptState?.deviceLabel || awsMethodLabel}
+        deviceLabel={receiptState?.deviceLabel || "Quét khuôn mặt 3D"}
         biometricKind="face_id"
         latencyMs={receiptState?.latencyMs ?? null}
         onClose={() => setReceiptState(null)}

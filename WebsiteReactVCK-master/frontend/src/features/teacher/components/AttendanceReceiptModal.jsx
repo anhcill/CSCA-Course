@@ -90,7 +90,7 @@ export default function AttendanceReceiptModal({
     if (isTest) {
       return (
         <span className="inline-flex items-center gap-1 rounded-full bg-violet-100 px-2.5 py-0.5 text-[11px] font-bold text-violet-700 dark:bg-violet-950/60 dark:text-violet-300">
-          <Sparkles className="h-3 w-3" /> Dry-run · Hợp lệ
+          <Sparkles className="h-3 w-3" /> Kiểm tra · Hợp lệ
         </span>
       );
     }
@@ -136,10 +136,9 @@ export default function AttendanceReceiptModal({
   const hasScheduleWindow = Boolean(session?.startTime || session?.endTime);
 
   const methodText = (() => {
-    if (provider === "aws_rekognition") return deviceLabel || "Camera · AWS Rekognition";
-    if (provider === "mock") return "Camera · AWS (Thử nghiệm)";
-    if (provider === "manual") return "Ảnh gửi Admin duyệt tay";
-    const base = deviceLabel || (biometricKind === "face_id" ? "AWS Face ID" : "Vân tay thiết bị");
+    if (provider === "aws_rekognition" || provider === "mock") return "Quét khuôn mặt 3D";
+    if (provider === "manual") return "Ảnh gửi duyệt tay";
+    const base = deviceLabel || "Quét khuôn mặt 3D";
     return latencyMs != null ? `${base} · ${latencyMs}ms` : base;
   })();
 
@@ -294,12 +293,12 @@ export default function AttendanceReceiptModal({
             {!isTest && (livenessScore != null || faceSimilarity != null) && (
               <div className="flex items-center justify-between gap-3">
                 <span className="inline-flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
-                  <ShieldCheck className="h-3.5 w-3.5 text-indigo-500" /> Độ khớp AWS
+                  <ShieldCheck className="h-3.5 w-3.5 text-indigo-500" /> Xác thực khuôn mặt
                 </span>
                 <span className="font-mono font-bold text-indigo-700 dark:text-sky-300">
-                  {livenessScore != null ? `Live ${livenessScore}%` : ""}
-                  {livenessScore != null && faceSimilarity != null ? " · " : ""}
-                  {faceSimilarity != null ? `Khớp ${faceSimilarity}%` : ""}
+                  {faceSimilarity != null
+                    ? `Khớp ${faceSimilarity}%`
+                    : `Đạt ${livenessScore}%`}
                 </span>
               </div>
             )}

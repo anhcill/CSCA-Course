@@ -14,9 +14,14 @@ import {
   ScanFace,
   ShieldCheck,
 } from "lucide-react";
+import toast from "react-hot-toast";
 import { useAuthContext } from "../../../context/AuthContext";
-import { fetchTeacherTodaySmartAttendance } from "../../api/teacherFaceAttendanceClient";
+import {
+  fetchTeacherTodaySmartAttendance,
+  reviewAdminTeacherFaceEnrollment,
+} from "../../api/teacherFaceAttendanceClient";
 import AttendanceReceiptModal from "./AttendanceReceiptModal.jsx";
+import FaceEnrollmentModal from "./FaceEnrollmentModal.jsx";
 
 const AwsFaceLivenessModal = lazy(() => import("./AwsFaceLivenessModal.jsx"));
 
@@ -28,14 +33,6 @@ const fmtTime = (value) => {
     : d.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
 };
 
-const getAwsTag = (aws) => {
-  if (!aws) return "AWS";
-  if (aws.mode === "streaming_liveness") return "AWS 3D";
-  if (aws.mode === "active_challenge") return "AWS";
-  if (aws.mockMode) return "Mock";
-  return "Chưa cài AWS";
-};
-
 export default function TeacherHeaderAttendanceButton({ isDarkMode, variant = "header" }) {
   const { authUser } = useAuthContext();
   const isAdmin = authUser?.role === "admin";
@@ -44,6 +41,8 @@ export default function TeacherHeaderAttendanceButton({ isDarkMode, variant = "h
   const [open, setOpen] = useState(false);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [approvingSelf, setApprovingSelf] = useState(false);
+  const [enrollModalOpen, setEnrollModalOpen] = useState(false);
   const [activeModal, setActiveModal] = useState(null);
   const [receiptState, setReceiptState] = useState(null);
   const containerRef = useRef(null);
@@ -84,7 +83,6 @@ export default function TeacherHeaderAttendanceButton({ isDarkMode, variant = "h
     };
   }, []);
 
-  const aws = data?.aws || null;
   const enrollment = data?.enrollment || null;
   const enrollmentStatus = enrollment?.status || "not_enrolled";
   const enrollmentApproved = enrollmentStatus === "approved";
@@ -103,9 +101,20 @@ export default function TeacherHeaderAttendanceButton({ isDarkMode, variant = "h
     setActiveModal({ session, type, adminTestMode: false });
   };
 
-  const awsMethodLabel = aws?.mode === "streaming_liveness"
-    ? "AWS 3D Face Liveness"
-    : "Camera · AWS Rekognition";
+  const handleAdminSelfApprove = async () => {
+    if (!authUser?.id) return;
+    try {
+      setApprovingSelf(true);
+      await reviewAdminTeacherFaceEnrollment(authUser.id, { action: "approve", note: "" });
+      toast.success("Đã kích hoạt Face ID chấm công!");
+      await loadToday();
+      window.dispatchEvent(new CustomEvent("csca:teacher-face-attendance-updated"));
+    } catch (error) {
+      toast.error(error?.message || "Không thể kích hoạt Face ID");
+    } finally {
+      setApprovingSelf(false);
+    }
+  };
 
   const triggerClass = isCheckInReady
     ? "border-indigo-400/70 bg-indigo-600 text-white shadow-md shadow-indigo-600/30 hover:bg-indigo-500"
@@ -140,7 +149,7 @@ export default function TeacherHeaderAttendanceButton({ isDarkMode, variant = "h
           : "bg-gradient-to-br from-sky-500 via-blue-600 to-indigo-700 text-white ring-2 ring-slate-800 shadow-[0_8px_24px_rgba(56,189,248,0.35)]";
 
   const popoverClass = isDock
-    ? "fixed inset-x-3 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-[60] max-h-[calc(100dvh-7.5rem)] overflow-hidden rounded-3xl border border-[#c4def0] bg-white/96 shadow-2xl backdrop-blur-xl dark:border-slate-700 dark:bg-slate-900/96"
+    ? "fixed inset-x-3 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-[60] max-h-[calc(100dvh-7.5rem)] overflow-hidden rounded-3xl border border-[#c4def0] bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900"
     : "fixed inset-x-3 top-[4.5rem] z-[60] max-h-[calc(100dvh-5.5rem)] overflow-hidden rounded-2xl border border-[#c4def0] bg-white/95 shadow-2xl backdrop-blur-xl dark:border-slate-700 dark:bg-slate-900/95 sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-[min(20.5rem,calc(100vw-2rem))]";
 
   return (
@@ -155,8 +164,8 @@ export default function TeacherHeaderAttendanceButton({ isDarkMode, variant = "h
               if (next) loadToday();
             }}
             aria-expanded={open}
-            aria-label="Chấm công khuôn mặt AWS"
-            title="Chấm công khuôn mặt AWS"
+            aria-label="Chấm công Face ID"
+            title="Chấm công Face ID"
             className="group flex flex-col items-center focus:outline-none"
           >
             <span
@@ -205,7 +214,7 @@ export default function TeacherHeaderAttendanceButton({ isDarkMode, variant = "h
               if (next) loadToday();
             }}
             aria-expanded={open}
-            title="Chấm công khuôn mặt AWS"
+            title="Chấm công Face ID"
             className={`relative inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-bold transition ${triggerClass}`}
           >
             {isAllDone ? (
@@ -225,7 +234,7 @@ export default function TeacherHeaderAttendanceButton({ isDarkMode, variant = "h
             type="button"
             aria-label="Đóng bảng chấm công"
             onClick={() => setOpen(false)}
-            className="fixed inset-0 z-[55] bg-slate-950/35 backdrop-blur-[1px]"
+            className="fixed inset-0 z-[55] bg-slate-950/40 backdrop-blur-[1px]"
           />
         )}
 
@@ -238,18 +247,6 @@ export default function TeacherHeaderAttendanceButton({ isDarkMode, variant = "h
                 <span className="truncate text-xs font-black text-slate-900 dark:text-white">
                   Chấm công · Face ID
                 </span>
-                {aws && (
-                  <span
-                    title={aws.region ? `AWS region: ${aws.region}` : undefined}
-                    className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
-                      aws.configured
-                        ? "bg-indigo-50 text-indigo-700 dark:bg-indigo-950/70 dark:text-sky-300"
-                        : "bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
-                    }`}
-                  >
-                    {getAwsTag(aws)}
-                  </span>
-                )}
               </div>
               <button
                 type="button"
@@ -263,38 +260,57 @@ export default function TeacherHeaderAttendanceButton({ isDarkMode, variant = "h
             </div>
 
             <div className="max-h-[calc(100dvh-10rem)] overflow-y-auto p-3 space-y-2.5 text-xs sm:max-h-[70vh]">
-              {/* AWS Enrollment Status CTA */}
+              {/* Inline Face ID Registration CTA — right on main screen */}
               {!enrollmentApproved ? (
                 enrollmentStatus === "pending_approval" ? (
-                  <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-2.5 dark:border-amber-800/70 dark:bg-amber-950/40 space-y-1.5">
+                  <div className="rounded-xl border border-amber-200 bg-amber-50/90 p-2.5 dark:border-amber-800/70 dark:bg-amber-950/40 space-y-2">
                     <p className="flex items-center gap-1.5 font-bold text-amber-800 dark:text-amber-300">
                       <Clock className="h-3.5 w-3.5 shrink-0" />
-                      Ảnh khuôn mặt mẫu đang chờ Admin duyệt
+                      Ảnh khuôn mặt đang chờ Admin xác nhận
                     </p>
-                    <Link
-                      to={isAdmin ? "/admin/salaries" : "/lms/teach/settings#face-enrollment"}
-                      onClick={() => setOpen(false)}
-                      className="inline-block text-[11px] font-bold text-amber-900 underline hover:text-amber-700 dark:text-amber-200"
-                    >
-                      {isAdmin ? "Duyệt khuôn mặt ngay →" : "Xem ảnh mẫu trong Cài đặt →"}
-                    </Link>
+                    <div className="flex items-center gap-2">
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          disabled={approvingSelf}
+                          onClick={handleAdminSelfApprove}
+                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                        >
+                          {approvingSelf ? <Loader2 className="h-3 w-3 animate-spin" /> : <CheckCircle2 className="h-3 w-3" />}
+                          Kích hoạt ngay
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpen(false);
+                          setEnrollModalOpen(true);
+                        }}
+                        className="text-[11px] font-bold text-amber-900 underline hover:text-amber-700 dark:text-amber-200"
+                      >
+                        Chụp lại
+                      </button>
+                    </div>
                   </div>
                 ) : (
-                  <Link
-                    to="/lms/teach/settings#face-enrollment"
-                    onClick={() => setOpen(false)}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpen(false);
+                      setEnrollModalOpen(true);
+                    }}
                     className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-indigo-700"
                   >
                     <Camera className="h-4 w-4" />
                     {enrollmentStatus === "rejected" || enrollmentStatus === "unlocked"
-                      ? "Chụp lại khuôn mặt mẫu AWS"
-                      : "Đăng ký khuôn mặt mẫu AWS"}
-                  </Link>
+                      ? "Chụp lại khuôn mặt ngay"
+                      : "Đăng ký Face ID ngay"}
+                  </button>
                 )
               ) : (
-                <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200/80 bg-emerald-50/70 px-2.5 py-2 dark:border-emerald-900/60 dark:bg-emerald-950/30">
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200/80 bg-emerald-50/80 px-2.5 py-2 dark:border-emerald-900/60 dark:bg-emerald-950/40">
                   <span className="inline-flex items-center gap-1.5 font-bold text-emerald-700 dark:text-emerald-300">
-                    <ShieldCheck className="h-3.5 w-3.5" /> Khuôn mặt AWS đã duyệt
+                    <ShieldCheck className="h-3.5 w-3.5" /> Face ID đã sẵn sàng
                   </span>
                   <Link
                     to="/lms/teach/settings#face-enrollment"
@@ -308,7 +324,7 @@ export default function TeacherHeaderAttendanceButton({ isDarkMode, variant = "h
 
               {/* Recommended active session */}
               {recommended?.session && canAttend && (
-                <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/70 p-2.5 dark:border-indigo-900/60 dark:bg-indigo-950/30 space-y-2">
+                <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/80 p-2.5 dark:border-indigo-900/60 dark:bg-indigo-950/40 space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <p className="font-bold text-slate-900 dark:text-white truncate">
                       {recommended.session.title}
@@ -325,7 +341,7 @@ export default function TeacherHeaderAttendanceButton({ isDarkMode, variant = "h
                       className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-indigo-600 py-2 text-xs font-black text-white shadow-sm hover:bg-indigo-700"
                     >
                       <LogIn className="h-3.5 w-3.5" />
-                      Chấm Vào bằng Camera AWS
+                      Quét mặt · Chấm Vào
                     </button>
                   )}
 
@@ -336,7 +352,7 @@ export default function TeacherHeaderAttendanceButton({ isDarkMode, variant = "h
                       className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 py-2 text-xs font-black text-white shadow-sm hover:bg-emerald-700"
                     >
                       <LogOut className="h-3.5 w-3.5" />
-                      Chấm Ra bằng Camera AWS
+                      Quét mặt · Chấm Ra
                     </button>
                   )}
 
@@ -388,7 +404,7 @@ export default function TeacherHeaderAttendanceButton({ isDarkMode, variant = "h
                                 mode: "check_out",
                                 record: att,
                                 session: sess,
-                                deviceLabel: awsMethodLabel,
+                                deviceLabel: "Quét khuôn mặt 3D",
                                 latencyMs: null,
                               });
                             }}
@@ -422,7 +438,7 @@ export default function TeacherHeaderAttendanceButton({ isDarkMode, variant = "h
                                 mode: att?.checkOutAt ? "check_out" : "check_in",
                                 record: att,
                                 session: sess,
-                                deviceLabel: awsMethodLabel,
+                                deviceLabel: "Quét khuôn mặt 3D",
                                 latencyMs: null,
                               });
                             }}
@@ -467,7 +483,7 @@ export default function TeacherHeaderAttendanceButton({ isDarkMode, variant = "h
                     }}
                     className="inline-flex items-center gap-1 rounded-lg bg-violet-50 px-2 py-1 font-bold text-violet-700 hover:bg-violet-100 dark:bg-violet-950/60 dark:text-violet-300"
                   >
-                    <FlaskConical className="h-3 w-3" /> Test AWS
+                    <FlaskConical className="h-3 w-3" /> Quét thử
                   </button>
                 </div>
               )}
@@ -476,13 +492,19 @@ export default function TeacherHeaderAttendanceButton({ isDarkMode, variant = "h
         )}
       </div>
 
+      <FaceEnrollmentModal
+        isOpen={enrollModalOpen}
+        onClose={() => setEnrollModalOpen(false)}
+        onCompleted={loadToday}
+      />
+
       {activeModal && (
         <Suspense
           fallback={
             <div className="fixed inset-0 z-[130] flex items-center justify-center bg-slate-950/60 backdrop-blur-xs">
               <div className="flex items-center gap-2 rounded-2xl bg-white px-5 py-4 text-xs font-bold text-slate-700 shadow-xl dark:bg-slate-900 dark:text-slate-100">
                 <Loader2 className="h-4 w-4 animate-spin text-indigo-600" />
-                Đang mở camera AWS...
+                Đang mở camera...
               </div>
             </div>
           }
@@ -516,7 +538,7 @@ export default function TeacherHeaderAttendanceButton({ isDarkMode, variant = "h
                   mode: completedType,
                   record: resultData || null,
                   session: completedSession,
-                  deviceLabel: awsMethodLabel,
+                  deviceLabel: "Quét khuôn mặt 3D",
                   latencyMs: null,
                 });
                 loadToday();
@@ -532,7 +554,7 @@ export default function TeacherHeaderAttendanceButton({ isDarkMode, variant = "h
         record={receiptState?.record || null}
         session={receiptState?.session || null}
         teacherName={authUser?.fullName || authUser?.username || ""}
-        deviceLabel={receiptState?.deviceLabel || awsMethodLabel}
+        deviceLabel={receiptState?.deviceLabel || "Quét khuôn mặt 3D"}
         biometricKind="face_id"
         latencyMs={receiptState?.latencyMs ?? null}
         onClose={() => setReceiptState(null)}

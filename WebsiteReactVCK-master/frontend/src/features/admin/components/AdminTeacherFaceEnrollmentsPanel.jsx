@@ -163,12 +163,10 @@ export default function AdminTeacherFaceEnrollmentsPanel({
               }`}
             >
               {aws.configured
-                ? aws.mode === "streaming_liveness"
-                  ? `AWS 3D Liveness · ${aws.region}`
-                  : `AWS Rekognition 2 bước · ${aws.region}`
+                ? "Quét khuôn mặt sẵn sàng"
                 : aws.mockMode
-                  ? "AWS Mock (Thử nghiệm)"
-                  : "Chưa cấu hình AWS"}
+                  ? "Chế độ thử nghiệm"
+                  : "Chưa bật nhận diện"}
             </span>
           )}
           <button

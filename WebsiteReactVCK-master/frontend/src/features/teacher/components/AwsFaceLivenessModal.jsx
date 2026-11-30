@@ -415,23 +415,12 @@ export default function AwsFaceLivenessModal({
               )}
             </div>
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <h3 className="text-sm font-black text-slate-900 dark:text-white truncate">
-                  {adminTestMode ? "Test AWS Face ID" : `AWS Face ID · ${actionLabel}`}
-                </h3>
-                {livenessData?.mode && (
-                  <span className="shrink-0 rounded-full bg-indigo-50 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700 dark:bg-indigo-950/70 dark:text-sky-300">
-                    {livenessData.mode === "streaming_liveness"
-                      ? "3D"
-                      : livenessData.mode === "active_challenge"
-                        ? "2 bước"
-                        : "Mock"}
-                  </span>
-                )}
-              </div>
+              <h3 className="text-sm font-black text-slate-900 dark:text-white truncate">
+                {adminTestMode ? "Quét thử Face ID" : `Quét Face ID · ${actionLabel}`}
+              </h3>
               <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">
                 {adminTestMode
-                  ? `Thử nghiệm · Không lưu công${livenessData?.region ? ` · ${livenessData.region}` : ""}`
+                  ? "Kiểm tra nhanh · Không tính vào công"
                   : sessionTitle || `Buổi #${sessionId}`}
               </p>
             </div>
@@ -460,7 +449,7 @@ export default function AwsFaceLivenessModal({
               disabled={phase === "verifying"}
               className="w-full rounded-xl border border-violet-200/80 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 outline-none focus:border-violet-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             >
-              <option value="">Chỉ kiểm tra người thật (Liveness)</option>
+              <option value="">Chỉ kiểm tra khuôn mặt thật</option>
               {enrolledTeachers.map((t) => (
                 <option key={t.teacherId} value={String(t.teacherId)}>
                   So khớp: {t.fullName}
@@ -512,7 +501,7 @@ export default function AwsFaceLivenessModal({
             <div className="flex flex-col items-center justify-center gap-2.5 py-12 text-center">
               <Loader2 className="h-7 w-7 animate-spin text-emerald-600" />
               <p className="text-sm font-bold text-slate-800 dark:text-white">
-                Đang xác thực Face ID...
+                Đang kiểm tra khuôn mặt...
               </p>
             </div>
           )}
@@ -543,9 +532,9 @@ export default function AwsFaceLivenessModal({
 
               <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5 text-left text-xs space-y-2 dark:border-slate-700 dark:bg-slate-800/70">
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-500 dark:text-slate-400">Người thật (Liveness)</span>
+                  <span className="text-slate-500 dark:text-slate-400">Nhận diện người thật</span>
                   <span className={`font-mono font-bold ${receipt.livenessPassed ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600"}`}>
-                    {receipt.livenessPassed ? "ĐẠT" : "TRƯỢT"} · {receipt.livenessConfidence ?? "--"}%
+                    {receipt.livenessPassed ? "ĐẠT" : "CHƯA ĐẠT"} · {receipt.livenessConfidence ?? "--"}%
                   </span>
                 </div>
                 {receipt.comparedAgainst && (
@@ -559,15 +548,9 @@ export default function AwsFaceLivenessModal({
                   </div>
                 )}
                 <div className="flex items-center justify-between border-t border-slate-200 pt-2 dark:border-slate-700">
-                  <span className="text-slate-500 dark:text-slate-400">Chế độ AWS</span>
+                  <span className="text-slate-500 dark:text-slate-400">Thời gian kiểm tra</span>
                   <span className="font-mono font-bold text-indigo-600 dark:text-sky-400">
-                    {receipt.mode === "streaming_liveness"
-                      ? "3D Liveness"
-                      : receipt.mode === "active_challenge"
-                        ? "Rekognition 2 bước"
-                        : receipt.mode || "AWS"}
-                    {" · "}
-                    {receipt.region} · {receipt.latencyMs}ms
+                    {receipt.latencyMs}ms
                   </span>
                 </div>
               </div>
@@ -651,7 +634,7 @@ export default function AwsFaceLivenessModal({
           {/* AWS Streaming Liveness */}
           {phase === "aws_liveness" && livenessData?.livenessSessionId && (
             <div className="space-y-3">
-              <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+              <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white text-slate-900">
                 <AmplifyThemeProvider>
                   <FaceLivenessDetectorCore
                     sessionId={livenessData.livenessSessionId}

@@ -802,7 +802,7 @@ export default function TeacherSettingsPage() {
                       key={device.id}
                       className={`rounded-2xl border p-4 transition ${
                         device.isCurrent
-                          ? "border-blue-300 bg-blue-50/70 shadow-xs dark:border-sky-500/40 dark:bg-sky-500/12"
+                          ? "border-blue-300 bg-blue-50/80 shadow-xs dark:border-sky-500/40 dark:bg-sky-950/50"
                           : "border-slate-200/80 bg-slate-50/70 dark:border-slate-800 dark:bg-slate-800/60"
                       }`}
                     >
@@ -856,7 +856,7 @@ export default function TeacherSettingsPage() {
             </div>
 
             {/* Note */}
-            <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-3.5 text-[11px] text-amber-900 flex items-start gap-2.5 dark:border-amber-500/30 dark:bg-amber-500/12 dark:text-amber-200">
+            <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-3.5 text-[11px] text-amber-900 flex items-start gap-2.5 dark:border-amber-500/30 dark:bg-amber-950/40 dark:text-amber-200">
               <ShieldCheck className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
               <div className="space-y-1">
                 <p className="font-bold">Chính sách bảo mật giới hạn thiết bị:</p>
