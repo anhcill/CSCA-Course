@@ -4,7 +4,11 @@ import express from "express";
 import { getClient, query } from "../db/connect.js";
 import requireManagementIntegration from "../middleware/requireManagementIntegration.js";
 import { enqueueManagementEvent, parseManagementEvent, SyncValidationError } from "../services/managementSync.service.js";
-import { getManagementPayrollReport, updateTeacherSalarySettlement } from "../services/salary.service.js";
+import {
+  applyManagementPayrollFullEdit,
+  getManagementPayrollReport,
+  updateTeacherSalarySettlement,
+} from "../services/salary.service.js";
 
 const router = express.Router();
 
@@ -315,6 +319,177 @@ router.post("/payroll/teacher-settlements/update", requireManagementIntegration,
     await client.query("ROLLBACK").catch(() => {});
     console.error("Management payroll settlement update error:", error.message);
     return res.status(500).json(errorBody("Không thể cập nhật quyết toán lương trên LMS", "INTERNAL_ERROR"));
+  } finally {
+    client.release();
+  }
+});
+
+const parseTeacherPayrollFullEdit = (body) => {
+  if (!isPlainObject(body)) return null;
+  const rawTeacherLmsId = body.teacherLmsId === undefined || body.teacherLmsId === null || body.teacherLmsId === ""
+    ? null : Number(body.teacherLmsId);
+  const teacherSourceId = body.teacherSourceId === undefined || body.teacherSourceId === null || body.teacherSourceId === ""
+    ? null : normalizedText(String(body.teacherSourceId), 128);
+  if ((rawTeacherLmsId === null && !teacherSourceId)
+    || (rawTeacherLmsId !== null && (!Number.isSafeInteger(rawTeacherLmsId) || rawTeacherLmsId <= 0))
+    || (body.teacherSourceId !== undefined && body.teacherSourceId !== null && body.teacherSourceId !== "" && !teacherSourceId)) {
+    return null;
+  }
+
+  const teacherHourlyRate = parseOptionalNonNegativeMoney(body.teacherHourlyRate);
+  if (Number.isNaN(teacherHourlyRate)) return null;
+
+  if (body.salaryVisibleToTeacher !== undefined && body.salaryVisibleToTeacher !== null && typeof body.salaryVisibleToTeacher !== "boolean") {
+    return null;
+  }
+  const salaryVisibleToTeacher = typeof body.salaryVisibleToTeacher === "boolean"
+    ? body.salaryVisibleToTeacher
+    : undefined;
+
+  const classOverrides = [];
+  if (body.classOverrides !== undefined && body.classOverrides !== null) {
+    if (!Array.isArray(body.classOverrides) || body.classOverrides.length > 200) return null;
+    for (const item of body.classOverrides) {
+      if (!isPlainObject(item)) return null;
+      const classId = Number(item.classLmsId ?? item.classId);
+      if (!Number.isSafeInteger(classId) || classId <= 0) return null;
+      let rate = null;
+      if (item.hourlyRateOverride !== undefined && item.hourlyRateOverride !== null && item.hourlyRateOverride !== "") {
+        rate = Number(item.hourlyRateOverride);
+        if (!Number.isFinite(rate) || rate < 0) return null;
+      }
+      classOverrides.push({ classId, hourlyRateOverride: rate });
+    }
+  }
+
+  const sessionOverrides = [];
+  if (body.sessionOverrides !== undefined && body.sessionOverrides !== null) {
+    if (!Array.isArray(body.sessionOverrides) || body.sessionOverrides.length > 1000) return null;
+    for (const item of body.sessionOverrides) {
+      if (!isPlainObject(item)) return null;
+      const sessionId = Number(item.sessionLmsId ?? item.sessionId);
+      if (!Number.isSafeInteger(sessionId) || sessionId <= 0) return null;
+
+      let durationHours = null;
+      if (item.durationHours !== undefined && item.durationHours !== null && item.durationHours !== "") {
+        durationHours = Number(item.durationHours);
+        if (!Number.isFinite(durationHours) || durationHours <= 0 || durationHours > 16) return null;
+      }
+      const hourlyRateOverride = parseOptionalNonNegativeMoney(item.hourlyRateOverride);
+      const customAmount = parseOptionalNonNegativeMoney(item.customAmount);
+      if (Number.isNaN(hourlyRateOverride) || Number.isNaN(customAmount)) return null;
+
+      if (item.isPayable !== undefined && item.isPayable !== null && typeof item.isPayable !== "boolean") return null;
+      if (item.isCompletedOverride !== undefined && item.isCompletedOverride !== null && typeof item.isCompletedOverride !== "boolean") return null;
+      const note = item.note === undefined || item.note === null ? "" : String(item.note).trim();
+      if (note.length > 1000) return null;
+
+      sessionOverrides.push({
+        sessionId,
+        durationHours,
+        hourlyRateOverride: hourlyRateOverride ?? null,
+        customAmount: customAmount ?? null,
+        isPayable: item.isPayable ?? null,
+        isCompletedOverride: item.isCompletedOverride ?? null,
+        note,
+        reset: Boolean(item.reset),
+      });
+    }
+  }
+
+  let settlement = null;
+  if (body.settlement !== undefined && body.settlement !== null) {
+    if (!isPlainObject(body.settlement)) return null;
+    const bonusAmount = parseOptionalNonNegativeMoney(body.settlement.bonusAmount);
+    const deductionAmount = parseOptionalNonNegativeMoney(body.settlement.deductionAmount);
+    const paidAmount = parseOptionalNonNegativeMoney(body.settlement.paidAmount);
+    const advanceAppliedAmount = parseOptionalNonNegativeMoney(body.settlement.advanceAppliedAmount);
+    const remainingAmount = parseOptionalNonNegativeMoney(body.settlement.remainingAmount);
+    const paymentStatus = normalizedText(body.settlement.paymentStatus ?? "pending", 40)?.toLowerCase();
+    const notes = body.settlement.notes === undefined ? undefined : (body.settlement.notes === null ? "" : String(body.settlement.notes).trim());
+    const sourceUpdatedAt = body.settlement.sourceUpdatedAt ? parseDate(body.settlement.sourceUpdatedAt) : null;
+    if (Number.isNaN(bonusAmount) || Number.isNaN(deductionAmount)
+      || Number.isNaN(paidAmount) || Number.isNaN(advanceAppliedAmount) || Number.isNaN(remainingAmount)
+      || !["pending", "processing", "partial", "paid", "hold"].includes(paymentStatus)
+      || (notes !== undefined && notes.length > 2000)) {
+      return null;
+    }
+    settlement = {
+      bonusAmount,
+      deductionAmount,
+      paidAmount,
+      advanceAppliedAmount,
+      remainingAmount,
+      paymentStatus,
+      notes,
+      sourceUpdatedAt: sourceUpdatedAt ? sourceUpdatedAt.toISOString() : new Date().toISOString(),
+    };
+  }
+
+  return {
+    teacherLmsId: rawTeacherLmsId,
+    teacherSourceId,
+    teacherHourlyRate,
+    salaryVisibleToTeacher,
+    classOverrides,
+    sessionOverrides,
+    settlement,
+  };
+};
+
+// Full payroll editor endpoint called from Internal Management Desktop:
+// edits base rate, teacher salary visibility, class rate overrides, per-session overrides,
+// and overall bonus/deduction/notes in one atomic transaction so teachers see exact figures.
+router.post("/payroll/teacher-full-edit", requireManagementIntegration, async (req, res) => {
+  const payload = parseTeacherPayrollFullEdit(req.body);
+  if (!payload) return validationError(res, "Dữ liệu chỉnh sửa bảng lương giáo viên không hợp lệ");
+  const client = await getClient();
+  try {
+    await client.query("BEGIN");
+    let targetTeacherId = payload.teacherLmsId;
+    if (!targetTeacherId && payload.teacherSourceId) {
+      const lookup = await client.query(
+        `SELECT id FROM users
+         WHERE LOWER(COALESCE(management_staff_source_id, '')) = LOWER($1)
+         ORDER BY id ASC LIMIT 1`,
+        [payload.teacherSourceId],
+      );
+      targetTeacherId = lookup.rows[0]?.id ? Number(lookup.rows[0].id) : null;
+    }
+    if (!targetTeacherId) {
+      await client.query("ROLLBACK");
+      return res.status(404).json(errorBody("Không tìm thấy giáo viên trên LMS để đồng bộ bảng lương", "TEACHER_NOT_FOUND"));
+    }
+
+    const detail = await applyManagementPayrollFullEdit({
+      teacherId: targetTeacherId,
+      teacherHourlyRate: payload.teacherHourlyRate,
+      salaryVisibleToTeacher: payload.salaryVisibleToTeacher,
+      classOverrides: payload.classOverrides,
+      sessionOverrides: payload.sessionOverrides,
+      settlement: payload.settlement,
+      actorId: null,
+      db: client,
+    });
+    await client.query("COMMIT");
+    return res.json({
+      success: true,
+      correlationId: req.managementIntegration.correlationId,
+      data: {
+        teacherLmsId: targetTeacherId,
+        salaryVisibleToTeacher: Boolean(detail?.teacher?.salaryVisibleToTeacher),
+        teacherHourlyRate: Number(detail?.teacher?.hourlyRate || 0),
+        summary: detail?.summary || null,
+        settlement: detail?.settlement || null,
+      },
+    });
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    if (error.message === "TEACHER_NOT_FOUND" || error.message === "SESSION_NOT_FOUND" || error.message === "CLASS_NOT_FOUND") {
+      return res.status(404).json(errorBody("Không tìm thấy dữ liệu giáo viên / lớp / buổi học trên LMS", error.message));
+    }
+    console.error("Management payroll full edit error:", error.message);
+    return res.status(500).json(errorBody("Không thể đồng bộ chỉnh sửa bảng lương lên LMS", "INTERNAL_ERROR"));
   } finally {
     client.release();
   }

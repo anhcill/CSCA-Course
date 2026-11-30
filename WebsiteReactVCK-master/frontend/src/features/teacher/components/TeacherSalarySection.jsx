@@ -476,6 +476,14 @@ export default function TeacherSalarySection({ salaryData, onRefresh, refreshing
                                             {formatVnd(sess.projectedAmount)}
                                           </span>
                                         )}
+                                        {sess.salaryOverride && (
+                                          <span
+                                            className="block max-w-[180px] truncate text-[9.5px] font-sans font-medium text-amber-600 dark:text-amber-300"
+                                            title={sess.salaryOverride.note || "Đã điều chỉnh thù lao từ Internal"}
+                                          >
+                                            ✎ {sess.salaryOverride.note || "Đã điều chỉnh"}
+                                          </span>
+                                        )}
                                       </td>
                                     </tr>
                                   );

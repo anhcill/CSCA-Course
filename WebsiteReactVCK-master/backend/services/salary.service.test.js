@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { PGlite } from "@electric-sql/pglite";
 import {
+  applyManagementPayrollFullEdit,
   calculateSessionDurationHours,
   getAllTeachersSalaryOverview,
   getManagementPayrollReport,
@@ -321,7 +322,7 @@ test("admin can edit class override rate, session duration, and salary settlemen
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       UNIQUE (teacher_id, period)
     );
-    CREATE TABLE audit_logs (
+    CREATE TABLE audit_events (
       id BIGSERIAL PRIMARY KEY,
       actor_id BIGINT,
       action TEXT NOT NULL,
@@ -684,4 +685,221 @@ test("internal partial and full payouts sync debt, history, proof URL, and re-op
   assert.equal(detail.summary.remainingAmount, 500000);
   assert.equal(detail.summary.paymentStatus, "partial");
   assert.equal(detail.summary.isCleared, false);
+});
+
+test("internal full payroll edit updates session overrides, class rates, visibility, bonus/deduction and syncs to teacher view", async () => {
+  const db = new PGlite();
+  await db.exec(`
+    CREATE TABLE users (
+      id BIGSERIAL PRIMARY KEY,
+      username VARCHAR(100) NOT NULL,
+      email VARCHAR(255) NOT NULL,
+      avatar_url TEXT,
+      role VARCHAR(50) NOT NULL DEFAULT 'creator',
+      hourly_rate NUMERIC(12, 2) NOT NULL DEFAULT 0,
+      salary_visible_to_teacher BOOLEAN NOT NULL DEFAULT FALSE,
+      salary_visibility_updated_at TIMESTAMPTZ,
+      salary_visibility_updated_by BIGINT,
+      management_staff_source_id VARCHAR(128),
+      management_display_name VARCHAR(255),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE student_profiles (
+      user_id BIGINT PRIMARY KEY REFERENCES users(id),
+      full_name VARCHAR(255)
+    );
+    CREATE TABLE courses (
+      id BIGSERIAL PRIMARY KEY,
+      title VARCHAR(255),
+      name VARCHAR(255),
+      external_course_id VARCHAR(128),
+      management_source_updated_at TIMESTAMPTZ
+    );
+    CREATE TABLE live_classes (
+      id BIGSERIAL PRIMARY KEY,
+      course_id BIGINT REFERENCES courses(id),
+      title VARCHAR(255) NOT NULL,
+      instructor_id BIGINT REFERENCES users(id),
+      status VARCHAR(50) NOT NULL DEFAULT 'active',
+      hourly_rate_override NUMERIC(12, 2),
+      management_course_source_id VARCHAR(128),
+      management_class_source_id VARCHAR(128),
+      management_source_updated_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE class_teachers (
+      id BIGSERIAL PRIMARY KEY,
+      live_class_id BIGINT NOT NULL REFERENCES live_classes(id),
+      teacher_id BIGINT NOT NULL REFERENCES users(id),
+      teaching_role VARCHAR(30) NOT NULL DEFAULT 'lead',
+      status VARCHAR(30) NOT NULL DEFAULT 'active',
+      hourly_rate_override NUMERIC(12, 2),
+      management_teacher_source_id VARCHAR(128),
+      UNIQUE (live_class_id, teacher_id)
+    );
+    CREATE TABLE class_sessions (
+      id BIGSERIAL PRIMARY KEY,
+      live_class_id BIGINT NOT NULL REFERENCES live_classes(id),
+      title VARCHAR(255) NOT NULL,
+      start_time TIMESTAMPTZ NOT NULL,
+      end_time TIMESTAMPTZ NOT NULL,
+      status VARCHAR(50) NOT NULL DEFAULT 'ended',
+      duration_hours NUMERIC(4, 2),
+      is_payable BOOLEAN NOT NULL DEFAULT TRUE,
+      management_session_source_id VARCHAR(128),
+      management_source_updated_at TIMESTAMPTZ,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE teacher_salary_settlements (
+      id BIGSERIAL PRIMARY KEY,
+      teacher_id BIGINT NOT NULL REFERENCES users(id),
+      period VARCHAR(40) NOT NULL DEFAULT 'all',
+      bonus_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+      deduction_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+      paid_amount NUMERIC(14, 2) NOT NULL DEFAULT 0,
+      advance_applied_amount NUMERIC(14, 2) NOT NULL DEFAULT 0,
+      remaining_amount NUMERIC(14, 2) NOT NULL DEFAULT 0,
+      payment_status VARCHAR(50) NOT NULL DEFAULT 'pending',
+      notes TEXT NOT NULL DEFAULT '',
+      paid_at TIMESTAMPTZ,
+      proof_url TEXT,
+      proof_file_name VARCHAR(300),
+      last_payment_reference VARCHAR(120),
+      source_system VARCHAR(50),
+      source_updated_at TIMESTAMPTZ,
+      settled_by BIGINT,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE (teacher_id, period)
+    );
+    CREATE TABLE teacher_session_salary_overrides (
+      id BIGSERIAL PRIMARY KEY,
+      teacher_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      session_id BIGINT NOT NULL REFERENCES class_sessions(id) ON DELETE CASCADE,
+      duration_hours NUMERIC(5,2) NULL,
+      hourly_rate_override NUMERIC(12,2) NULL,
+      custom_amount NUMERIC(14,2) NULL,
+      is_payable BOOLEAN NULL,
+      is_completed_override BOOLEAN NULL,
+      note TEXT NOT NULL DEFAULT '',
+      source_system VARCHAR(50) NULL,
+      updated_by BIGINT NULL,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE (teacher_id, session_id)
+    );
+    CREATE TABLE teacher_face_enrollments (
+      id BIGSERIAL PRIMARY KEY,
+      teacher_id BIGINT NOT NULL UNIQUE REFERENCES users(id),
+      status VARCHAR(30) NOT NULL DEFAULT 'not_enrolled',
+      reviewed_at TIMESTAMPTZ,
+      submitted_at TIMESTAMPTZ,
+      review_note TEXT
+    );
+    CREATE TABLE teacher_session_attendance (
+      id BIGSERIAL PRIMARY KEY,
+      session_id BIGINT NOT NULL REFERENCES class_sessions(id),
+      teacher_id BIGINT NOT NULL REFERENCES users(id),
+      check_in_at TIMESTAMPTZ,
+      check_in_status VARCHAR(30),
+      late_minutes INT NOT NULL DEFAULT 0,
+      check_out_at TIMESTAMPTZ,
+      check_out_status VARCHAR(30),
+      early_leave_minutes INT NOT NULL DEFAULT 0,
+      check_in_liveness_score NUMERIC(5,2),
+      check_in_face_similarity NUMERIC(5,2),
+      check_out_liveness_score NUMERIC(5,2),
+      check_out_face_similarity NUMERIC(5,2),
+      check_in_r2_key TEXT,
+      check_out_r2_key TEXT,
+      payroll_eligible BOOLEAN NOT NULL DEFAULT FALSE,
+      admin_override_status VARCHAR(30),
+      admin_override_note TEXT,
+      UNIQUE (session_id, teacher_id)
+    );
+    CREATE TABLE audit_events (
+      id BIGSERIAL PRIMARY KEY,
+      actor_id BIGINT,
+      action VARCHAR(100),
+      entity_type VARCHAR(100),
+      entity_id BIGINT,
+      before_state JSONB,
+      after_state JSONB,
+      metadata JSONB,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+  `);
+
+  const { rows: [teacher] } = await db.query(
+    "INSERT INTO users (username, email, role, hourly_rate, salary_visible_to_teacher) VALUES ('gv_full', 'gv_full@csca.vn', 'creator', 200000, FALSE) RETURNING id",
+  );
+  const { rows: [cls] } = await db.query(
+    "INSERT INTO live_classes (title, instructor_id) VALUES ('CSCA Full Edit', $1) RETURNING id",
+    [teacher.id],
+  );
+  const { rows: [s1] } = await db.query(
+    `INSERT INTO class_sessions (live_class_id, title, start_time, end_time, status, duration_hours)
+     VALUES ($1, 'Buổi 1', '2026-11-05T11:00:00Z', '2026-11-05T13:00:00Z', 'ended', 2) RETURNING id`,
+    [cls.id],
+  );
+  const { rows: [s2] } = await db.query(
+    `INSERT INTO class_sessions (live_class_id, title, start_time, end_time, status, duration_hours)
+     VALUES ($1, 'Buổi 2', '2026-11-07T11:00:00Z', '2026-11-07T13:00:00Z', 'ended', 2) RETURNING id`,
+    [cls.id],
+  );
+
+  // Full edit from Internal:
+  // - Base hourly rate -> 250k, unlock visibility -> true
+  // - Session 1: custom fixed amount 650k (+note)
+  // - Session 2: excluded (isPayable = false)
+  // - Bonus 150k, Deduction 50k
+  const detail = await applyManagementPayrollFullEdit({
+    teacherId: teacher.id,
+    teacherHourlyRate: 250000,
+    salaryVisibleToTeacher: true,
+    classOverrides: [{ classId: cls.id, hourlyRateOverride: 300000 }],
+    sessionOverrides: [
+      { sessionId: s1.id, durationHours: 2.5, hourlyRateOverride: 300000, customAmount: 650000, isPayable: true, isCompletedOverride: true, note: "Dạy thêm 30p chốt giá 650k" },
+      { sessionId: s2.id, isPayable: false, isCompletedOverride: false, note: "Nghỉ đột xuất không tính công" },
+    ],
+    settlement: {
+      bonusAmount: 150000,
+      deductionAmount: 50000,
+      paymentStatus: "pending",
+      notes: "Đã chốt bảng lương từ Internal",
+    },
+    db,
+  });
+
+  assert.equal(detail.teacher.hourlyRate, 250000);
+  assert.equal(detail.teacher.salaryVisibleToTeacher, true);
+  assert.equal(detail.summary.accruedSalary, 650000);
+  assert.equal(detail.summary.bonusAmount, 150000);
+  assert.equal(detail.summary.deductionAmount, 50000);
+  assert.equal(detail.summary.netAccruedSalary, 750000);
+  assert.equal(detail.classes[0].sessions[0].earnedAmount, 650000);
+  assert.equal(detail.classes[0].sessions[0].salaryOverride.note, "Dạy thêm 30p chốt giá 650k");
+  assert.equal(detail.classes[0].sessions[1].earnedAmount, 0);
+  assert.equal(detail.classes[0].sessions[1].isPayable, false);
+
+  // Admin overview & Management payroll report must match 100%
+  const overview = await getAllTeachersSalaryOverview(db, {});
+  assert.equal(overview.teachers[0].accruedSalary, 650000);
+  assert.equal(overview.teachers[0].netAccruedSalary, 750000);
+  assert.equal(overview.teachers[0].salaryVisibleToTeacher, true);
+
+  const report = await getManagementPayrollReport({}, db);
+  assert.equal(report.items.length, 2);
+  assert.equal(report.items[0].accruedAmount, 650000);
+  assert.equal(report.items[0].customAmount, 650000);
+  assert.equal(report.items[0].salaryVisibleToTeacher, true);
+  assert.equal(report.items[1].accruedAmount, 0);
+  assert.equal(report.items[1].isPayable, false);
+
+  // Reset session 2 override -> restores default 2h * 300k class rate = 600k
+  const afterReset = await applyManagementPayrollFullEdit({
+    teacherId: teacher.id,
+    sessionOverrides: [{ sessionId: s2.id, reset: true }],
+    db,
+  });
+  assert.equal(afterReset.summary.accruedSalary, 1250000); // 650k + 600k
 });

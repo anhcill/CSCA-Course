@@ -261,6 +261,80 @@ const fetchTeacherPaymentHistory = async (teacherId, db = { query: defaultQuery 
   }
 };
 
+const resolveSessionSalaryOverride = (
+  overrideRow,
+  {
+    baseDurationHours,
+    baseHourlyRate,
+    baseCompleted,
+    baseIsPayable = true,
+  },
+) => {
+  if (!overrideRow) {
+    const amount = baseIsPayable ? Math.round(baseDurationHours * baseHourlyRate) : 0;
+    return {
+      durationHours: baseDurationHours,
+      effectiveHourlyRate: baseHourlyRate,
+      isPayable: baseIsPayable,
+      isCompleted: baseCompleted,
+      earnedAmount: baseCompleted && baseIsPayable ? amount : 0,
+      projectedAmount: baseIsPayable ? amount : 0,
+      hasOverride: false,
+      customAmount: null,
+      overrideNote: "",
+      salaryOverride: null,
+    };
+  }
+
+  const durationHours = overrideRow.duration_hours !== null && overrideRow.duration_hours !== undefined
+    ? Number(Math.max(0.25, Math.min(16, Number(overrideRow.duration_hours))).toFixed(2))
+    : baseDurationHours;
+  const effectiveHourlyRate = overrideRow.hourly_rate_override !== null && overrideRow.hourly_rate_override !== undefined
+    ? Math.max(0, Number(overrideRow.hourly_rate_override))
+    : baseHourlyRate;
+  const isPayable = overrideRow.is_payable !== null && overrideRow.is_payable !== undefined
+    ? Boolean(overrideRow.is_payable)
+    : baseIsPayable;
+  const isCompleted = !isPayable
+    ? false
+    : (overrideRow.is_completed_override !== null && overrideRow.is_completed_override !== undefined
+      ? Boolean(overrideRow.is_completed_override)
+      : baseCompleted);
+  const customAmount = overrideRow.custom_amount !== null && overrideRow.custom_amount !== undefined
+    ? Math.max(0, Math.round(Number(overrideRow.custom_amount)))
+    : null;
+  const baseAmount = !isPayable
+    ? 0
+    : (customAmount !== null ? customAmount : Math.round(durationHours * effectiveHourlyRate));
+  const note = String(overrideRow.note || "").trim();
+
+  return {
+    durationHours,
+    effectiveHourlyRate,
+    isPayable,
+    isCompleted,
+    earnedAmount: isCompleted && isPayable ? baseAmount : 0,
+    projectedAmount: isPayable ? baseAmount : 0,
+    hasOverride: true,
+    customAmount,
+    overrideNote: note,
+    salaryOverride: {
+      durationHours: overrideRow.duration_hours !== null && overrideRow.duration_hours !== undefined
+        ? Number(overrideRow.duration_hours) : null,
+      hourlyRateOverride: overrideRow.hourly_rate_override !== null && overrideRow.hourly_rate_override !== undefined
+        ? Number(overrideRow.hourly_rate_override) : null,
+      customAmount,
+      isPayable: overrideRow.is_payable !== null && overrideRow.is_payable !== undefined
+        ? Boolean(overrideRow.is_payable) : null,
+      isCompletedOverride: overrideRow.is_completed_override !== null && overrideRow.is_completed_override !== undefined
+        ? Boolean(overrideRow.is_completed_override) : null,
+      note,
+      sourceSystem: overrideRow.source_system || null,
+      updatedAt: overrideRow.updated_at || null,
+    },
+  };
+};
+
 /**
  * Retrieves the full salary detail for a specific teacher, including breakdown by class, session, and settlement.
  */
@@ -370,6 +444,10 @@ export const getTeacherSalaryDetail = async (teacherId, db = { query: defaultQue
   // Load optional facial enrollment & per-session face attendance records (Cách 1)
   let faceEnrollment = null;
   const faceAttendanceBySessionId = new Map();
+  const salaryOverrideBySessionId = new Map();
+  const allSessionIds = Object.values(sessionsByClass)
+    .flat()
+    .map((s) => s.id);
   try {
     const enrollmentRes = await db.query(
       `SELECT id, teacher_id, status, reviewed_at, submitted_at, review_note
@@ -379,9 +457,6 @@ export const getTeacherSalaryDetail = async (teacherId, db = { query: defaultQue
     );
     faceEnrollment = enrollmentRes.rows[0] || null;
 
-    const allSessionIds = Object.values(sessionsByClass)
-      .flat()
-      .map((s) => s.id);
     if (allSessionIds.length > 0) {
       const attRes = await db.query(
         `SELECT *
@@ -396,6 +471,23 @@ export const getTeacherSalaryDetail = async (teacherId, db = { query: defaultQue
   } catch {
     // Graceful fallback if migration 087 hasn't run in a test sandbox
     faceEnrollment = null;
+  }
+
+  if (allSessionIds.length > 0) {
+    try {
+      const ovRes = await db.query(
+        `SELECT session_id, duration_hours, hourly_rate_override, custom_amount,
+                is_payable, is_completed_override, note, source_system, updated_at
+         FROM teacher_session_salary_overrides
+         WHERE teacher_id = $1 AND session_id = ANY($2::bigint[])`,
+        [teacherId, allSessionIds],
+      );
+      for (const row of ovRes.rows) {
+        salaryOverrideBySessionId.set(String(row.session_id), row);
+      }
+    } catch {
+      // Graceful fallback if migration 091 hasn't run in a test sandbox
+    }
   }
 
   let totalScheduledSessions = 0;
@@ -458,16 +550,28 @@ export const getTeacherSalaryDetail = async (teacherId, db = { query: defaultQue
       if (attRow?.check_in_status === "late" || lateMinutes > 0) lateSessionsCount += 1;
       if (attRow?.check_out_status === "early_leave" || earlyLeaveMinutes > 0) earlyLeaveSessionsCount += 1;
 
-      const sessionSalary = completed ? Math.round(durationHours * effectiveRate) : 0;
-      const projectedSalary = session.is_payable === false ? 0 : Math.round(durationHours * effectiveRate);
+      const resolved = resolveSessionSalaryOverride(
+        salaryOverrideBySessionId.get(String(session.id)) || null,
+        {
+          baseDurationHours: durationHours,
+          baseHourlyRate: effectiveRate,
+          baseCompleted: completed,
+          baseIsPayable: session.is_payable !== false,
+        },
+      );
+      const effectiveDurationHours = resolved.durationHours;
+      const effectiveSessionRate = resolved.effectiveHourlyRate;
+      const effectiveCompleted = resolved.isCompleted;
+      const sessionSalary = resolved.earnedAmount;
+      const projectedSalary = resolved.projectedAmount;
 
-      if (completed) {
+      if (effectiveCompleted) {
         classCompletedSessions += 1;
-        classCompletedHours += durationHours;
+        classCompletedHours += effectiveDurationHours;
         classAccruedSalary += sessionSalary;
       }
 
-      classTotalHours += durationHours;
+      classTotalHours += effectiveDurationHours;
       classProjectedSalary += projectedSalary;
 
       const [checkInPhotoUrl, checkOutPhotoUrl] = attRow
@@ -484,14 +588,17 @@ export const getTeacherSalaryDetail = async (teacherId, db = { query: defaultQue
         startTime: session.start_time,
         endTime: session.end_time,
         status: session.status,
-        durationHours,
-        isCustomDuration: session.duration_hours !== null && session.duration_hours !== undefined,
-        isCompleted: completed,
+        durationHours: effectiveDurationHours,
+        effectiveHourlyRate: effectiveSessionRate,
+        isPayable: resolved.isPayable,
+        isCustomDuration: (session.duration_hours !== null && session.duration_hours !== undefined) || resolved.salaryOverride?.durationHours != null,
+        isCompleted: effectiveCompleted,
         isTimeCompleted: timeCompleted,
-        isAttendancePending,
+        isAttendancePending: resolved.hasOverride && resolved.salaryOverride?.isCompletedOverride != null ? false : isAttendancePending,
         isLive,
         earnedAmount: sessionSalary,
         projectedAmount: projectedSalary,
+        salaryOverride: resolved.salaryOverride,
         faceAttendance: {
           required: faceRequired,
           hasRecord: Boolean(attRow),
@@ -664,10 +771,11 @@ export const getAllTeachersSalaryOverview = async (
 
   const whereClause = filters.length ? `AND ${filters.join(" AND ")}` : "";
 
-  // Check if teacher_salary_settlements, payment ledger & face attendance tables exist, fallback gracefully if not
+  // Check if teacher_salary_settlements, payment ledger, session overrides & face attendance tables exist, fallback gracefully if not
   let hasSettlementTable = true;
   let hasSettlementLedgerCols = false;
   let hasPaymentsTable = false;
+  let hasSessionOverridesTable = false;
   let hasFaceAttendanceTables = false;
   let hasSessionDurationCol = false;
   const hasVisibilityCols = await hasSalaryVisibilityColumns(db);
@@ -675,6 +783,7 @@ export const getAllTeachersSalaryOverview = async (
     const regRes = await db.query(
       `SELECT to_regclass('public.teacher_salary_settlements') AS settlement_tbl,
               to_regclass('public.teacher_salary_payments') AS payments_tbl,
+              to_regclass('public.teacher_session_salary_overrides') AS session_override_tbl,
               to_regclass('public.teacher_face_enrollments') AS face_enroll_tbl,
               to_regclass('public.teacher_session_attendance') AS face_att_tbl,
               EXISTS (
@@ -688,6 +797,7 @@ export const getAllTeachersSalaryOverview = async (
     );
     hasSettlementTable = Boolean(regRes.rows[0]?.settlement_tbl);
     hasPaymentsTable = Boolean(regRes.rows[0]?.payments_tbl);
+    hasSessionOverridesTable = Boolean(regRes.rows[0]?.session_override_tbl);
     hasSettlementLedgerCols = Boolean(regRes.rows[0]?.has_ledger_cols);
     hasFaceAttendanceTables = Boolean(regRes.rows[0]?.face_enroll_tbl && regRes.rows[0]?.face_att_tbl);
     hasSessionDurationCol = Boolean(regRes.rows[0]?.has_duration_col);
@@ -695,6 +805,7 @@ export const getAllTeachersSalaryOverview = async (
     hasSettlementTable = false;
     hasSettlementLedgerCols = false;
     hasPaymentsTable = false;
+    hasSessionOverridesTable = false;
     hasFaceAttendanceTables = false;
     hasSessionDurationCol = false;
   }
@@ -711,22 +822,23 @@ export const getAllTeachersSalaryOverview = async (
     ? "LEFT JOIN teacher_session_attendance tsa ON tsa.session_id = cs.id AND tsa.teacher_id = u.id"
     : "LEFT JOIN (SELECT NULL::bigint AS session_id, NULL::bigint AS teacher_id, FALSE AS payroll_eligible, NULL::text AS admin_override_status, NULL::text AS check_in_status, 0::int AS late_minutes, NULL::text AS check_out_status, 0::int AS early_leave_minutes) tsa ON false";
 
-  const durationExpr = hasSessionDurationCol
+  const sessionOverrideJoin = hasSessionOverridesTable
+    ? "LEFT JOIN teacher_session_salary_overrides tso ON tso.session_id = cs.id AND tso.teacher_id = u.id"
+    : "LEFT JOIN (SELECT NULL::bigint AS session_id, NULL::bigint AS teacher_id, NULL::numeric(5,2) AS duration_hours, NULL::numeric(12,2) AS hourly_rate_override, NULL::numeric(14,2) AS custom_amount, NULL::boolean AS is_payable, NULL::boolean AS is_completed_override) tso ON false";
+
+  const baseDurationExpr = hasSessionDurationCol
     ? "COALESCE(cs.duration_hours, GREATEST(0.25, LEAST(12, ROUND((EXTRACT(EPOCH FROM (cs.end_time - cs.start_time)) / 3600.0)::numeric, 2))))"
     : "GREATEST(0.25, LEAST(12, ROUND((EXTRACT(EPOCH FROM (cs.end_time - cs.start_time)) / 3600.0)::numeric, 2)))";
-  const effectiveRateExpr = "COALESCE(ct_rate.hourly_rate_override, lc.hourly_rate_override, u.hourly_rate, 0)";
+  const durationExpr = `COALESCE(tso.duration_hours, ${baseDurationExpr})`;
+  const effectiveRateExpr = "COALESCE(tso.hourly_rate_override, ct_rate.hourly_rate_override, lc.hourly_rate_override, u.hourly_rate, 0)";
+  const sessionAmountExpr = `COALESCE(ROUND(tso.custom_amount::numeric, 0), ROUND((${durationExpr} * ${effectiveRateExpr})::numeric, 0))`;
+  const effectiveIsPayableCond = "COALESCE(tso.is_payable, cs.is_payable, TRUE) = TRUE";
 
   // Cách 1 completion condition in SQL:
-  // - If explicitly rejected by admin -> not payable
-  // - If explicitly approved by admin -> payable (as long as not cancelled & is_payable)
-  // - If teacher has approved face enrollment and session starts >= enrollment.reviewed_at -> requires tsa.payroll_eligible = TRUE
-  // - Otherwise legacy behavior (ended or past end_time)
   const sessionTimeDoneCond = "(cs.status = 'ended' OR (cs.status <> 'cancelled' AND cs.end_time <= NOW()))";
   const faceRequiredCond = "(tfe.status = 'approved' AND tfe.reviewed_at IS NOT NULL AND cs.start_time >= tfe.reviewed_at)";
-  const payableCompletedCond = `(
-    cs.is_payable = TRUE
-    AND cs.status <> 'cancelled'
-    AND COALESCE(tsa.admin_override_status, '') <> 'rejected'
+  const basePayableCompletedCond = `(
+    COALESCE(tsa.admin_override_status, '') <> 'rejected'
     AND (
       tsa.admin_override_status = 'approved'
       OR (
@@ -735,9 +847,18 @@ export const getAllTeachersSalaryOverview = async (
       )
     )
   )`;
-  const attendancePendingCond = `(
-    cs.is_payable = TRUE
+  const payableCompletedCond = `(
+    ${effectiveIsPayableCond}
     AND cs.status <> 'cancelled'
+    AND (
+      tso.is_completed_override = TRUE
+      OR (tso.is_completed_override IS NULL AND ${basePayableCompletedCond})
+    )
+  )`;
+  const attendancePendingCond = `(
+    ${effectiveIsPayableCond}
+    AND cs.status <> 'cancelled'
+    AND tso.is_completed_override IS NULL
     AND ${sessionTimeDoneCond}
     AND ${faceRequiredCond}
     AND COALESCE(tsa.payroll_eligible, FALSE) = FALSE
@@ -779,21 +900,22 @@ export const getAllTeachersSalaryOverview = async (
     ${faceEnrollmentJoin}
     LEFT JOIN LATERAL (
       SELECT COUNT(DISTINCT lc.id)::int AS classes_count,
-             COUNT(cs.id) FILTER (WHERE cs.status <> 'cancelled' AND cs.is_payable = TRUE)::int AS total_sessions,
+             COUNT(cs.id) FILTER (WHERE cs.status <> 'cancelled' AND ${effectiveIsPayableCond})::int AS total_sessions,
              COUNT(cs.id) FILTER (WHERE ${payableCompletedCond})::int AS completed_sessions,
              COUNT(cs.id) FILTER (WHERE ${attendancePendingCond})::int AS attendance_pending_sessions,
              COUNT(cs.id) FILTER (WHERE cs.status <> 'cancelled' AND (tsa.check_in_status = 'late' OR COALESCE(tsa.late_minutes, 0) > 0))::int AS late_sessions_count,
              COUNT(cs.id) FILTER (WHERE cs.status <> 'cancelled' AND (tsa.check_out_status = 'early_leave' OR COALESCE(tsa.early_leave_minutes, 0) > 0))::int AS early_leave_sessions_count,
              COALESCE(SUM(${durationExpr}) FILTER (WHERE ${payableCompletedCond}), 0)::numeric(10,2) AS completed_hours,
-             COALESCE(SUM(${durationExpr}) FILTER (WHERE cs.status <> 'cancelled' AND cs.is_payable = TRUE), 0)::numeric(10,2) AS total_hours,
-             COALESCE(SUM(ROUND((${durationExpr} * ${effectiveRateExpr})::numeric, 0)) FILTER (WHERE ${payableCompletedCond}), 0)::numeric(14,2) AS accrued_salary_exact,
-             COALESCE(SUM(ROUND((${durationExpr} * ${effectiveRateExpr})::numeric, 0)) FILTER (WHERE cs.status <> 'cancelled' AND cs.is_payable = TRUE), 0)::numeric(14,2) AS projected_salary_exact
+             COALESCE(SUM(${durationExpr}) FILTER (WHERE cs.status <> 'cancelled' AND ${effectiveIsPayableCond}), 0)::numeric(10,2) AS total_hours,
+             COALESCE(SUM(${sessionAmountExpr}) FILTER (WHERE ${payableCompletedCond}), 0)::numeric(14,2) AS accrued_salary_exact,
+             COALESCE(SUM(${sessionAmountExpr}) FILTER (WHERE cs.status <> 'cancelled' AND ${effectiveIsPayableCond}), 0)::numeric(14,2) AS projected_salary_exact
       FROM live_classes lc
       LEFT JOIN class_teachers ct_rate
         ON ct_rate.live_class_id = lc.id AND ct_rate.teacher_id = u.id
         AND ct_rate.status = 'active' AND ct_rate.teaching_role IN ('lead', 'co_teacher')
       LEFT JOIN class_sessions cs ON cs.live_class_id = lc.id
       ${faceAttendanceJoin}
+      ${sessionOverrideJoin}
       WHERE lc.status <> 'cancelled' AND (
         (lc.instructor_id = u.id AND NOT EXISTS (
           SELECT 1 FROM class_teachers mapping
@@ -1008,6 +1130,15 @@ export const getManagementPayrollReport = async (
   if (classSourceId) filters.push(`LOWER(COALESCE(lc.management_class_source_id, 'LIVE-' || lc.id::text)) = LOWER(${addParam(classSourceId)})`);
   if (teacherSourceId) filters.push(`LOWER(COALESCE(u.management_staff_source_id, ta.management_teacher_source_id)) = LOWER(${addParam(teacherSourceId)})`);
 
+  const hasVisibilityCols = await hasSalaryVisibilityColumns(db);
+  let hasSessionOverridesTable = false;
+  try {
+    const ovTbl = await db.query("SELECT to_regclass('public.teacher_session_salary_overrides') AS tbl");
+    hasSessionOverridesTable = Boolean(ovTbl.rows[0]?.tbl);
+  } catch {
+    hasSessionOverridesTable = false;
+  }
+
   const buildManagementPayrollQuery = (withExtendedSettlementCols) => `
     WITH teacher_assignments AS (
       SELECT ct.live_class_id, ct.teacher_id, ct.teaching_role,
@@ -1031,6 +1162,7 @@ export const getManagementPayrollReport = async (
       COALESCE(sp.full_name, u.management_display_name, u.username) AS teacher_name,
       u.username AS teacher_username,
       u.hourly_rate AS teacher_hourly_rate,
+      ${hasVisibilityCols ? "COALESCE(u.salary_visible_to_teacher, FALSE)" : "FALSE"} AS salary_visible_to_teacher,
       ta.teaching_role,
       lc.id AS class_id,
       lc.management_class_source_id,
@@ -1058,6 +1190,7 @@ export const getManagementPayrollReport = async (
       u.updated_at AS teacher_updated_at,
       COALESCE(tss.bonus_amount, 0) AS bonus_amount,
       COALESCE(tss.deduction_amount, 0) AS deduction_amount,
+      COALESCE(tss.notes, '') AS settlement_notes,
       ${withExtendedSettlementCols ? "tss.paid_amount," : "NULL::numeric AS paid_amount,"}
       ${withExtendedSettlementCols ? "COALESCE(tss.advance_applied_amount, 0) AS advance_applied_amount," : "0::numeric AS advance_applied_amount,"}
       ${withExtendedSettlementCols ? "tss.remaining_amount," : "NULL::numeric AS remaining_amount,"}
@@ -1078,7 +1211,14 @@ export const getManagementPayrollReport = async (
       tsa.check_out_face_similarity,
       tsa.payroll_eligible,
       tsa.admin_override_status,
-      tsa.admin_override_note
+      tsa.admin_override_note,
+      ${hasSessionOverridesTable ? "tso.duration_hours AS override_duration_hours," : "NULL::numeric AS override_duration_hours,"}
+      ${hasSessionOverridesTable ? "tso.hourly_rate_override AS override_hourly_rate," : "NULL::numeric AS override_hourly_rate,"}
+      ${hasSessionOverridesTable ? "tso.custom_amount AS override_custom_amount," : "NULL::numeric AS override_custom_amount,"}
+      ${hasSessionOverridesTable ? "tso.is_payable AS override_is_payable," : "NULL::boolean AS override_is_payable,"}
+      ${hasSessionOverridesTable ? "tso.is_completed_override AS override_is_completed," : "NULL::boolean AS override_is_completed,"}
+      ${hasSessionOverridesTable ? "tso.note AS override_note," : "''::text AS override_note,"}
+      ${hasSessionOverridesTable ? "tso.updated_at AS override_updated_at" : "NULL::timestamptz AS override_updated_at"}
     FROM teacher_assignments ta
     JOIN users u ON u.id = ta.teacher_id
     JOIN live_classes lc ON lc.id = ta.live_class_id AND lc.status <> 'cancelled'
@@ -1088,6 +1228,7 @@ export const getManagementPayrollReport = async (
     LEFT JOIN teacher_salary_settlements tss ON tss.teacher_id = u.id AND tss.period = 'all'
     LEFT JOIN teacher_face_enrollments tfe ON tfe.teacher_id = u.id
     LEFT JOIN teacher_session_attendance tsa ON tsa.session_id = cs.id AND tsa.teacher_id = u.id
+    ${hasSessionOverridesTable ? "LEFT JOIN teacher_session_salary_overrides tso ON tso.session_id = cs.id AND tso.teacher_id = u.id" : ""}
     WHERE ${filters.join(" AND ")}
     ORDER BY u.id, lc.id, cs.start_time, cs.id
   `;
@@ -1104,8 +1245,8 @@ export const getManagementPayrollReport = async (
   }
 
   const items = result.rows.map((row) => {
-    const effectiveHourlyRate = Number(row.teacher_class_rate_override ?? row.class_rate_override ?? row.teacher_hourly_rate ?? 0);
-    const durationHours = calculateSessionDurationHours(row.start_time, row.end_time, row.duration_hours);
+    const baseHourlyRate = Number(row.teacher_class_rate_override ?? row.class_rate_override ?? row.teacher_hourly_rate ?? 0);
+    const baseDurationHours = calculateSessionDurationHours(row.start_time, row.end_time, row.duration_hours);
     const timeCompleted = isSessionCompleted(row);
     const faceRequired = isFaceAttendanceRequiredForSession({
       sessionStartTime: row.start_time,
@@ -1113,24 +1254,53 @@ export const getManagementPayrollReport = async (
         ? { status: row.face_enrollment_status, reviewed_at: row.face_enrollment_reviewed_at }
         : null,
     });
-    let isCompleted = timeCompleted;
+    let baseCompleted = timeCompleted;
     if (row.admin_override_status === "rejected") {
-      isCompleted = false;
+      baseCompleted = false;
     } else if (row.admin_override_status === "approved" && row.status !== "cancelled" && row.is_payable !== false) {
-      isCompleted = true;
+      baseCompleted = true;
     } else if (faceRequired && timeCompleted) {
-      isCompleted = Boolean(row.payroll_eligible);
+      baseCompleted = Boolean(row.payroll_eligible);
     }
+    const hasOverrideRow =
+      row.override_duration_hours !== null && row.override_duration_hours !== undefined
+      || row.override_hourly_rate !== null && row.override_hourly_rate !== undefined
+      || row.override_custom_amount !== null && row.override_custom_amount !== undefined
+      || row.override_is_payable !== null && row.override_is_payable !== undefined
+      || row.override_is_completed !== null && row.override_is_completed !== undefined
+      || Boolean(row.override_note);
+    const resolved = resolveSessionSalaryOverride(
+      hasOverrideRow
+        ? {
+            duration_hours: row.override_duration_hours,
+            hourly_rate_override: row.override_hourly_rate,
+            custom_amount: row.override_custom_amount,
+            is_payable: row.override_is_payable,
+            is_completed_override: row.override_is_completed,
+            note: row.override_note,
+            updated_at: row.override_updated_at,
+          }
+        : null,
+      {
+        baseDurationHours,
+        baseHourlyRate,
+        baseCompleted,
+        baseIsPayable: row.is_payable !== false,
+      },
+    );
+    const effectiveHourlyRate = resolved.effectiveHourlyRate;
+    const durationHours = resolved.durationHours;
+    const isCompleted = resolved.isCompleted;
     const actualDurationMinutes = row.check_in_at && row.check_out_at
       ? Math.max(0, Math.round((new Date(row.check_out_at).getTime() - new Date(row.check_in_at).getTime()) / 60000))
       : null;
-    const amount = row.is_payable === false ? 0 : Math.round(durationHours * effectiveHourlyRate);
     const sourceUpdatedCandidates = [
       row.teacher_updated_at,
       row.class_source_updated_at,
       row.course_source_updated_at,
       row.session_source_updated_at,
       row.settlement_updated_at,
+      row.override_updated_at,
     ].filter(Boolean).map((value) => new Date(value).getTime()).filter(Number.isFinite);
     const sourceUpdatedAt = sourceUpdatedCandidates.length
       ? new Date(Math.max(...sourceUpdatedCandidates)).toISOString()
@@ -1142,6 +1312,7 @@ export const getManagementPayrollReport = async (
       teacherLmsId: row.teacher_id,
       teacherName: row.teacher_name,
       teacherUsername: row.teacher_username,
+      salaryVisibleToTeacher: Boolean(row.salary_visible_to_teacher),
       courseSourceId: row.course_source_id || null,
       courseTitle: row.course_title || row.course_name || null,
       classSourceId: row.class_source_id,
@@ -1154,7 +1325,7 @@ export const getManagementPayrollReport = async (
       startTime: row.start_time,
       endTime: row.end_time,
       status: row.status,
-      isPayable: row.is_payable !== false,
+      isPayable: resolved.isPayable,
       isCompleted,
       durationHours,
       actualDurationMinutes,
@@ -1164,8 +1335,10 @@ export const getManagementPayrollReport = async (
         row.teacher_class_rate_override !== null && row.teacher_class_rate_override !== undefined
           ? Number(row.teacher_class_rate_override)
           : null,
-      accruedAmount: isCompleted ? amount : 0,
-      projectedAmount: includeProjected ? amount : null,
+      customAmount: resolved.customAmount,
+      sessionOverrideNote: resolved.overrideNote || null,
+      accruedAmount: resolved.earnedAmount,
+      projectedAmount: includeProjected ? resolved.projectedAmount : null,
       attendance: {
         required: faceRequired,
         checkInAt: row.check_in_at || null,
@@ -1180,6 +1353,7 @@ export const getManagementPayrollReport = async (
       },
       bonusAmount: Number(row.bonus_amount || 0),
       deductionAmount: Number(row.deduction_amount || 0),
+      settlementNotes: row.settlement_notes || "",
       paidAmount: row.paid_amount !== undefined && row.paid_amount !== null ? Number(row.paid_amount) : null,
       paymentStatus: row.payment_status || "pending",
       paidAt: row.paid_at || null,
@@ -1972,7 +2146,7 @@ export const getTeacherAttendancePayrollExportData = async (
           adminOverrideNote: fa.adminOverrideNote || "",
           reconciliationCode: recon.code,
           reconciliationLabel: recon.label,
-          effectiveHourlyRate: Number(cls.effectiveHourlyRate || 0),
+          effectiveHourlyRate: Number(sess.effectiveHourlyRate ?? cls.effectiveHourlyRate ?? 0),
           earnedAmount: Number(sess.earnedAmount || 0),
           projectedAmount: Number(sess.projectedAmount || 0),
         });
@@ -2056,4 +2230,183 @@ export const getTeacherAttendancePayrollExportData = async (
     sessions: sessionRows,
     grandTotals,
   };
+};
+
+/**
+ * Upserts or clears a per-teacher, per-session salary override.
+ */
+export const upsertTeacherSessionSalaryOverride = async ({
+  teacherId,
+  sessionId,
+  durationHours = undefined,
+  hourlyRateOverride = undefined,
+  customAmount = undefined,
+  isPayable = undefined,
+  isCompletedOverride = undefined,
+  note = "",
+  reset = false,
+  sourceSystem = "internal_management",
+  actorId = null,
+  db = { query: defaultQuery },
+}) => {
+  const tId = Number(teacherId);
+  const sId = Number(sessionId);
+  if (!Number.isFinite(tId) || tId <= 0 || !Number.isFinite(sId) || sId <= 0) {
+    throw new Error("INVALID_PARAMETERS");
+  }
+
+  const sessCheck = await db.query("SELECT id FROM class_sessions WHERE id = $1", [sId]);
+  if (!sessCheck.rows.length) throw new Error("SESSION_NOT_FOUND");
+
+  if (reset) {
+    await db.query(
+      "DELETE FROM teacher_session_salary_overrides WHERE teacher_id = $1 AND session_id = $2",
+      [tId, sId],
+    );
+    return { teacherId: tId, sessionId: sId, reset: true };
+  }
+
+  const normDuration = durationHours === null || durationHours === undefined || durationHours === ""
+    ? null
+    : Number(Math.max(0.25, Math.min(16, Number(durationHours))).toFixed(2));
+  const normRate = hourlyRateOverride === null || hourlyRateOverride === undefined || hourlyRateOverride === ""
+    ? null
+    : Math.max(0, Number(hourlyRateOverride));
+  const normCustomAmount = customAmount === null || customAmount === undefined || customAmount === ""
+    ? null
+    : Math.max(0, Math.round(Number(customAmount)));
+  const normPayable = isPayable === null || isPayable === undefined ? null : Boolean(isPayable);
+  const normCompleted = isCompletedOverride === null || isCompletedOverride === undefined ? null : Boolean(isCompletedOverride);
+  const normNote = String(note || "").trim().slice(0, 1000);
+
+  if (normDuration === null && normRate === null && normCustomAmount === null
+    && normPayable === null && normCompleted === null && !normNote) {
+    await db.query(
+      "DELETE FROM teacher_session_salary_overrides WHERE teacher_id = $1 AND session_id = $2",
+      [tId, sId],
+    );
+    return { teacherId: tId, sessionId: sId, reset: true };
+  }
+
+  const res = await db.query(
+    `INSERT INTO teacher_session_salary_overrides (
+       teacher_id, session_id, duration_hours, hourly_rate_override, custom_amount,
+       is_payable, is_completed_override, note, source_system, updated_by, updated_at
+     )
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW())
+     ON CONFLICT (teacher_id, session_id) DO UPDATE SET
+       duration_hours = EXCLUDED.duration_hours,
+       hourly_rate_override = EXCLUDED.hourly_rate_override,
+       custom_amount = EXCLUDED.custom_amount,
+       is_payable = EXCLUDED.is_payable,
+       is_completed_override = EXCLUDED.is_completed_override,
+       note = EXCLUDED.note,
+       source_system = EXCLUDED.source_system,
+       updated_by = EXCLUDED.updated_by,
+       updated_at = NOW()
+     RETURNING *`,
+    [tId, sId, normDuration, normRate, normCustomAmount, normPayable, normCompleted, normNote, sourceSystem, actorId || null],
+  );
+  return res.rows[0];
+};
+
+/**
+ * Atomically applies a full payroll edit sent from Internal Management:
+ * base hourly rate, teacher salary visibility, class rate overrides,
+ * per-session salary overrides (hours/rate/amount/payability/completion/note),
+ * and overall settlement (bonus, deduction, notes, status/balances).
+ */
+export const applyManagementPayrollFullEdit = async ({
+  teacherId,
+  teacherHourlyRate = undefined,
+  salaryVisibleToTeacher = undefined,
+  classOverrides = [],
+  sessionOverrides = [],
+  settlement = null,
+  actorId = null,
+  db = { query: defaultQuery },
+}) => {
+  const tId = Number(teacherId);
+  if (!Number.isFinite(tId) || tId <= 0) throw new Error("INVALID_TEACHER_ID");
+
+  const teacherCheck = await db.query("SELECT id FROM users WHERE id = $1", [tId]);
+  if (!teacherCheck.rows.length) throw new Error("TEACHER_NOT_FOUND");
+
+  if (teacherHourlyRate !== undefined && teacherHourlyRate !== null) {
+    await updateTeacherHourlyRate({
+      teacherId: tId,
+      hourlyRate: teacherHourlyRate,
+      actorId,
+      db,
+    });
+  }
+
+  if (typeof salaryVisibleToTeacher === "boolean") {
+    const hasVis = await hasSalaryVisibilityColumns(db);
+    if (hasVis) {
+      await updateTeacherSalaryVisibility({
+        teacherId: tId,
+        visible: salaryVisibleToTeacher,
+        actorId,
+        db,
+      });
+    }
+  }
+
+  if (Array.isArray(classOverrides)) {
+    for (const clsOv of classOverrides) {
+      if (!clsOv || !Number.isFinite(Number(clsOv.classId)) || Number(clsOv.classId) <= 0) continue;
+      await updateTeacherClassHourlyRate({
+        teacherId: tId,
+        classId: Number(clsOv.classId),
+        hourlyRateOverride: clsOv.hourlyRateOverride,
+        actorId,
+        db,
+      });
+    }
+  }
+
+  if (Array.isArray(sessionOverrides) && sessionOverrides.length > 0) {
+    const ovTbl = await db.query("SELECT to_regclass('public.teacher_session_salary_overrides') AS tbl");
+    if (ovTbl.rows[0]?.tbl) {
+      for (const sOv of sessionOverrides) {
+        if (!sOv || !Number.isFinite(Number(sOv.sessionId)) || Number(sOv.sessionId) <= 0) continue;
+        await upsertTeacherSessionSalaryOverride({
+          teacherId: tId,
+          sessionId: Number(sOv.sessionId),
+          durationHours: sOv.durationHours,
+          hourlyRateOverride: sOv.hourlyRateOverride,
+          customAmount: sOv.customAmount,
+          isPayable: sOv.isPayable,
+          isCompletedOverride: sOv.isCompletedOverride,
+          note: sOv.note ?? "",
+          reset: Boolean(sOv.reset),
+          sourceSystem: "internal_management",
+          actorId,
+          db,
+        });
+      }
+    }
+  }
+
+  if (settlement && typeof settlement === "object") {
+    await updateTeacherSalarySettlement({
+      teacherId: tId,
+      period: "all",
+      bonusAmount: settlement.bonusAmount,
+      deductionAmount: settlement.deductionAmount,
+      paidAmount: settlement.paidAmount,
+      advanceAppliedAmount: settlement.advanceAppliedAmount,
+      remainingAmount: settlement.remainingAmount,
+      paymentStatus: settlement.paymentStatus || "pending",
+      notes: settlement.notes,
+      paidAt: settlement.paidAt,
+      sourceSystem: "internal_management",
+      sourceUpdatedAt: settlement.sourceUpdatedAt || new Date().toISOString(),
+      actorId,
+      db,
+    });
+  }
+
+  return getTeacherSalaryDetail(tId, db);
 };
