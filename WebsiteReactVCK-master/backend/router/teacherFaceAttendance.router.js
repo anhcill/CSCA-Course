@@ -8,9 +8,11 @@ import {
   adminOverrideSessionAttendance,
   completeTeacherSessionDeviceBiometricVerification,
   completeTeacherSessionFaceVerification,
+  getAdminAwsAttendanceCostReport,
   getTeacherFaceEnrollment,
   getTeacherSessionAttendanceState,
   getTeacherTodaySmartAttendance,
+  listAdminFaceVerificationEvents,
   listTeacherFaceEnrollmentsForAdmin,
   readLocalFacePreviewBuffer,
   reviewTeacherFaceEnrollment,
@@ -516,13 +518,15 @@ router.post(
         straightSnapshotBuffer: snapshotFile?.buffer || null,
         challengeSnapshotBuffer: challengeFile?.buffer || null,
         compareTeacherId,
+        ip: req.ip || req.headers["x-forwarded-for"] || null,
+        userAgent: req.headers["user-agent"] || null,
       });
 
       return res.json({
         success: true,
         message: report.passed
-          ? "Test AWS Rekognition thành công (Dry-run, không ảnh hưởng lương)."
-          : "Đã nhận phản hồi từ AWS Rekognition — chưa đạt ngưỡng xác thực.",
+          ? "Test AWS Rekognition thành công (Đã ghi nhật ký Admin Test, không ảnh hưởng lương)."
+          : "Đã nhận phản hồi từ AWS Rekognition — chưa đạt ngưỡng xác thực (Đã ghi nhật ký Admin Test).",
         data: report,
       });
     } catch (error) {
@@ -530,5 +534,51 @@ router.post(
     }
   },
 );
+
+// Admin: list logged Face ID verification events (including Admin Test scans + real check-ins/outs)
+router.get("/admin/events", protectRoute, requireRole("admin"), async (req, res) => {
+  try {
+    const teacherId = req.query.teacherId ? parsePositiveId(req.query.teacherId) : null;
+    const from = req.query.from ? String(req.query.from).trim() : null;
+    const to = req.query.to ? String(req.query.to).trim() : null;
+    const eventType = req.query.eventType ? String(req.query.eventType).trim() : "all";
+    const scope = ["all", "test_only", "real_only"].includes(String(req.query.scope || ""))
+      ? String(req.query.scope)
+      : "all";
+    const search = req.query.search ? String(req.query.search).trim() : "";
+    const limit = req.query.limit ? Number(req.query.limit) : 200;
+
+    const data = await listAdminFaceVerificationEvents({
+      from,
+      to,
+      teacherId,
+      eventType,
+      scope,
+      search,
+      limit,
+    });
+    return res.json({ success: true, data });
+  } catch (error) {
+    return handleRouteError(res, error, "Không thể tải nhật ký quét Face ID");
+  }
+});
+
+// Admin: AWS Rekognition attendance cost breakdown & live estimate report
+router.get("/admin/aws-cost-report", protectRoute, requireRole("admin"), async (req, res) => {
+  try {
+    const teacherId = req.query.teacherId ? parsePositiveId(req.query.teacherId) : null;
+    const from = req.query.from ? String(req.query.from).trim() : null;
+    const to = req.query.to ? String(req.query.to).trim() : null;
+
+    const data = await getAdminAwsAttendanceCostReport({
+      from,
+      to,
+      teacherId,
+    });
+    return res.json({ success: true, data });
+  } catch (error) {
+    return handleRouteError(res, error, "Không thể tải báo cáo chi phí AWS chấm công");
+  }
+});
 
 export default router;

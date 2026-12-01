@@ -7,11 +7,16 @@ import {
   evaluateTeacherCheckOutPolicy,
   adminOverrideSessionAttendance,
   pickRecommendedSmartAttendanceAction,
+  recordTeacherFaceVerificationEvent,
+  listAdminFaceVerificationEvents,
+  getAdminAwsAttendanceCostReport,
 } from "./teacherFaceAttendance.service.js";
 import {
   createActiveChallengeToken,
+  estimateAwsVerificationCostUsd,
   evaluateActiveChallengePair,
   getAwsRekognitionConfig,
+  getAwsRekognitionPricing,
   mapAwsRekognitionError,
   verifyActiveChallengeToken,
 } from "./awsRekognition.service.js";
@@ -472,4 +477,122 @@ test("AWS Rekognition streaming_liveness selects in supported regions with IAM r
   assert.equal(scpDenied.status, 503);
   assert.equal(scpDenied.code, "AWS_ACCESS_DENIED");
   assert.match(scpDenied.message, /ap-northeast-1/);
+});
+
+test("Admin Test scans and real Face ID / WebAuthn events are logged and metered accurately for ap-northeast-1 AWS costs", async (t) => {
+  const db = new PGlite();
+  t.after(() => db.close());
+
+  const pricing = getAwsRekognitionPricing("ap-northeast-1");
+  assert.equal(pricing.livenessPerCheckUsd, 0.0195);
+  assert.equal(pricing.compareFacesPerCallUsd, 0.0013);
+  assert.equal(pricing.perScanAwsUsd, 0.0208);
+  assert.equal(pricing.perSessionAwsUsd, 0.0416);
+  assert.equal(
+    estimateAwsVerificationCostUsd({ region: "ap-northeast-1", livenessChecks: 1, compareFacesCalls: 1 }),
+    0.0208,
+  );
+
+  await db.exec(`
+    CREATE TABLE users (id BIGSERIAL PRIMARY KEY, username TEXT NOT NULL);
+    CREATE TABLE student_profiles (user_id BIGINT PRIMARY KEY, full_name TEXT);
+    CREATE TABLE live_classes (id BIGSERIAL PRIMARY KEY, title TEXT NOT NULL);
+    CREATE TABLE class_sessions (id BIGSERIAL PRIMARY KEY, live_class_id BIGINT, title TEXT, start_time TIMESTAMPTZ);
+    CREATE TABLE teacher_session_attendance (
+      id BIGSERIAL PRIMARY KEY,
+      session_id BIGINT,
+      teacher_id BIGINT,
+      check_in_at TIMESTAMPTZ,
+      check_in_provider TEXT,
+      check_in_liveness_session_id TEXT,
+      check_out_at TIMESTAMPTZ,
+      check_out_provider TEXT,
+      check_out_liveness_session_id TEXT
+    );
+    CREATE TABLE teacher_face_verification_events (
+      id BIGSERIAL PRIMARY KEY,
+      event_type VARCHAR(30) NOT NULL,
+      is_test BOOLEAN NOT NULL DEFAULT FALSE,
+      actor_user_id BIGINT,
+      target_teacher_id BIGINT,
+      session_id BIGINT,
+      provider VARCHAR(40) NOT NULL,
+      aws_region VARCHAR(40),
+      liveness_session_id VARCHAR(160),
+      passed BOOLEAN NOT NULL DEFAULT FALSE,
+      liveness_passed BOOLEAN,
+      liveness_confidence NUMERIC(5,2),
+      face_matched BOOLEAN,
+      face_similarity NUMERIC(5,2),
+      reason TEXT NOT NULL DEFAULT '',
+      latency_ms INT,
+      photo_r2_key TEXT,
+      aws_liveness_checks INT NOT NULL DEFAULT 0,
+      aws_compare_faces_calls INT NOT NULL DEFAULT 0,
+      aws_detect_faces_calls INT NOT NULL DEFAULT 0,
+      estimated_cost_usd NUMERIC(10,6) NOT NULL DEFAULT 0,
+      ip_address VARCHAR(80),
+      user_agent TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+  `);
+
+  await db.query("INSERT INTO users (id, username) VALUES (1, 'admin'), (2, 'ducanhle28072003')");
+  await db.query("INSERT INTO student_profiles (user_id, full_name) VALUES (1, 'Admin'), (2, 'Lê Đức Anh')");
+
+  // 1. Admin test scan (logged with is_test = TRUE, costs $0.0208 in Tokyo)
+  const testEv = await recordTeacherFaceVerificationEvent({
+    eventType: "admin_test",
+    isTest: true,
+    actorUserId: 1,
+    targetTeacherId: 2,
+    provider: "aws_streaming_liveness",
+    awsRegion: "ap-northeast-1",
+    livenessSessionId: "liv-test-1",
+    passed: true,
+    livenessPassed: true,
+    livenessConfidence: 97.5,
+    faceMatched: true,
+    faceSimilarity: 98.2,
+    reason: "Admin test đạt chuẩn",
+    latencyMs: 850,
+    awsLivenessChecks: 1,
+    awsCompareFacesCalls: 1,
+    db,
+  });
+  assert.ok(testEv.id > 0);
+  assert.equal(testEv.estimatedCostUsd, 0.0208);
+
+  // 2. Real check-in via device WebAuthn ($0 cost, saves $0.0208)
+  await recordTeacherFaceVerificationEvent({
+    eventType: "check_in",
+    isTest: false,
+    actorUserId: 2,
+    targetTeacherId: 2,
+    provider: "device_webauthn",
+    awsRegion: "ap-northeast-1",
+    livenessSessionId: "webauthn:9",
+    passed: true,
+    livenessPassed: true,
+    livenessConfidence: 100,
+    faceMatched: true,
+    faceSimilarity: 100,
+    db,
+  });
+
+  const testOnly = await listAdminFaceVerificationEvents({ scope: "test_only", includePhotoUrls: false }, db);
+  assert.equal(testOnly.events.length, 1);
+  assert.equal(testOnly.events[0].isTest, true);
+  assert.equal(testOnly.events[0].targetTeacherName, "Lê Đức Anh");
+  assert.equal(testOnly.summary.adminTestCount, 1);
+
+  const costReport = await getAdminAwsAttendanceCostReport({}, db);
+  assert.equal(costReport.summary.adminTestEvents, 1);
+  assert.equal(costReport.summary.realCheckEvents, 1);
+  assert.equal(costReport.summary.webauthnFreeEvents, 1);
+  assert.equal(costReport.summary.livenessChecks, 1);
+  assert.equal(costReport.summary.compareFacesCalls, 1);
+  assert.equal(costReport.summary.totalCostUsd, 0.0208);
+  assert.equal(costReport.summary.adminTestCostUsd, 0.0208);
+  assert.ok(costReport.summary.savedByWebAuthnUsd > 0);
 });

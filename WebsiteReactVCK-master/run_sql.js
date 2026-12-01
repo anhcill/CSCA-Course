@@ -86,6 +86,7 @@ const migrationFiles = [
   "database/migrations/089_teacher_salary_visibility_lock.sql",
   "database/migrations/090_teacher_salary_settlement_ledger.sql",
   "database/migrations/091_teacher_session_salary_overrides.sql",
+  "database/migrations/092_teacher_face_attendance_events_and_aws_usage.sql",
 ];
 
 // Git may check out SQL with CRLF on Windows while Railway reads LF. A

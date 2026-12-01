@@ -112,6 +112,38 @@ export const verifyAdminFaceSelfTest = ({
   );
 };
 
+export const fetchAdminFaceVerificationEvents = ({
+  from = "",
+  to = "",
+  teacherId = "",
+  eventType = "all",
+  scope = "all",
+  search = "",
+  limit = 200,
+} = {}) => {
+  const params = new URLSearchParams();
+  if (from) params.set("from", from);
+  if (to) params.set("to", to);
+  if (teacherId) params.set("teacherId", String(teacherId));
+  if (eventType && eventType !== "all") params.set("eventType", eventType);
+  if (scope && scope !== "all") params.set("scope", scope);
+  if (search) params.set("search", search);
+  if (limit) params.set("limit", String(limit));
+  return unwrap(axios.get(`${BASE_URL}/admin/events?${params.toString()}`, { withCredentials: true }));
+};
+
+export const fetchAdminAwsAttendanceCostReport = ({
+  from = "",
+  to = "",
+  teacherId = "",
+} = {}) => {
+  const params = new URLSearchParams();
+  if (from) params.set("from", from);
+  if (to) params.set("to", to);
+  if (teacherId) params.set("teacherId", String(teacherId));
+  return unwrap(axios.get(`${BASE_URL}/admin/aws-cost-report?${params.toString()}`, { withCredentials: true }));
+};
+
 // Device-native WebAuthn Biometrics (Face ID / Touch ID / Android Fingerprint / Windows Hello)
 export const beginTeacherBiometricRegistration = () =>
   unwrap(axios.post(`${BASE_URL}/biometrics/register/options`, {}, { withCredentials: true }));

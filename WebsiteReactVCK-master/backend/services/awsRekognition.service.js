@@ -11,6 +11,57 @@ import { AssumeRoleCommand, STSClient } from "@aws-sdk/client-sts";
 export const DEFAULT_AWS_REKOGNITION_REGION = "ap-southeast-2";
 export const DEFAULT_LIVENESS_MIN_CONFIDENCE = 85;
 export const DEFAULT_FACE_MATCH_MIN_SIMILARITY = 90;
+export const DEFAULT_USD_TO_VND_RATE = 25500;
+
+// Official AWS Rekognition on-demand tier-1 pricing (USD) per region.
+// ap-northeast-1 (Tokyo): Face Liveness $0.0195/check, CompareFaces/DetectFaces $0.0013/image.
+const REGION_PRICING_MAP = {
+  "ap-northeast-1": { label: "Asia Pacific (Tokyo)", livenessPerCheckUsd: 0.0195, compareFacesPerCallUsd: 0.0013, detectFacesPerCallUsd: 0.0013 },
+  "us-east-1": { label: "US East (N. Virginia)", livenessPerCheckUsd: 0.015, compareFacesPerCallUsd: 0.001, detectFacesPerCallUsd: 0.001 },
+  "us-west-2": { label: "US West (Oregon)", livenessPerCheckUsd: 0.015, compareFacesPerCallUsd: 0.001, detectFacesPerCallUsd: 0.001 },
+  "eu-west-1": { label: "Europe (Ireland)", livenessPerCheckUsd: 0.0165, compareFacesPerCallUsd: 0.0011, detectFacesPerCallUsd: 0.0011 },
+  "ap-south-1": { label: "Asia Pacific (Mumbai)", livenessPerCheckUsd: 0.015, compareFacesPerCallUsd: 0.001, detectFacesPerCallUsd: 0.001 },
+  "ap-southeast-2": { label: "Asia Pacific (Sydney)", livenessPerCheckUsd: 0.018, compareFacesPerCallUsd: 0.0012, detectFacesPerCallUsd: 0.0012 },
+  "ap-southeast-5": { label: "Asia Pacific (Malaysia)", livenessPerCheckUsd: 0.0165, compareFacesPerCallUsd: 0.0011, detectFacesPerCallUsd: 0.0011 },
+  "ap-southeast-7": { label: "Asia Pacific (Thailand)", livenessPerCheckUsd: 0.0165, compareFacesPerCallUsd: 0.0011, detectFacesPerCallUsd: 0.0011 },
+  "sa-east-1": { label: "South America (São Paulo)", livenessPerCheckUsd: 0.0225, compareFacesPerCallUsd: 0.0015, detectFacesPerCallUsd: 0.0015 },
+};
+
+export const getAwsRekognitionPricing = (region = process.env.AWS_REKOGNITION_REGION || DEFAULT_AWS_REKOGNITION_REGION) => {
+  const normalized = String(region || DEFAULT_AWS_REKOGNITION_REGION).trim().toLowerCase();
+  const matched = REGION_PRICING_MAP[normalized] || {
+    label: normalized || DEFAULT_AWS_REKOGNITION_REGION,
+    livenessPerCheckUsd: 0.0195,
+    compareFacesPerCallUsd: 0.0013,
+    detectFacesPerCallUsd: 0.0013,
+  };
+  const perScanAwsUsd = Number((matched.livenessPerCheckUsd + matched.compareFacesPerCallUsd).toFixed(6));
+  const perSessionAwsUsd = Number((perScanAwsUsd * 2).toFixed(6));
+  return {
+    region: normalized,
+    regionLabel: matched.label,
+    livenessPerCheckUsd: matched.livenessPerCheckUsd,
+    compareFacesPerCallUsd: matched.compareFacesPerCallUsd,
+    detectFacesPerCallUsd: matched.detectFacesPerCallUsd,
+    perScanAwsUsd,
+    perSessionAwsUsd,
+    defaultUsdToVndRate: DEFAULT_USD_TO_VND_RATE,
+  };
+};
+
+export const estimateAwsVerificationCostUsd = ({
+  region = process.env.AWS_REKOGNITION_REGION || DEFAULT_AWS_REKOGNITION_REGION,
+  livenessChecks = 0,
+  compareFacesCalls = 0,
+  detectFacesCalls = 0,
+} = {}) => {
+  const p = getAwsRekognitionPricing(region);
+  const total =
+    Math.max(0, Number(livenessChecks) || 0) * p.livenessPerCheckUsd
+    + Math.max(0, Number(compareFacesCalls) || 0) * p.compareFacesPerCallUsd
+    + Math.max(0, Number(detectFacesCalls) || 0) * p.detectFacesPerCallUsd;
+  return Number(total.toFixed(6));
+};
 
 export const STREAMING_LIVENESS_REGIONS = new Set([
   "us-east-1",

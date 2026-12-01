@@ -21,6 +21,7 @@ import {
   FiShield,
   FiLock,
   FiUnlock,
+  FiCpu,
 } from "react-icons/fi";
 import toast from "react-hot-toast";
 import {
@@ -38,6 +39,7 @@ import {
 import Loading from "../../../components/Loading.jsx";
 import AdminTeacherFaceEnrollmentsPanel from "../components/AdminTeacherFaceEnrollmentsPanel.jsx";
 import AdminAttendanceLogsPanel from "../components/AdminAttendanceLogsPanel.jsx";
+import AdminAwsAttendanceCostPanel from "../components/AdminAwsAttendanceCostPanel.jsx";
 import { overrideAdminSessionFaceAttendance } from "../../api/teacherFaceAttendanceClient";
 
 const PRESET_RATES = [150000, 200000, 250000, 300000, 400000, 500000];
@@ -641,7 +643,7 @@ export default function AdminTeacherSalaryPage() {
           }`}
         >
           <FiClock className="h-3.5 w-3.5" />
-          <span>Nhật ký chấm công</span>
+          <span>Báo cáo chấm công</span>
           {(kpis.totalAttendancePendingSessions || 0) > 0 && (
             <span
               className={`rounded-full px-1.5 py-0.5 text-[10px] font-black leading-none ${
@@ -653,6 +655,19 @@ export default function AdminTeacherSalaryPage() {
               {kpis.totalAttendancePendingSessions}
             </span>
           )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveSection("aws_cost")}
+          className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+            activeSection === "aws_cost"
+              ? "bg-blue-600 text-white shadow-xs"
+              : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+          }`}
+        >
+          <FiCpu className="h-3.5 w-3.5" />
+          <span>Chi phí AWS chấm công</span>
         </button>
 
         <button
@@ -680,7 +695,7 @@ export default function AdminTeacherSalaryPage() {
         </button>
       </div>
 
-      {/* Attendance Logs Panel */}
+      {/* Attendance Report Panel (Today / Week / Month / Per-Person + Admin Test Log) */}
       {activeSection === "attendance" && (
         <AdminAttendanceLogsPanel
           teachers={data.teachers || []}
@@ -690,6 +705,11 @@ export default function AdminTeacherSalaryPage() {
           onToChange={setExportTo}
           onUpdated={loadSalaries}
         />
+      )}
+
+      {/* AWS Attendance Cost Panel */}
+      {activeSection === "aws_cost" && (
+        <AdminAwsAttendanceCostPanel teachers={data.teachers || []} />
       )}
 
       {/* Biometrics Panel (kept mounted for instant switching & live pending badge) */}

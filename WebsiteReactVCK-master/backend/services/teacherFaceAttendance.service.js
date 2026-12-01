@@ -7,6 +7,8 @@ import {
   compareFaces,
   createFaceLivenessSession,
   detectSingleClearFace,
+  estimateAwsVerificationCostUsd,
+  getAwsRekognitionPricing,
   getFaceLivenessSessionResults,
   getPublicAwsRekognitionStatus,
   verifyActiveChallengeToken,
@@ -39,6 +41,102 @@ const makeError = (status, message, code) => {
   err.status = status;
   err.code = code;
   return err;
+};
+
+/**
+ * Records a Face ID / Biometric verification attempt (real check-in, check-out,
+ * enrollment, or Admin test) into teacher_face_verification_events with exact
+ * AWS Rekognition call counts and estimated USD cost. Fails softly if table
+ * hasn't been created in a minimal test sandbox.
+ */
+export const recordTeacherFaceVerificationEvent = async ({
+  eventType,
+  isTest = false,
+  actorUserId = null,
+  targetTeacherId = null,
+  sessionId = null,
+  provider = "unknown",
+  awsRegion = null,
+  livenessSessionId = null,
+  passed = false,
+  livenessPassed = null,
+  livenessConfidence = null,
+  faceMatched = null,
+  faceSimilarity = null,
+  reason = "",
+  latencyMs = null,
+  photoR2Key = null,
+  awsLivenessChecks = 0,
+  awsCompareFacesCalls = 0,
+  awsDetectFacesCalls = 0,
+  ipAddress = null,
+  userAgent = null,
+  db = { query: defaultQuery },
+}) => {
+  const region = awsRegion || getPublicAwsRekognitionStatus().region;
+  const isMock = provider === "mock";
+  const livenessCount = isMock ? 0 : Math.max(0, Number(awsLivenessChecks) || 0);
+  const compareCount = isMock ? 0 : Math.max(0, Number(awsCompareFacesCalls) || 0);
+  const detectCount = isMock ? 0 : Math.max(0, Number(awsDetectFacesCalls) || 0);
+  const estimatedCostUsd = estimateAwsVerificationCostUsd({
+    region,
+    livenessChecks: livenessCount,
+    compareFacesCalls: compareCount,
+    detectFacesCalls: detectCount,
+  });
+
+  try {
+    const res = await db.query(
+      `INSERT INTO teacher_face_verification_events (
+         event_type, is_test, actor_user_id, target_teacher_id, session_id,
+         provider, aws_region, liveness_session_id,
+         passed, liveness_passed, liveness_confidence, face_matched, face_similarity,
+         reason, latency_ms, photo_r2_key,
+         aws_liveness_checks, aws_compare_faces_calls, aws_detect_faces_calls,
+         estimated_cost_usd, ip_address, user_agent
+       )
+       VALUES (
+         $1, $2, $3, $4, $5,
+         $6, $7, $8,
+         $9, $10, $11, $12, $13,
+         $14, $15, $16,
+         $17, $18, $19,
+         $20, $21, $22
+       )
+       RETURNING id, estimated_cost_usd, created_at`,
+      [
+        eventType,
+        Boolean(isTest),
+        actorUserId || null,
+        targetTeacherId || null,
+        sessionId || null,
+        String(provider || "unknown").slice(0, 40),
+        String(region || "").slice(0, 40) || null,
+        livenessSessionId ? String(livenessSessionId).slice(0, 160) : null,
+        Boolean(passed),
+        livenessPassed === null || livenessPassed === undefined ? null : Boolean(livenessPassed),
+        livenessConfidence === null || livenessConfidence === undefined ? null : Number(livenessConfidence),
+        faceMatched === null || faceMatched === undefined ? null : Boolean(faceMatched),
+        faceSimilarity === null || faceSimilarity === undefined ? null : Number(faceSimilarity),
+        String(reason || "").slice(0, 500),
+        latencyMs === null || latencyMs === undefined ? null : Math.max(0, Math.round(Number(latencyMs))),
+        photoR2Key || null,
+        livenessCount,
+        compareCount,
+        detectCount,
+        estimatedCostUsd,
+        ipAddress ? String(ipAddress).slice(0, 80) : null,
+        userAgent ? String(userAgent).slice(0, 400) : null,
+      ],
+    );
+    return {
+      id: Number(res.rows[0].id),
+      estimatedCostUsd: Number(res.rows[0].estimated_cost_usd || estimatedCostUsd),
+      createdAt: res.rows[0].created_at,
+    };
+  } catch {
+    return { id: null, estimatedCostUsd, createdAt: new Date().toISOString() };
+  }
 };
 
 /**
@@ -404,6 +502,20 @@ export const submitTeacherFaceEnrollment = async ({
     targetId: String(upsertRes.rows[0].id),
     metadata: { validatedByAws: detection.validatedByAws, confidence: detection.confidence },
   }).catch(() => {});
+
+  await recordTeacherFaceVerificationEvent({
+    eventType: "enrollment",
+    isTest: false,
+    actorUserId: teacherId,
+    targetTeacherId: teacherId,
+    provider: detection.validatedByAws ? "aws_detect_faces" : "mock",
+    passed: true,
+    livenessPassed: true,
+    livenessConfidence: detection.confidence,
+    photoR2Key: r2Key,
+    awsDetectFacesCalls: detection.validatedByAws ? 1 : 0,
+    db,
+  });
 
   return serializeEnrollment(upsertRes.rows[0]);
 };
@@ -931,11 +1043,15 @@ export const completeTeacherSessionFaceVerification = async ({
     earlyLeaveMinutes = policy.earlyLeaveMinutes;
   }
 
+  const verifyStartedAt = Date.now();
   let finalStatus = timeStatus;
   let livenessScore = null;
   let faceSimilarity = null;
   let provider = "manual";
   let snapshotBuffer = fallbackSnapshotBuffer;
+  let awsLivenessChecks = 0;
+  let awsCompareFacesCalls = 0;
+  let awsDetectFacesCalls = 0;
 
   if (manualFallback) {
     if (!Buffer.isBuffer(fallbackSnapshotBuffer) || fallbackSnapshotBuffer.length === 0) {
@@ -966,8 +1082,32 @@ export const completeTeacherSessionFaceVerification = async ({
     });
     livenessScore = activeEval.confidence;
     provider = activeEval.provider;
+    if (provider !== "mock") {
+      awsDetectFacesCalls += 2;
+      awsCompareFacesCalls += 1;
+    }
 
     if (!activeEval.isLive) {
+      await recordTeacherFaceVerificationEvent({
+        eventType: type,
+        isTest: false,
+        actorUserId: teacherId,
+        targetTeacherId: teacherId,
+        sessionId,
+        provider,
+        livenessSessionId,
+        passed: false,
+        livenessPassed: false,
+        livenessConfidence: livenessScore,
+        reason: activeEval.reason || `Xác thực cử chỉ người thật chưa đạt (${activeEval.confidence}%).`,
+        latencyMs: Date.now() - verifyStartedAt,
+        awsLivenessChecks,
+        awsCompareFacesCalls,
+        awsDetectFacesCalls,
+        ipAddress: ip,
+        userAgent,
+        db,
+      });
       throw makeError(
         422,
         activeEval.reason || `Xác thực cử chỉ người thật chưa đạt (${activeEval.confidence}%). Vui lòng thử lại.`,
@@ -980,10 +1120,33 @@ export const completeTeacherSessionFaceVerification = async ({
       sourceImageBytes: enrolledBytes,
       targetImageBytes: fallbackSnapshotBuffer,
     });
+    if (provider !== "mock") awsCompareFacesCalls += 1;
     faceSimilarity = compareResult.similarity;
     snapshotBuffer = fallbackSnapshotBuffer;
 
     if (!compareResult.matched) {
+      await recordTeacherFaceVerificationEvent({
+        eventType: type,
+        isTest: false,
+        actorUserId: teacherId,
+        targetTeacherId: teacherId,
+        sessionId,
+        provider,
+        livenessSessionId,
+        passed: false,
+        livenessPassed: true,
+        livenessConfidence: livenessScore,
+        faceMatched: false,
+        faceSimilarity,
+        reason: `Khuôn mặt chưa khớp với ảnh mẫu (${compareResult.similarity}%).`,
+        latencyMs: Date.now() - verifyStartedAt,
+        awsLivenessChecks,
+        awsCompareFacesCalls,
+        awsDetectFacesCalls,
+        ipAddress: ip,
+        userAgent,
+        db,
+      });
       throw makeError(
         422,
         `Khuôn mặt chưa khớp với ảnh mẫu (${compareResult.similarity}%). Vui lòng thử lại ở nơi đủ sáng hoặc gửi ảnh chờ Admin duyệt tay.`,
@@ -998,8 +1161,29 @@ export const completeTeacherSessionFaceVerification = async ({
     const livenessResult = await getFaceLivenessSessionResults({ livenessSessionId });
     livenessScore = livenessResult.confidence;
     provider = livenessResult.provider;
+    if (provider !== "mock") awsLivenessChecks += 1;
 
     if (!livenessResult.isLive) {
+      await recordTeacherFaceVerificationEvent({
+        eventType: type,
+        isTest: false,
+        actorUserId: teacherId,
+        targetTeacherId: teacherId,
+        sessionId,
+        provider,
+        livenessSessionId,
+        passed: false,
+        livenessPassed: false,
+        livenessConfidence: livenessScore,
+        reason: `Xác thực người thật chưa đạt (${livenessResult.confidence}%).`,
+        latencyMs: Date.now() - verifyStartedAt,
+        awsLivenessChecks,
+        awsCompareFacesCalls,
+        awsDetectFacesCalls,
+        ipAddress: ip,
+        userAgent,
+        db,
+      });
       throw makeError(
         422,
         `Xác thực người thật chưa đạt (${livenessResult.confidence}%). Vui lòng giữ mặt trong khung hình nơi đủ sáng và thử lại, hoặc gửi ảnh chờ Admin duyệt tay.`,
@@ -1022,9 +1206,32 @@ export const completeTeacherSessionFaceVerification = async ({
       sourceImageBytes: enrolledBytes || Buffer.from("mock"),
       targetImageBytes: liveBytes || Buffer.from("mock"),
     });
+    if (provider !== "mock") awsCompareFacesCalls += 1;
     faceSimilarity = compareResult.similarity;
 
     if (!compareResult.matched) {
+      await recordTeacherFaceVerificationEvent({
+        eventType: type,
+        isTest: false,
+        actorUserId: teacherId,
+        targetTeacherId: teacherId,
+        sessionId,
+        provider,
+        livenessSessionId,
+        passed: false,
+        livenessPassed: true,
+        livenessConfidence: livenessScore,
+        faceMatched: false,
+        faceSimilarity,
+        reason: `Khuôn mặt chưa khớp với ảnh mẫu (${compareResult.similarity}%).`,
+        latencyMs: Date.now() - verifyStartedAt,
+        awsLivenessChecks,
+        awsCompareFacesCalls,
+        awsDetectFacesCalls,
+        ipAddress: ip,
+        userAgent,
+        db,
+      });
       throw makeError(
         422,
         `Khuôn mặt chưa khớp với ảnh mẫu (${compareResult.similarity}%). Vui lòng thử lại ở nơi đủ sáng hoặc gửi ảnh chờ Admin duyệt tay.`,
@@ -1158,6 +1365,30 @@ export const completeTeacherSessionFaceVerification = async ({
       payrollEligible,
     },
   }).catch(() => {});
+
+  await recordTeacherFaceVerificationEvent({
+    eventType: type,
+    isTest: false,
+    actorUserId: teacherId,
+    targetTeacherId: teacherId,
+    sessionId,
+    provider,
+    livenessSessionId,
+    passed: true,
+    livenessPassed: !manualFallback,
+    livenessConfidence: livenessScore,
+    faceMatched: !manualFallback,
+    faceSimilarity,
+    reason: manualFallback ? "Gửi ảnh duyệt tay" : finalStatus,
+    latencyMs: Date.now() - verifyStartedAt,
+    photoR2Key: storedSnapshotKey,
+    awsLivenessChecks,
+    awsCompareFacesCalls,
+    awsDetectFacesCalls,
+    ipAddress: ip,
+    userAgent,
+    db,
+  });
 
   return serializeSessionAttendance(upsertRes.rows[0]);
 };
@@ -1408,6 +1639,28 @@ export const completeTeacherSessionDeviceBiometricVerification = async ({
     },
   }).catch(() => {});
 
+  await recordTeacherFaceVerificationEvent({
+    eventType: type,
+    isTest: false,
+    actorUserId: teacherId,
+    targetTeacherId: teacherId,
+    sessionId,
+    provider: "device_webauthn",
+    livenessSessionId: `webauthn:${bio.credentialRowId}`,
+    passed: true,
+    livenessPassed: true,
+    livenessConfidence: 100,
+    faceMatched: true,
+    faceSimilarity: 100,
+    reason: bio.deviceLabel ? `Face ID / Vân tay (${bio.deviceLabel})` : "Face ID / Vân tay thiết bị",
+    awsLivenessChecks: 0,
+    awsCompareFacesCalls: 0,
+    awsDetectFacesCalls: 0,
+    ipAddress: ip,
+    userAgent,
+    db,
+  });
+
   return serializeSessionAttendance(upsertRes.rows[0]);
 };
 
@@ -1494,6 +1747,8 @@ export const verifyAdminFaceSelfTest = async ({
   straightSnapshotBuffer = null,
   challengeSnapshotBuffer = null,
   compareTeacherId = null,
+  ip = null,
+  userAgent = null,
   db = { query: defaultQuery },
 }) => {
   const startedAt = Date.now();
@@ -1505,6 +1760,10 @@ export const verifyAdminFaceSelfTest = async ({
   let challengeCode = null;
   let livenessReason = null;
   let liveReferenceBytes = straightSnapshotBuffer;
+  let provider = awsStatus.mockMode ? "mock" : awsStatus.mode;
+  let awsLivenessChecks = 0;
+  let awsCompareFacesCalls = 0;
+  let awsDetectFacesCalls = 0;
 
   if (String(livenessSessionId || "").startsWith("chal.")) {
     const payload = verifyActiveChallengeToken({
@@ -1528,10 +1787,19 @@ export const verifyAdminFaceSelfTest = async ({
     livenessConfidence = activeEval.confidence;
     samePersonSimilarity = activeEval.samePersonSimilarity ?? null;
     livenessReason = activeEval.reason || null;
+    provider = activeEval.provider || "aws_active_challenge";
+    if (provider !== "mock") {
+      awsDetectFacesCalls += 2;
+      awsCompareFacesCalls += 1;
+    }
   } else if (livenessSessionId) {
     const res = await getFaceLivenessSessionResults({ livenessSessionId });
     livenessPassed = Boolean(res.isLive);
     livenessConfidence = res.confidence;
+    provider = res.provider || "aws_streaming_liveness";
+    if (provider !== "mock") {
+      awsLivenessChecks += 1;
+    }
     if (res.referenceImageBytes) {
       liveReferenceBytes = res.referenceImageBytes;
     }
@@ -1575,6 +1843,9 @@ export const verifyAdminFaceSelfTest = async ({
       sourceImageBytes: enrolledBytes,
       targetImageBytes: liveReferenceBytes,
     });
+    if (provider !== "mock") {
+      awsCompareFacesCalls += 1;
+    }
     faceMatched = Boolean(cmp.matched);
     faceSimilarity = cmp.similarity;
   }
@@ -1582,12 +1853,74 @@ export const verifyAdminFaceSelfTest = async ({
   const latencyMs = Date.now() - startedAt;
   const overallPassed = livenessPassed && (faceMatched === null ? true : faceMatched);
 
+  // Persist optional preview image for Admin audit log (never affects teacher payroll)
+  let storedPhotoKey = null;
+  if (Buffer.isBuffer(liveReferenceBytes) && liveReferenceBytes.length > 0) {
+    try {
+      storedPhotoKey = await savePrivateFaceImage({
+        key: buildFaceKey("admin-tests", adminId || 0, "test"),
+        buffer: liveReferenceBytes,
+        mimeType: "image/jpeg",
+      });
+    } catch {
+      storedPhotoKey = null;
+    }
+  }
+
+  const reasonSummary = livenessReason
+    || (faceMatched === false
+      ? `Độ khớp ${faceSimilarity}% chưa đạt ngưỡng ${awsStatus.faceMatchMinSimilarity}%.`
+      : (overallPassed ? "Admin test đạt chuẩn" : "Admin test chưa đạt"));
+
+  const logged = await recordTeacherFaceVerificationEvent({
+    eventType: "admin_test",
+    isTest: true,
+    actorUserId: adminId,
+    targetTeacherId: comparedAgainst?.teacherId || adminId,
+    sessionId: null,
+    provider,
+    awsRegion: awsStatus.region,
+    livenessSessionId,
+    passed: overallPassed,
+    livenessPassed,
+    livenessConfidence,
+    faceMatched,
+    faceSimilarity,
+    reason: reasonSummary,
+    latencyMs,
+    photoR2Key: storedPhotoKey,
+    awsLivenessChecks,
+    awsCompareFacesCalls,
+    awsDetectFacesCalls,
+    ipAddress: ip,
+    userAgent,
+    db,
+  });
+
+  await recordAuditEvent({
+    actorId: adminId,
+    action: "admin.teacher_face_self_test",
+    targetType: "user",
+    targetId: String(comparedAgainst?.teacherId || adminId || 0),
+    metadata: {
+      loggedEventId: logged.id,
+      passed: overallPassed,
+      livenessConfidence,
+      faceSimilarity,
+      estimatedCostUsd: logged.estimatedCostUsd,
+    },
+  }).catch(() => {});
+
   return {
     dryRun: true,
     payrollTouched: false,
+    loggedEventId: logged.id,
+    estimatedCostUsd: logged.estimatedCostUsd,
+    photoUrl: storedPhotoKey ? await getPrivateFacePreviewUrl(storedPhotoKey) : null,
     passed: overallPassed,
     region: awsStatus.region,
     mode: awsStatus.mode,
+    provider,
     latencyMs,
     challengeCode,
     livenessPassed,
@@ -1601,6 +1934,373 @@ export const verifyAdminFaceSelfTest = async ({
       livenessMinConfidence: awsStatus.livenessMinConfidence,
       faceMatchMinSimilarity: awsStatus.faceMatchMinSimilarity,
     },
-    testedAt: new Date().toISOString(),
+    testedAt: logged.createdAt || new Date().toISOString(),
+  };
+};
+
+// ---------------------------------------------------------------------------
+// Admin Face Verification Event Log (Real + Admin Test) & AWS Cost Report
+// ---------------------------------------------------------------------------
+const toVnDateRangeUtc = (from, to) => {
+  const fromDate = from && /^\d{4}-\d{2}-\d{2}$/.test(String(from).trim())
+    ? new Date(`${String(from).trim()}T00:00:00+07:00`)
+    : null;
+  const toDate = to && /^\d{4}-\d{2}-\d{2}$/.test(String(to).trim())
+    ? new Date(`${String(to).trim()}T23:59:59.999+07:00`)
+    : null;
+  return {
+    fromIso: fromDate && !Number.isNaN(fromDate.getTime()) ? fromDate.toISOString() : null,
+    toIso: toDate && !Number.isNaN(toDate.getTime()) ? toDate.toISOString() : null,
+  };
+};
+
+export const listAdminFaceVerificationEvents = async (
+  {
+    from = null,
+    to = null,
+    teacherId = null,
+    eventType = "all",
+    scope = "all", // 'all' | 'test_only' | 'real_only'
+    search = "",
+    limit = 200,
+    includePhotoUrls = true,
+  } = {},
+  db = { query: defaultQuery },
+) => {
+  try {
+    const tbl = await db.query("SELECT to_regclass('public.teacher_face_verification_events') AS tbl");
+    if (!tbl.rows[0]?.tbl) {
+      return { events: [], summary: { total: 0, passed: 0, failed: 0, adminTestCount: 0, realCheckCount: 0, totalCostUsd: 0 } };
+    }
+  } catch {
+    return { events: [], summary: { total: 0, passed: 0, failed: 0, adminTestCount: 0, realCheckCount: 0, totalCostUsd: 0 } };
+  }
+
+  const { fromIso, toIso } = toVnDateRangeUtc(from, to);
+  const params = [];
+  const where = [];
+  const add = (val) => {
+    params.push(val);
+    return `$${params.length}`;
+  };
+
+  if (fromIso) where.push(`e.created_at >= ${add(fromIso)}::timestamptz`);
+  if (toIso) where.push(`e.created_at <= ${add(toIso)}::timestamptz`);
+  if (teacherId && Number.isFinite(Number(teacherId)) && Number(teacherId) > 0) {
+    const p = add(Number(teacherId));
+    where.push(`(e.target_teacher_id = ${p} OR e.actor_user_id = ${p})`);
+  }
+  if (eventType && eventType !== "all") {
+    where.push(`e.event_type = ${add(String(eventType))}`);
+  }
+  if (scope === "test_only") {
+    where.push("e.is_test = TRUE");
+  } else if (scope === "real_only") {
+    where.push("e.is_test = FALSE");
+  }
+  if (search && String(search).trim()) {
+    const p = add(`%${String(search).trim()}%`);
+    where.push(`(
+      COALESCE(sp_t.full_name, u_t.username, '') ILIKE ${p}
+      OR COALESCE(sp_a.full_name, u_a.username, '') ILIKE ${p}
+      OR COALESCE(e.reason, '') ILIKE ${p}
+      OR COALESCE(cs.title, '') ILIKE ${p}
+      OR COALESCE(lc.title, '') ILIKE ${p}
+    )`);
+  }
+
+  const safeLimit = Math.min(Math.max(Number(limit) || 200, 1), 500);
+  const limitParam = add(safeLimit);
+  const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
+
+  const res = await db.query(
+    `SELECT e.*,
+            u_a.username AS actor_username,
+            COALESCE(sp_a.full_name, u_a.username) AS actor_name,
+            u_t.username AS target_username,
+            COALESCE(sp_t.full_name, u_t.username) AS target_teacher_name,
+            cs.title AS session_title,
+            cs.start_time AS session_start_time,
+            lc.title AS class_title
+     FROM teacher_face_verification_events e
+     LEFT JOIN users u_a ON u_a.id = e.actor_user_id
+     LEFT JOIN student_profiles sp_a ON sp_a.user_id = u_a.id
+     LEFT JOIN users u_t ON u_t.id = e.target_teacher_id
+     LEFT JOIN student_profiles sp_t ON sp_t.user_id = u_t.id
+     LEFT JOIN class_sessions cs ON cs.id = e.session_id
+     LEFT JOIN live_classes lc ON lc.id = cs.live_class_id
+     ${whereSql}
+     ORDER BY e.created_at DESC, e.id DESC
+     LIMIT ${limitParam}`,
+    params,
+  );
+
+  const events = await Promise.all(
+    res.rows.map(async (row) => ({
+      id: Number(row.id),
+      eventType: row.event_type,
+      isTest: Boolean(row.is_test),
+      actorUserId: row.actor_user_id ? Number(row.actor_user_id) : null,
+      actorName: row.actor_name || row.actor_username || "Hệ thống",
+      targetTeacherId: row.target_teacher_id ? Number(row.target_teacher_id) : null,
+      targetTeacherName: row.target_teacher_name || row.target_username || "—",
+      sessionId: row.session_id ? Number(row.session_id) : null,
+      sessionTitle: row.session_title || null,
+      classTitle: row.class_title || null,
+      provider: row.provider,
+      awsRegion: row.aws_region || null,
+      livenessSessionId: row.liveness_session_id || null,
+      passed: Boolean(row.passed),
+      livenessPassed: row.liveness_passed === null ? null : Boolean(row.liveness_passed),
+      livenessConfidence: row.liveness_confidence != null ? Number(row.liveness_confidence) : null,
+      faceMatched: row.face_matched === null ? null : Boolean(row.face_matched),
+      faceSimilarity: row.face_similarity != null ? Number(row.face_similarity) : null,
+      reason: row.reason || "",
+      latencyMs: row.latency_ms != null ? Number(row.latency_ms) : null,
+      photoUrl: includePhotoUrls && row.photo_r2_key ? await getPrivateFacePreviewUrl(row.photo_r2_key) : null,
+      awsLivenessChecks: Number(row.aws_liveness_checks || 0),
+      awsCompareFacesCalls: Number(row.aws_compare_faces_calls || 0),
+      awsDetectFacesCalls: Number(row.aws_detect_faces_calls || 0),
+      estimatedCostUsd: Number(row.estimated_cost_usd || 0),
+      ipAddress: row.ip_address || null,
+      createdAt: row.created_at,
+    })),
+  );
+
+  const summary = {
+    total: events.length,
+    passed: events.filter((e) => e.passed).length,
+    failed: events.filter((e) => !e.passed).length,
+    adminTestCount: events.filter((e) => e.isTest || e.eventType === "admin_test").length,
+    realCheckCount: events.filter((e) => !e.isTest && (e.eventType === "check_in" || e.eventType === "check_out")).length,
+    totalCostUsd: Number(events.reduce((s, e) => s + Number(e.estimatedCostUsd || 0), 0).toFixed(6)),
+  };
+
+  return { events, summary };
+};
+
+export const getAdminAwsAttendanceCostReport = async (
+  { from = null, to = null, teacherId = null } = {},
+  db = { query: defaultQuery },
+) => {
+  const awsStatus = getPublicAwsRekognitionStatus();
+  const pricing = getAwsRekognitionPricing(awsStatus.region);
+  const { fromIso, toIso } = toVnDateRangeUtc(from, to);
+
+  // 1. Pull metered rows from teacher_face_verification_events (migration 092+)
+  const { events } = await listAdminFaceVerificationEvents(
+    { from, to, teacherId, limit: 500, includePhotoUrls: false },
+    db,
+  );
+
+  const recordedLivenessIds = new Set(
+    events.map((e) => e.livenessSessionId).filter(Boolean),
+  );
+
+  // 2. Backfill historical AWS / WebAuthn check-ins/outs from teacher_session_attendance
+  //    that occurred before migration 092 (without double-counting any event already in events).
+  const legacyEntries = [];
+  try {
+    const attParams = [];
+    const attWhere = [];
+    const add = (val) => {
+      attParams.push(val);
+      return `$${attParams.length}`;
+    };
+    if (teacherId && Number.isFinite(Number(teacherId)) && Number(teacherId) > 0) {
+      attWhere.push(`tsa.teacher_id = ${add(Number(teacherId))}`);
+    }
+    const whereSql = attWhere.length ? `WHERE ${attWhere.join(" AND ")}` : "";
+    const attRes = await db.query(
+      `SELECT tsa.teacher_id, tsa.session_id,
+              COALESCE(sp.full_name, u.username) AS teacher_name,
+              tsa.check_in_at, tsa.check_in_provider, tsa.check_in_liveness_session_id,
+              tsa.check_out_at, tsa.check_out_provider, tsa.check_out_liveness_session_id
+       FROM teacher_session_attendance tsa
+       JOIN users u ON u.id = tsa.teacher_id
+       LEFT JOIN student_profiles sp ON sp.user_id = u.id
+       ${whereSql}`,
+      attParams,
+    );
+
+    const fromMs = fromIso ? new Date(fromIso).getTime() : null;
+    const toMs = toIso ? new Date(toIso).getTime() : null;
+    const pushLegacy = (row, kind, at, prov, sessId) => {
+      if (!at) return;
+      const ms = new Date(at).getTime();
+      if (!Number.isFinite(ms)) return;
+      if (fromMs !== null && ms < fromMs) return;
+      if (toMs !== null && ms > toMs) return;
+      if (sessId && recordedLivenessIds.has(sessId)) return;
+
+      const p = String(prov || "aws_streaming_liveness");
+      const isWebAuthn = p === "device_webauthn";
+      const isManualOrMock = p === "manual" || p === "mock";
+      const isActiveChal = p.includes("active_challenge");
+      const livenessChecks = !isWebAuthn && !isManualOrMock && !isActiveChal ? 1 : 0;
+      const compareCalls = !isWebAuthn && !isManualOrMock ? (isActiveChal ? 2 : 1) : 0;
+      const detectCalls = isActiveChal ? 2 : 0;
+      const costUsd = estimateAwsVerificationCostUsd({
+        region: awsStatus.region,
+        livenessChecks,
+        compareFacesCalls: compareCalls,
+        detectFacesCalls: detectCalls,
+      });
+
+      legacyEntries.push({
+        id: null,
+        eventType: kind,
+        isTest: false,
+        actorUserId: Number(row.teacher_id),
+        actorName: row.teacher_name,
+        targetTeacherId: Number(row.teacher_id),
+        targetTeacherName: row.teacher_name,
+        sessionId: Number(row.session_id),
+        provider: p,
+        awsRegion: awsStatus.region,
+        livenessSessionId: sessId || null,
+        passed: true,
+        awsLivenessChecks: livenessChecks,
+        awsCompareFacesCalls: compareCalls,
+        awsDetectFacesCalls: detectCalls,
+        estimatedCostUsd: costUsd,
+        createdAt: at,
+        isLegacyBackfill: true,
+      });
+    };
+
+    for (const row of attRes.rows) {
+      pushLegacy(row, "check_in", row.check_in_at, row.check_in_provider, row.check_in_liveness_session_id);
+      pushLegacy(row, "check_out", row.check_out_at, row.check_out_provider, row.check_out_liveness_session_id);
+    }
+  } catch {
+    // Ignore if table unavailable
+  }
+
+  const allEntries = [...events, ...legacyEntries].sort(
+    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+  );
+
+  let totalCostUsd = 0;
+  let realCheckCostUsd = 0;
+  let adminTestCostUsd = 0;
+  let enrollmentCostUsd = 0;
+  let livenessChecks = 0;
+  let compareFacesCalls = 0;
+  let detectFacesCalls = 0;
+  let realCheckEvents = 0;
+  let adminTestEvents = 0;
+  let enrollmentEvents = 0;
+  let webauthnFreeEvents = 0;
+
+  const byDayMap = new Map();
+  const byPersonMap = new Map();
+
+  for (const item of allEntries) {
+    const cost = Number(item.estimatedCostUsd || 0);
+    const liv = Number(item.awsLivenessChecks || 0);
+    const cmp = Number(item.awsCompareFacesCalls || 0);
+    const det = Number(item.awsDetectFacesCalls || 0);
+    const isWebAuthn = item.provider === "device_webauthn";
+    const isTest = Boolean(item.isTest || item.eventType === "admin_test");
+    const isEnroll = item.eventType === "enrollment";
+
+    totalCostUsd += cost;
+    livenessChecks += liv;
+    compareFacesCalls += cmp;
+    detectFacesCalls += det;
+
+    if (isWebAuthn) webauthnFreeEvents += 1;
+    if (isTest) {
+      adminTestEvents += 1;
+      adminTestCostUsd += cost;
+    } else if (isEnroll) {
+      enrollmentEvents += 1;
+      enrollmentCostUsd += cost;
+    } else {
+      realCheckEvents += 1;
+      realCheckCostUsd += cost;
+    }
+
+    const vnDay = new Date(new Date(item.createdAt).getTime() + 7 * 3600 * 1000).toISOString().slice(0, 10);
+    if (!byDayMap.has(vnDay)) {
+      byDayMap.set(vnDay, {
+        date: vnDay,
+        realScans: 0,
+        testScans: 0,
+        webauthnScans: 0,
+        livenessChecks: 0,
+        compareFacesCalls: 0,
+        detectFacesCalls: 0,
+        costUsd: 0,
+      });
+    }
+    const dayRow = byDayMap.get(vnDay);
+    if (isTest) dayRow.testScans += 1;
+    else if (!isEnroll) dayRow.realScans += 1;
+    if (isWebAuthn) dayRow.webauthnScans += 1;
+    dayRow.livenessChecks += liv;
+    dayRow.compareFacesCalls += cmp;
+    dayRow.detectFacesCalls += det;
+    dayRow.costUsd = Number((dayRow.costUsd + cost).toFixed(6));
+
+    const personKey = String(item.targetTeacherId || item.actorUserId || "unknown");
+    const personName = item.targetTeacherName && item.targetTeacherName !== "—"
+      ? item.targetTeacherName
+      : (item.actorName || "Không xác định");
+    if (!byPersonMap.has(personKey)) {
+      byPersonMap.set(personKey, {
+        userId: item.targetTeacherId || item.actorUserId || null,
+        name: personName,
+        realScans: 0,
+        testScans: 0,
+        enrollmentScans: 0,
+        webauthnScans: 0,
+        livenessChecks: 0,
+        compareFacesCalls: 0,
+        detectFacesCalls: 0,
+        costUsd: 0,
+      });
+    }
+    const pRow = byPersonMap.get(personKey);
+    if (isTest) pRow.testScans += 1;
+    else if (isEnroll) pRow.enrollmentScans += 1;
+    else pRow.realScans += 1;
+    if (isWebAuthn) pRow.webauthnScans += 1;
+    pRow.livenessChecks += liv;
+    pRow.compareFacesCalls += cmp;
+    pRow.detectFacesCalls += det;
+    pRow.costUsd = Number((pRow.costUsd + cost).toFixed(6));
+  }
+
+  const savedByWebAuthnUsd = Number((webauthnFreeEvents * pricing.perScanAwsUsd).toFixed(6));
+  const activeDays = Math.max(1, byDayMap.size);
+  const projectedMonthlyCostUsd = Number(((totalCostUsd / activeDays) * 30).toFixed(4));
+
+  return {
+    generatedAt: new Date().toISOString(),
+    period: { from: from || null, to: to || null },
+    aws: awsStatus,
+    pricing,
+    summary: {
+      totalEvents: allEntries.length,
+      realCheckEvents,
+      adminTestEvents,
+      enrollmentEvents,
+      webauthnFreeEvents,
+      livenessChecks,
+      compareFacesCalls,
+      detectFacesCalls,
+      totalAwsApiCalls: livenessChecks + compareFacesCalls + detectFacesCalls,
+      totalCostUsd: Number(totalCostUsd.toFixed(6)),
+      realCheckCostUsd: Number(realCheckCostUsd.toFixed(6)),
+      adminTestCostUsd: Number(adminTestCostUsd.toFixed(6)),
+      enrollmentCostUsd: Number(enrollmentCostUsd.toFixed(6)),
+      savedByWebAuthnUsd,
+      projectedMonthlyCostUsd,
+    },
+    byDay: [...byDayMap.values()].sort((a, b) => b.date.localeCompare(a.date)),
+    byPerson: [...byPersonMap.values()].sort((a, b) => b.costUsd - a.costUsd || b.realScans - a.realScans),
+    recentEvents: allEntries.slice(0, 60),
   };
 };
