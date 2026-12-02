@@ -414,7 +414,7 @@ function AppContent() {
 
   if (isVideoCoursePage) {
     return (
-      <div className="min-h-screen bg-[#f8fafc] dark:bg-slate-950">
+      <div className="min-h-screen bg-slate-50 dark:bg-slate-950">
         <GlobalToaster />
         <AppRoutes pathname={pathname} />
         <PwaInstallPrompt />
@@ -467,10 +467,10 @@ function AppContent() {
   }
 
   return (
-    <div className="flex flex-col min-h-screen">
+    <div className="flex flex-col min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
       {!isAdminPage && <Navbar />}
       <GlobalToaster />
-      <main className={`flex-grow ${isAdminPage ? "" : "pt-16 xl:pt-[108px]"}`}>
+      <main className={`flex-grow ${isAdminPage ? "" : "pt-16"}`}>
         <AppRoutes pathname={pathname} />
       </main>
       {!isAdminPage && <Footer />}

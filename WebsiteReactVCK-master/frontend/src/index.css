@@ -6,8 +6,8 @@
 
 :root {
   font-family: 'Be Vietnam Pro', Inter, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  color: #142f42;
-  background: #cce4f7;
+  color: #0f172a;
+  background: #f8fafc;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -51,27 +51,20 @@ html.assessment-mode.dark body {
 }
 
 /* ==========================================================================
-   MOLYCOURSE - MONET IMPRESSION SUNRISE LIGHT THEME (PALE SEA-BLUE)
-   Giao diện sáng: Xanh nước biển nhạt dịu mát, không bị chói trắng
-   Khi chuyển Dark mode (.dark), giữ nguyên 100% giao diện nền tối ban đầu.
+   MOLY COURSE - UNIFIED EDTECH GLOBAL CANVAS (CLEAN SLATE LIGHT & DARK)
    ========================================================================== */
 
 body {
   margin: 0;
   min-width: 320px;
   min-height: 100vh;
-  background-color: #cce4f7;
-  background-image: linear-gradient(rgba(222, 241, 255, 0.02), rgba(237, 246, 252, 0.12)), var(--csca-loading-wallpaper, url('/student-campus-spring.webp'));
-  background-size: cover;
-  background-position: center top;
-  background-attachment: fixed;
-  background-repeat: no-repeat;
-  color: #142f42;
+  background-color: #f8fafc;
+  color: #0f172a;
 }
 
 html.dark body,
 .dark body {
-  background-color: #030712 !important;
+  background-color: #020617 !important;
   background-image: none !important;
   color: #f8fafc !important;
 }
@@ -94,7 +87,7 @@ a {
   }
 
   ::selection {
-    @apply bg-sky-200 text-sky-950;
+    @apply bg-blue-100 text-blue-950 dark:bg-blue-500/30 dark:text-blue-100;
   }
 
   ::-webkit-scrollbar {
@@ -102,29 +95,29 @@ a {
   }
 
   ::-webkit-scrollbar-track {
-    @apply bg-[#d3e8f8] dark:bg-gray-800;
+    @apply bg-[#f1f5f9] dark:bg-slate-900;
   }
 
   ::-webkit-scrollbar-thumb {
-    @apply rounded-full bg-[#8bc4e8] dark:bg-gray-600;
+    @apply rounded-full bg-[#cbd5e1] dark:bg-slate-700;
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    @apply bg-[#5a9ec9] dark:bg-gray-500;
+    @apply bg-[#94a3b8] dark:bg-slate-600;
   }
 }
 
 @layer components {
   .btn-primary {
-    @apply rounded-xl bg-[#2b76a4] px-4 py-2 font-bold text-white shadow-md shadow-[#2b76a4]/25 transition-all hover:bg-[#205b80] focus:outline-none focus-visible:ring-4 focus-visible:ring-[#c5e2f3];
+    @apply rounded-xl bg-blue-700 px-4 py-2 font-bold text-white shadow-sm shadow-blue-700/20 transition-all hover:bg-blue-800 focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-500/20 dark:bg-blue-600 dark:hover:bg-blue-500;
   }
 
   .btn-secondary {
-    @apply rounded-xl bg-[#d8ecf9] px-4 py-2 text-[#142f42] font-semibold transition-colors hover:bg-[#bfe0f5] dark:bg-gray-700 dark:text-white dark:hover:bg-gray-600;
+    @apply rounded-xl border border-slate-200 bg-white px-4 py-2 font-semibold text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700;
   }
 
   .input-primary {
-    @apply rounded-xl border border-[#9ecde9] px-4 py-2 focus:border-transparent focus:ring-2 focus:ring-[#2b76a4] dark:border-gray-600 dark:bg-gray-700 dark:text-white;
+    @apply rounded-xl border border-slate-300 bg-white px-4 py-2 text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-500/20 dark:border-slate-700 dark:bg-slate-900 dark:text-white dark:focus:border-blue-500;
   }
 }
 
@@ -158,20 +151,20 @@ a {
 
 .feedback-marquee-mask::before {
   top: 0;
-  background: linear-gradient(to bottom, #d8ecf9, transparent);
+  background: linear-gradient(to bottom, #f8fafc, transparent);
 }
 
 .feedback-marquee-mask::after {
   bottom: 0;
-  background: linear-gradient(to top, #cde5f7, transparent);
+  background: linear-gradient(to top, #f8fafc, transparent);
 }
 
 .dark .feedback-marquee-mask::before {
-  background: linear-gradient(to bottom, #030712, transparent);
+  background: linear-gradient(to bottom, #020617, transparent);
 }
 
 .dark .feedback-marquee-mask::after {
-  background: linear-gradient(to top, #1f0a0b, transparent);
+  background: linear-gradient(to top, #020617, transparent);
 }
 
 .feedback-marquee {
@@ -220,20 +213,20 @@ a {
 }
 
 /* ==========================================================================
-   TOÀN BỘ HỆ THỐNG LMS: STUDENT, TEACHER, ADMIN & PUBLIC TRONG LIGHT MODE
-   Tông xanh nước biển nhạt (Pale Sea-Blue Glassmorphism), loại bỏ hoàn toàn màu trắng chói
+   SCOPED LMS LIGHT MODE: STUDENT, TEACHER & ADMIN LMS ONLY
+   Tông xanh nước biển nhạt (Pale Sea-Blue Glassmorphism) chỉ áp dụng trong
+   .student-lms / .teacher-lms / .admin-lms để không ảnh hưởng trang công khai.
    ========================================================================== */
 
-/* 1. Nền trong suốt để lộ lớp nền xanh biển dịu mắt */
-html:not(.dark):not(.assessment-mode) .student-lms,
-html:not(.dark):not(.assessment-mode) [class*="bg-[#f6f9fd]"],
-html:not(.dark):not(.assessment-mode) main {
+/* 1. Nền trong suốt bên trong LMS để lộ lớp nền wallpaper dịu mắt */
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) [class*="bg-[#f6f9fd]"],
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) main {
   background-color: transparent !important;
 }
 
-/* 2. Header & Navbar toàn hệ thống (Kính mờ xanh nước biển nhạt) */
-html:not(.dark):not(.assessment-mode) header,
-html:not(.dark):not(.assessment-mode) nav:not([aria-label="Breadcrumb"]):not(.teacher-mobile-bottom-nav):not(.student-mobile-bottom-nav) {
+/* 2. Header & Navbar trong LMS (Kính mờ xanh nước biển nhạt) */
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) header,
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) nav:not([aria-label="Breadcrumb"]):not(.teacher-mobile-bottom-nav):not(.student-mobile-bottom-nav) {
   background-color: rgba(222, 239, 251, 0.92) !important;
   backdrop-filter: blur(16px) !important;
   -webkit-backdrop-filter: blur(16px) !important;
@@ -241,7 +234,7 @@ html:not(.dark):not(.assessment-mode) nav:not([aria-label="Breadcrumb"]):not(.te
   box-shadow: 0 4px 20px rgba(20, 47, 66, 0.06) !important;
 }
 
-/* 3. Khắc phục triệt để lỗi "khấc ở navba": Breadcrumbs luôn trong suốt, không có viền hộp navbar */
+/* 3. Khắc phục triệt để lỗi "khấc ở navbar": Breadcrumbs luôn trong suốt, không có viền hộp navbar */
 html:not(.dark):not(.assessment-mode) nav[aria-label="Breadcrumb"],
 nav[aria-label="Breadcrumb"] {
   background: transparent !important;
@@ -252,99 +245,95 @@ nav[aria-label="Breadcrumb"] {
   -webkit-backdrop-filter: none !important;
 }
 
-/* 4. Sidebar toàn hệ thống (Student, Teacher, Admin) */
-html:not(.dark):not(.assessment-mode) aside {
+/* 4. Sidebar trong LMS (Student, Teacher, Admin) */
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) aside {
   background-color: rgba(226, 242, 252, 0.94) !important;
   backdrop-filter: blur(16px) !important;
   -webkit-backdrop-filter: blur(16px) !important;
   border-color: rgba(148, 196, 228, 0.75) !important;
 }
 
-/* 5. Thẻ nội dung & Containers (Cards, Bảng biểu, Khung bài giảng) - Nền xanh nước biển nhạt êm mắt */
-/* Lưu ý: Chỉ áp dụng cho thẻ chứa (containers), KHÔNG áp dụng cho buttons, links hoặc pills để tránh mất độ tương phản */
-html:not(.dark):not(.assessment-mode) section.bg-white,
-html:not(.dark):not(.assessment-mode) article.bg-white,
-html:not(.dark):not(.assessment-mode) footer,
-html:not(.dark):not(.assessment-mode) .student-lms [class~="bg-white"]:not(button):not(a):not(input):not(select):not(textarea):not([class*="bg-gradient-"] *),
-html:not(.dark):not(.assessment-mode) main [class~="bg-white"]:not(button):not(a):not(input):not(select):not(textarea):not([class*="bg-gradient-"] *),
-html:not(.dark):not(.assessment-mode) div.bg-white:not(button):not(a):not(input):not(select):not(textarea):not([class*="bg-gradient-"] *) {
+/* 5. Thẻ nội dung & Containers trong LMS (Cards, Bảng biểu, Khung bài giảng) */
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) section.bg-white,
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) article.bg-white,
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) footer,
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) [class~="bg-white"]:not(button):not(a):not(input):not(select):not(textarea):not([class*="bg-gradient-"] *),
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) div.bg-white:not(button):not(a):not(input):not(select):not(textarea):not([class*="bg-gradient-"] *) {
   background-color: rgba(232, 244, 252, 0.92) !important;
   backdrop-filter: blur(12px) !important;
   -webkit-backdrop-filter: blur(12px) !important;
   border-color: rgba(158, 202, 230, 0.7) !important;
 }
 
-/* 6. Hero Banners & Hộp thông tin Gradient (Admin, Giáo viên, Học viên) */
-/* Hòa âm với bức tranh Claude Monet (Impression, Sunrise): sắc xanh biển sâu (Maritime Navy) dịu mắt */
-html:not(.dark):not(.assessment-mode) [class*="bg-gradient-to-"][class~="from-blue-600"]:not([class*="dark:from-"]),
-html:not(.dark):not(.assessment-mode) [class*="bg-gradient-to-"][class*="from-indigo-"]:not([class*="dark:from-"]),
-html:not(.dark):not(.assessment-mode) [class*="bg-gradient-to-"][class~="from-slate-900"]:not([class*="dark:from-"]),
-html:not(.dark):not(.assessment-mode) [class*="bg-gradient-to-"][class~="from-slate-950"]:not([class*="dark:from-"]),
-html:not(.dark):not(.assessment-mode) [class~="from-blue-600"][class~="to-indigo-800"]:not([class*="dark:from-"]),
-html:not(.dark):not(.assessment-mode) [class~="from-blue-600"][class~="to-violet-600"]:not([class*="dark:from-"]) {
+/* 6. Hero Banners & Hộp thông tin Gradient trong LMS */
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) [class*="bg-gradient-to-"][class~="from-blue-600"]:not([class*="dark:from-"]),
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) [class*="bg-gradient-to-"][class*="from-indigo-"]:not([class*="dark:from-"]),
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) [class*="bg-gradient-to-"][class~="from-slate-900"]:not([class*="dark:from-"]),
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) [class*="bg-gradient-to-"][class~="from-slate-950"]:not([class*="dark:from-"]),
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) [class~="from-blue-600"][class~="to-indigo-800"]:not([class*="dark:from-"]),
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) [class~="from-blue-600"][class~="to-violet-600"]:not([class*="dark:from-"]) {
   background-image: linear-gradient(135deg, #163e59 0%, #1e5277 50%, #296d96 100%) !important;
   border-color: rgba(148, 196, 228, 0.6) !important;
   color: #ffffff !important;
   box-shadow: 0 12px 30px rgba(22, 62, 89, 0.2) !important;
 }
 
-/* Chữ trong Hero Banner tối màu: trắng sáng rõ ràng */
-html:not(.dark):not(.assessment-mode) [class*="from-indigo-"]:not([class*="dark:from-"]) h1,
-html:not(.dark):not(.assessment-mode) [class*="from-indigo-"]:not([class*="dark:from-"]) h2,
-html:not(.dark):not(.assessment-mode) [class*="from-indigo-"]:not([class*="dark:from-"]) h3,
-html:not(.dark):not(.assessment-mode) [class~="from-slate-900"]:not([class*="dark:from-"]) h1,
-html:not(.dark):not(.assessment-mode) [class~="from-slate-900"]:not([class*="dark:from-"]) h2,
-html:not(.dark):not(.assessment-mode) [class~="from-slate-900"]:not([class*="dark:from-"]) h3,
-html:not(.dark):not(.assessment-mode) [class~="from-slate-950"]:not([class*="dark:from-"]) h1,
-html:not(.dark):not(.assessment-mode) [class~="from-slate-950"]:not([class*="dark:from-"]) h2,
-html:not(.dark):not(.assessment-mode) [class~="from-slate-950"]:not([class*="dark:from-"]) h3 {
+/* Chữ trong Hero Banner tối màu của LMS */
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) [class*="from-indigo-"]:not([class*="dark:from-"]) h1,
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) [class*="from-indigo-"]:not([class*="dark:from-"]) h2,
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) [class*="from-indigo-"]:not([class*="dark:from-"]) h3,
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) [class~="from-slate-900"]:not([class*="dark:from-"]) h1,
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) [class~="from-slate-900"]:not([class*="dark:from-"]) h2,
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) [class~="from-slate-900"]:not([class*="dark:from-"]) h3,
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) [class~="from-slate-950"]:not([class*="dark:from-"]) h1,
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) [class~="from-slate-950"]:not([class*="dark:from-"]) h2,
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) [class~="from-slate-950"]:not([class*="dark:from-"]) h3 {
   color: #ffffff !important;
 }
 
-html:not(.dark):not(.assessment-mode) [class*="from-indigo-"]:not([class*="dark:from-"]) p,
-html:not(.dark):not(.assessment-mode) [class~="from-slate-900"]:not([class*="dark:from-"]) p,
-html:not(.dark):not(.assessment-mode) [class~="from-slate-950"]:not([class*="dark:from-"]) p {
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) [class*="from-indigo-"]:not([class*="dark:from-"]) p,
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) [class~="from-slate-900"]:not([class*="dark:from-"]) p,
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) [class~="from-slate-950"]:not([class*="dark:from-"]) p {
   color: #d1e7f6 !important;
 }
 
-/* 7. Nút bấm & Huy hiệu BÊN TRONG Hero Banners (Giải quyết triệt để lỗi nút sáng chói khó nhìn) */
-/* 7.1. Nút hành động chính màu trắng (Solid White CTA): Vào lớp học, Vào phòng dạy, Tạo lịch... */
-html:not(.dark):not(.assessment-mode) [class*="bg-gradient-"] button.bg-white,
-html:not(.dark):not(.assessment-mode) [class*="bg-gradient-"] a.bg-white,
-html:not(.dark):not(.assessment-mode) [class*="bg-gradient-"] [class~="bg-white"]:is(button, a) {
+/* 7. Nút bấm & Huy hiệu BÊN TRONG Hero Banners của LMS */
+/* 7.1. Nút hành động chính màu trắng (Solid White CTA) */
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) [class*="bg-gradient-"] button.bg-white,
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) [class*="bg-gradient-"] a.bg-white,
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) [class*="bg-gradient-"] [class~="bg-white"]:is(button, a) {
   background-color: #ffffff !important;
   color: #142f42 !important;
   font-weight: 800 !important;
   border: 1px solid rgba(255, 255, 255, 0.95) !important;
   box-shadow: 0 4px 14px rgba(10, 30, 50, 0.25) !important;
 }
-html:not(.dark):not(.assessment-mode) [class*="bg-gradient-"] button.bg-white:hover,
-html:not(.dark):not(.assessment-mode) [class*="bg-gradient-"] a.bg-white:hover,
-html:not(.dark):not(.assessment-mode) [class*="bg-gradient-"] [class~="bg-white"]:is(button, a):hover {
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) [class*="bg-gradient-"] button.bg-white:hover,
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) [class*="bg-gradient-"] a.bg-white:hover,
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) [class*="bg-gradient-"] [class~="bg-white"]:is(button, a):hover {
   background-color: #edf6fd !important;
   color: #0f2636 !important;
 }
 
-/* 7.2. Nút CTA màu vàng/amber trong banner ("Xem chi tiết buổi học") */
-html:not(.dark):not(.assessment-mode) [class*="bg-gradient-"] a[class*="bg-amber-"],
-html:not(.dark):not(.assessment-mode) [class*="bg-gradient-"] button[class*="bg-amber-"] {
+/* 7.2. Nút CTA màu vàng/amber trong banner LMS */
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) [class*="bg-gradient-"] a[class*="bg-amber-"],
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) [class*="bg-gradient-"] button[class*="bg-amber-"] {
   background-color: #f59e0b !important;
   color: #142f42 !important;
   font-weight: 800 !important;
   border: 1px solid rgba(245, 158, 11, 0.5) !important;
   box-shadow: 0 4px 14px rgba(245, 158, 11, 0.28) !important;
 }
-html:not(.dark):not(.assessment-mode) [class*="bg-gradient-"] a[class*="bg-amber-"]:hover,
-html:not(.dark):not(.assessment-mode) [class*="bg-gradient-"] button[class*="bg-amber-"]:hover {
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) [class*="bg-gradient-"] a[class*="bg-amber-"]:hover,
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) [class*="bg-gradient-"] button[class*="bg-amber-"]:hover {
   background-color: #fbbf24 !important;
   color: #0d2130 !important;
 }
 
-/* 7.3. Nút bấm kính mờ bán trong suốt (Google Calendar, Tải .ics, Điểm danh, Lịch lớp, Ma Trận Quyền...) */
-/* Sử dụng Dark-Glass nền xanh đậm mờ + viền sáng + chữ trắng tương phản hoàn hảo */
-html:not(.dark):not(.assessment-mode) [class*="bg-gradient-"] [class*="bg-white/"]:is(button, a),
-html:not(.dark):not(.assessment-mode) [class*="bg-gradient-"] button[class*="bg-white/"],
-html:not(.dark):not(.assessment-mode) [class*="bg-gradient-"] a[class*="bg-white/"] {
+/* 7.3. Nút bấm kính mờ bán trong suốt trong banner LMS */
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) [class*="bg-gradient-"] [class*="bg-white/"]:is(button, a),
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) [class*="bg-gradient-"] button[class*="bg-white/"],
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) [class*="bg-gradient-"] a[class*="bg-white/"] {
   background-color: rgba(10, 32, 54, 0.55) !important;
   color: #ffffff !important;
   border: 1px solid rgba(255, 255, 255, 0.4) !important;
@@ -353,171 +342,171 @@ html:not(.dark):not(.assessment-mode) [class*="bg-gradient-"] a[class*="bg-white
   font-weight: 600 !important;
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3) !important;
 }
-html:not(.dark):not(.assessment-mode) [class*="bg-gradient-"] [class*="bg-white/"]:is(button, a):hover,
-html:not(.dark):not(.assessment-mode) [class*="bg-gradient-"] button[class*="bg-white/"]:hover,
-html:not(.dark):not(.assessment-mode) [class*="bg-gradient-"] a[class*="bg-white/"]:hover {
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) [class*="bg-gradient-"] [class*="bg-white/"]:is(button, a):hover,
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) [class*="bg-gradient-"] button[class*="bg-white/"]:hover,
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) [class*="bg-gradient-"] a[class*="bg-white/"]:hover {
   background-color: rgba(10, 32, 54, 0.8) !important;
   border-color: rgba(255, 255, 255, 0.75) !important;
   color: #ffffff !important;
 }
-html:not(.dark):not(.assessment-mode) [class*="bg-gradient-"] [class*="bg-white/"]:is(button, a) svg {
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) [class*="bg-gradient-"] [class*="bg-white/"]:is(button, a) svg {
   color: #ffffff !important;
   stroke: #ffffff !important;
 }
 
-/* 7.4. Huy hiệu thông tin (Pills / Badges) trong Banner: "Không gian buổi học", "Phòng mở trước 15 phút", "Buổi dạy tiếp theo"... */
-html:not(.dark):not(.assessment-mode) [class*="bg-gradient-"] span[class*="bg-white/"],
-html:not(.dark):not(.assessment-mode) [class*="bg-gradient-"] div[class*="bg-white/"]:not(:is(button, a)) {
+/* 7.4. Huy hiệu thông tin (Pills / Badges) trong Banner LMS */
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) [class*="bg-gradient-"] span[class*="bg-white/"],
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) [class*="bg-gradient-"] div[class*="bg-white/"]:not(:is(button, a)) {
   background-color: rgba(10, 32, 54, 0.5) !important;
   color: #ffffff !important;
   border: 1px solid rgba(255, 255, 255, 0.35) !important;
   backdrop-filter: blur(6px) !important;
   -webkit-backdrop-filter: blur(6px) !important;
 }
-html:not(.dark):not(.assessment-mode) [class*="bg-gradient-"] span[class*="bg-white/"] svg {
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) [class*="bg-gradient-"] span[class*="bg-white/"] svg {
   color: #ffffff !important;
   stroke: #ffffff !important;
 }
 
-/* 8. Nút bấm trên các thẻ nội dung thông thường (Admin, Giáo viên, Học viên) */
-/* 8.1. Nút màu trắng nổi trên nền thẻ xanh biển: viền biển đậm, chữ navy rõ nét */
-html:not(.dark):not(.assessment-mode) button.bg-white:not([class*="bg-gradient-"] *),
-html:not(.dark):not(.assessment-mode) a.bg-white:not([class*="bg-gradient-"] *),
-html:not(.dark):not(.assessment-mode) [class~="bg-white"]:is(button, a):not([class*="bg-gradient-"] *) {
+/* 8. Nút bấm trên các thẻ nội dung thông thường trong LMS */
+/* 8.1. Nút màu trắng nổi trên nền thẻ xanh biển */
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) button.bg-white:not([class*="bg-gradient-"] *),
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) a.bg-white:not([class*="bg-gradient-"] *),
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) [class~="bg-white"]:is(button, a):not([class*="bg-gradient-"] *) {
   background-color: #ffffff !important;
   color: #142f42 !important;
   border: 1px solid rgba(148, 196, 228, 0.8) !important;
   box-shadow: 0 2px 6px rgba(20, 47, 66, 0.06) !important;
 }
-html:not(.dark):not(.assessment-mode) button.bg-white:not([class*="bg-gradient-"] *):hover,
-html:not(.dark):not(.assessment-mode) a.bg-white:not([class*="bg-gradient-"] *):hover,
-html:not(.dark):not(.assessment-mode) [class~="bg-white"]:is(button, a):not([class*="bg-gradient-"] *):hover {
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) button.bg-white:not([class*="bg-gradient-"] *):hover,
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) a.bg-white:not([class*="bg-gradient-"] *):hover,
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) [class~="bg-white"]:is(button, a):not([class*="bg-gradient-"] *):hover {
   background-color: #edf6fd !important;
   border-color: #2b76a4 !important;
   color: #205b80 !important;
 }
 
-/* 8.2. Nút bấm phụ (Secondary / Gray / Slate-100): Làm mới, Hủy, Xem thêm... */
-html:not(.dark):not(.assessment-mode) button[class~="bg-slate-100"]:not([class*="bg-white"]):not([class*="bg-[#"]),
-html:not(.dark):not(.assessment-mode) button[class~="bg-gray-100"]:not([class*="bg-white"]):not([class*="bg-[#"]),
-html:not(.dark):not(.assessment-mode) a[class~="bg-slate-100"]:not([class*="bg-white"]):not([class*="bg-[#"]),
-html:not(.dark):not(.assessment-mode) a[class~="bg-gray-100"]:not([class*="bg-white"]):not([class*="bg-[#"]),
-html:not(.dark):not(.assessment-mode) .btn-secondary {
+/* 8.2. Nút bấm phụ (Secondary / Gray / Slate-100) trong LMS */
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) button[class~="bg-slate-100"]:not([class*="bg-white"]):not([class*="bg-[#"]),
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) button[class~="bg-gray-100"]:not([class*="bg-white"]):not([class*="bg-[#"]),
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) a[class~="bg-slate-100"]:not([class*="bg-white"]):not([class*="bg-[#"]),
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) a[class~="bg-gray-100"]:not([class*="bg-white"]):not([class*="bg-[#"]),
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) .btn-secondary {
   background-color: rgba(214, 235, 250, 0.9) !important;
   color: #142f42 !important;
   border: 1px solid rgba(158, 202, 230, 0.7) !important;
 }
-html:not(.dark):not(.assessment-mode) button[class~="bg-slate-100"]:not([class*="bg-white"]):not([class*="bg-[#"]):hover,
-html:not(.dark):not(.assessment-mode) button[class~="bg-gray-100"]:not([class*="bg-white"]):not([class*="bg-[#"]):hover,
-html:not(.dark):not(.assessment-mode) a[class~="bg-slate-100"]:not([class*="bg-white"]):not([class*="bg-[#"]):hover,
-html:not(.dark):not(.assessment-mode) a[class~="bg-gray-100"]:not([class*="bg-white"]):not([class*="bg-[#"]):hover,
-html:not(.dark):not(.assessment-mode) .btn-secondary:hover {
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) button[class~="bg-slate-100"]:not([class*="bg-white"]):not([class*="bg-[#"]):hover,
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) button[class~="bg-gray-100"]:not([class*="bg-white"]):not([class*="bg-[#"]):hover,
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) a[class~="bg-slate-100"]:not([class*="bg-white"]):not([class*="bg-[#"]):hover,
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) a[class~="bg-gray-100"]:not([class*="bg-white"]):not([class*="bg-[#"]):hover,
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) .btn-secondary:hover {
   background-color: rgba(188, 222, 245, 0.95) !important;
   border-color: #2b76a4 !important;
   color: #0f2738 !important;
 }
 
-/* 8.3. Nút bấm đen/slate-900 trong Admin (Làm mới danh sách, Filter "ALL"...) -> Xanh Navy Monet đồng bộ */
-html:not(.dark):not(.assessment-mode) button[class~="bg-slate-900"]:not([class*="bg-white"]):not([class*="bg-[#"]):not([class*="teacher-"]),
-html:not(.dark):not(.assessment-mode) button[class~="bg-slate-950"]:not([class*="bg-white"]):not([class*="bg-[#"]):not([class*="teacher-"]),
-html:not(.dark):not(.assessment-mode) a[class~="bg-slate-900"]:not([class*="bg-white"]):not([class*="bg-[#"]):not([class*="teacher-"]),
-html:not(.dark):not(.assessment-mode) a[class~="bg-slate-950"]:not([class*="bg-white"]):not([class*="bg-[#"]):not([class*="teacher-"]) {
+/* 8.3. Nút bấm đen/slate-900 trong LMS -> Xanh Navy Monet đồng bộ */
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) button[class~="bg-slate-900"]:not([class*="bg-white"]):not([class*="bg-[#"]):not([class*="teacher-"]),
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) button[class~="bg-slate-950"]:not([class*="bg-white"]):not([class*="bg-[#"]):not([class*="teacher-"]),
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) a[class~="bg-slate-900"]:not([class*="bg-white"]):not([class*="bg-[#"]):not([class*="teacher-"]),
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) a[class~="bg-slate-950"]:not([class*="bg-white"]):not([class*="bg-[#"]):not([class*="teacher-"]) {
   background-color: #1b4965 !important;
   color: #ffffff !important;
   border-color: #163e59 !important;
   box-shadow: 0 4px 12px rgba(27, 73, 101, 0.25) !important;
 }
-html:not(.dark):not(.assessment-mode) button[class~="bg-slate-900"]:not([class*="bg-white"]):not([class*="bg-[#"]):not([class*="teacher-"]):hover,
-html:not(.dark):not(.assessment-mode) button[class~="bg-slate-950"]:not([class*="bg-white"]):not([class*="bg-[#"]):not([class*="teacher-"]):hover,
-html:not(.dark):not(.assessment-mode) a[class~="bg-slate-900"]:not([class*="bg-white"]):not([class*="bg-[#"]):not([class*="teacher-"]):hover,
-html:not(.dark):not(.assessment-mode) a[class~="bg-slate-950"]:not([class*="bg-white"]):not([class*="bg-[#"]):not([class*="teacher-"]):hover {
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) button[class~="bg-slate-900"]:not([class*="bg-white"]):not([class*="bg-[#"]):not([class*="teacher-"]):hover,
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) button[class~="bg-slate-950"]:not([class*="bg-white"]):not([class*="bg-[#"]):not([class*="teacher-"]):hover,
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) a[class~="bg-slate-900"]:not([class*="bg-white"]):not([class*="bg-[#"]):not([class*="teacher-"]):hover,
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) a[class~="bg-slate-950"]:not([class*="bg-white"]):not([class*="bg-[#"]):not([class*="teacher-"]):hover {
   background-color: #14384d !important;
 }
 
-/* 8.4. Badge số lượng bên trong Tab đang Active (SessionDetailPage, Workspace...) */
-html:not(.dark):not(.assessment-mode) button[class*="bg-blue-600"] span[class*="bg-white/"],
-html:not(.dark):not(.assessment-mode) button[class*="bg-emerald-600"] span[class*="bg-white/"] {
+/* 8.4. Badge số lượng bên trong Tab đang Active trong LMS */
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) button[class*="bg-blue-600"] span[class*="bg-white/"],
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) button[class*="bg-emerald-600"] span[class*="bg-white/"] {
   background-color: rgba(255, 255, 255, 0.25) !important;
   color: #ffffff !important;
   border: none !important;
 }
 
-/* 8.5. Icon bên trong Sidebar active link (Admin, Teacher, Student) */
-html:not(.dark):not(.assessment-mode) aside a[class*="bg-blue-600"] [class*="bg-white/"],
-html:not(.dark):not(.assessment-mode) aside a[class*="bg-emerald-600"] [class*="bg-white/"] {
+/* 8.5. Icon bên trong Sidebar active link của LMS */
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) aside a[class*="bg-blue-600"] [class*="bg-white/"],
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) aside a[class*="bg-emerald-600"] [class*="bg-white/"] {
   background-color: rgba(255, 255, 255, 0.22) !important;
   color: #ffffff !important;
   border: none !important;
 }
 
-/* 9. Các ô tiêu đề cột, ngày trong tuần, header bảng theo sắc xanh biển nhạt */
-html:not(.dark):not(.assessment-mode) [class~="bg-slate-50"]:not(button):not(a):not([class*="dark:bg-slate-50"]),
-html:not(.dark):not(.assessment-mode) [class~="bg-gray-50"]:not(button):not(a):not([class*="dark:bg-gray-50"]),
-html:not(.dark):not(.assessment-mode) [class~="bg-slate-100"]:not(button):not(a):not([class*="dark:bg-slate-100"]) {
+/* 9. Các ô tiêu đề cột, ngày trong tuần, header bảng trong LMS */
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) [class~="bg-slate-50"]:not(button):not(a):not([class*="dark:bg-slate-50"]),
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) [class~="bg-gray-50"]:not(button):not(a):not([class*="dark:bg-gray-50"]),
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) [class~="bg-slate-100"]:not(button):not(a):not([class*="dark:bg-slate-100"]) {
   background-color: rgba(214, 235, 250, 0.85) !important;
 }
 
-/* 10. Viền các thẻ và đường kẻ phân cách sắc xanh biển */
-html:not(.dark):not(.assessment-mode) .border-slate-100,
-html:not(.dark):not(.assessment-mode) .border-slate-200,
-html:not(.dark):not(.assessment-mode) .border-slate-200\/80,
-html:not(.dark):not(.assessment-mode) .border-gray-100,
-html:not(.dark):not(.assessment-mode) .border-gray-200 {
+/* 10. Viền các thẻ và đường kẻ phân cách trong LMS */
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) .border-slate-100,
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) .border-slate-200,
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) .border-slate-200\/80,
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) .border-gray-100,
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) .border-gray-200 {
   border-color: rgba(158, 202, 230, 0.7) !important;
 }
 
-/* 11. Màu chữ tương phản sắc nét trên nền xanh biển nhạt - Xanh Navy Monet (#142f42) */
-html:not(.dark):not(.assessment-mode) .text-slate-900,
-html:not(.dark):not(.assessment-mode) .text-slate-950,
-html:not(.dark):not(.assessment-mode) .text-gray-900,
-html:not(.dark):not(.assessment-mode) .text-gray-950 {
+/* 11. Màu chữ tương phản sắc nét trên nền xanh biển nhạt trong LMS */
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) .text-slate-900,
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) .text-slate-950,
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) .text-gray-900,
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) .text-gray-950 {
   color: #142f42 !important;
 }
 
-html:not(.dark):not(.assessment-mode) .text-slate-600,
-html:not(.dark):not(.assessment-mode) .text-slate-700,
-html:not(.dark):not(.assessment-mode) .text-gray-600,
-html:not(.dark):not(.assessment-mode) .text-gray-700 {
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) .text-slate-600,
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) .text-slate-700,
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) .text-gray-600,
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) .text-gray-700 {
   color: #244866 !important;
 }
 
-html:not(.dark):not(.assessment-mode) .text-slate-500,
-html:not(.dark):not(.assessment-mode) .text-gray-500 {
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) .text-slate-500,
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) .text-gray-500 {
   color: #487291 !important;
 }
 
-/* 12. Màu xanh biển thương hiệu (Primary Blue) trong Light mode */
-html:not(.dark):not(.assessment-mode) .bg-blue-600 {
+/* 12. Màu xanh biển thương hiệu trong LMS Light mode */
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) .bg-blue-600 {
   background-color: #2b76a4 !important;
 }
-html:not(.dark):not(.assessment-mode) .hover\:bg-blue-700:hover {
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) .hover\:bg-blue-700:hover {
   background-color: #205b80 !important;
 }
-html:not(.dark):not(.assessment-mode) .text-blue-600,
-html:not(.dark):not(.assessment-mode) .text-blue-700 {
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) .text-blue-600,
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) .text-blue-700 {
   color: #2b76a4 !important;
 }
-html:not(.dark):not(.assessment-mode) .bg-blue-50,
-html:not(.dark):not(.assessment-mode) .bg-blue-50\/70,
-html:not(.dark):not(.assessment-mode) .bg-blue-50\/80 {
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) .bg-blue-50,
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) .bg-blue-50\/70,
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) .bg-blue-50\/80 {
   background-color: rgba(206, 233, 250, 0.85) !important;
 }
-html:not(.dark):not(.assessment-mode) .border-blue-200,
-html:not(.dark):not(.assessment-mode) .border-blue-200\/60 {
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) .border-blue-200,
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) .border-blue-200\/60 {
   border-color: rgba(148, 196, 228, 0.85) !important;
 }
 
-/* 13. Input & Form trong Light mode */
-html:not(.dark):not(.assessment-mode) input,
-html:not(.dark):not(.assessment-mode) select,
-html:not(.dark):not(.assessment-mode) textarea {
+/* 13. Input & Form trong LMS Light mode */
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) input,
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) select,
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) textarea {
   background-color: rgba(240, 248, 255, 0.92) !important;
   border-color: rgba(148, 196, 228, 0.8) !important;
   color: #142f42 !important;
 }
-html:not(.dark):not(.assessment-mode) input:focus,
-html:not(.dark):not(.assessment-mode) select:focus,
-html:not(.dark):not(.assessment-mode) textarea:focus {
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) input:focus,
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) select:focus,
+html:not(.dark):not(.assessment-mode) :is(.student-lms, .teacher-lms, .admin-lms) textarea:focus {
   border-color: #2b76a4 !important;
   box-shadow: 0 0 0 3px rgba(43, 118, 164, 0.2) !important;
 }

@@ -1,27 +1,42 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
-  ArrowLeft, ArrowRight, CalendarDays, CheckCircle2, Clock3, Heart,
-  MessageSquare, Share2, Bookmark, Send, Pin
+  ArrowLeft,
+  ArrowRight,
+  Bookmark,
+  CalendarDays,
+  CheckCircle2,
+  Clock3,
+  Heart,
+  MessageSquare,
+  Pin,
+  Send,
+  Share2,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import Meta from '../../components/Meta.jsx';
 import MOLY_ARTICLES, { getMolyArticle } from '../../data/molyArticles.js';
 import { useAuthContext } from '../../context/AuthContext.jsx';
 import {
-  getStoredPosts, saveStoredPosts, getStoredBookmarks,
-  toggleStoredBookmark, TOPIC_BADGES
+  getStoredBookmarks,
+  getStoredPosts,
+  saveStoredPosts,
+  toggleStoredBookmark,
+  TOPIC_BADGES,
 } from '../../features/community/communityData';
 import {
-  fetchCommunityPostById, toggleLikeCommunityPost,
-  addCommentToCommunityPost, toggleBookmarkCommunityPost
+  addCommentToCommunityPost,
+  fetchCommunityPostById,
+  toggleBookmarkCommunityPost,
+  toggleLikeCommunityPost,
 } from '../../features/community/communityApi';
 
-const formatDate = (date) => new Intl.DateTimeFormat('vi-VN', {
-  day: '2-digit',
-  month: '2-digit',
-  year: 'numeric',
-}).format(new Date(date));
+const formatDate = (date) =>
+  new Intl.DateTimeFormat('vi-VN', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  }).format(new Date(date));
 
 export default function PostDetail() {
   const { id } = useParams();
@@ -31,6 +46,14 @@ export default function PostDetail() {
   const [commentText, setCommentText] = useState('');
   const [serverPost, setServerPost] = useState(null);
 
+  const currentUserId = String(authUser?.id || authUser?._id || '');
+  const currentUserName =
+    authUser?.studentProfile?.fullName ||
+    authUser?.fullName ||
+    authUser?.name ||
+    authUser?.username ||
+    'Học viên CSCA';
+
   // Fetch post from backend if available
   useEffect(() => {
     let isMounted = true;
@@ -39,7 +62,9 @@ export default function PostDetail() {
         setServerPost(data);
       }
     });
-    return () => { isMounted = false; };
+    return () => {
+      isMounted = false;
+    };
   }, [id]);
 
   // Check if this is a community post
@@ -48,13 +73,22 @@ export default function PostDetail() {
 
   if (!communityPost && !article) {
     return (
-      <div className="flex min-h-[60vh] items-center justify-center bg-[#f8fafc] px-4 dark:bg-slate-950">
+      <div className="flex min-h-[60vh] items-center justify-center bg-slate-50 px-4 dark:bg-slate-950">
         <Meta title="Không tìm thấy bài viết | Moly Course" noindex={true} />
-        <div className="text-center">
-          <p className="text-sm font-black uppercase tracking-[0.2em] text-blue-600 dark:text-sky-400">CỘNG ĐỒNG CSCA</p>
-          <h1 className="mt-4 text-3xl font-black text-slate-950 dark:text-white">Không tìm thấy bài viết</h1>
-          <p className="mt-2 text-sm text-slate-500">Bài viết hoặc chủ đề thảo luận có thể đã bị xóa hoặc không tồn tại.</p>
-          <Link to="/post" className="mt-6 inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-blue-700">
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-8 text-center shadow-sm dark:border-slate-800 dark:bg-slate-900">
+          <p className="text-xs font-bold uppercase tracking-[0.2em] text-blue-700 dark:text-blue-400">
+            CỘNG ĐỒNG CSCA
+          </p>
+          <h1 className="mt-3 text-2xl font-black text-slate-900 dark:text-white sm:text-3xl">
+            Không tìm thấy bài viết
+          </h1>
+          <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
+            Bài viết hoặc chủ đề thảo luận có thể đã bị xóa hoặc không tồn tại.
+          </p>
+          <Link
+            to="/post"
+            className="mt-6 inline-flex items-center gap-2 rounded-xl bg-blue-700 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-blue-800"
+          >
             <ArrowLeft className="h-4 w-4" /> Về Bảng tin Cộng đồng
           </Link>
         </div>
@@ -62,33 +96,36 @@ export default function PostDetail() {
     );
   }
 
-  // Handle Community Post Actions
+  // Handle Community Post View
   if (communityPost) {
-    const isLiked = authUser?.id && Array.isArray(communityPost.likedBy) && communityPost.likedBy.includes(String(authUser.id));
+    const isLiked =
+      Boolean(currentUserId) &&
+      Array.isArray(communityPost.likedBy) &&
+      communityPost.likedBy.map(String).includes(currentUserId);
     const isBookmarked = bookmarks.includes(communityPost.id);
-    const topicInfo = TOPIC_BADGES[communityPost.topic] || { label: 'Thảo luận', badgeClass: 'bg-slate-100 text-slate-700' };
+    const topicInfo = TOPIC_BADGES[communityPost.topic] || {
+      label: 'Thảo luận',
+      badgeClass:
+        'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700',
+    };
 
     const handleLike = async () => {
-      const userId = authUser?.id ? String(authUser.id) : 'guest';
-      const updated = posts.map((p) => {
-        if (p.id !== communityPost.id) return p;
-        const likedBy = Array.isArray(p.likedBy) ? [...p.likedBy] : [];
+      const userId = currentUserId || 'guest';
+      const togglePostLike = (p) => {
+        const likedBy = Array.isArray(p.likedBy) ? p.likedBy.map(String) : [];
         const alreadyLiked = likedBy.includes(userId);
-        const newLikedBy = alreadyLiked ? likedBy.filter((i) => i !== userId) : [...likedBy, userId];
+        const newLikedBy = alreadyLiked
+          ? likedBy.filter((i) => i !== userId)
+          : [...likedBy, userId];
         const likesCount = Math.max(0, (p.likesCount || 0) + (alreadyLiked ? -1 : 1));
         return { ...p, likedBy: newLikedBy, likesCount };
-      });
+      };
+
+      const updated = posts.map((p) => (p.id === communityPost.id ? togglePostLike(p) : p));
       setPosts(updated);
       saveStoredPosts(updated);
       if (serverPost) {
-        setServerPost((prev) => {
-          if (!prev) return prev;
-          const likedBy = Array.isArray(prev.likedBy) ? [...prev.likedBy] : [];
-          const alreadyLiked = likedBy.includes(userId);
-          const newLikedBy = alreadyLiked ? likedBy.filter((i) => i !== userId) : [...likedBy, userId];
-          const likesCount = Math.max(0, (prev.likesCount || 0) + (alreadyLiked ? -1 : 1));
-          return { ...prev, likedBy: newLikedBy, likesCount };
-        });
+        setServerPost((prev) => (prev ? togglePostLike(prev) : prev));
       }
       try {
         await toggleLikeCommunityPost(communityPost.id);
@@ -103,11 +140,13 @@ export default function PostDetail() {
       const tempComment = {
         id: `c-${Date.now()}`,
         author: {
-          id: authUser?.id || `user-${Date.now()}`,
-          name: authUser?.name || authUser?.username || 'Học viên CSCA',
+          id: currentUserId || `user-${Date.now()}`,
+          name: currentUserName,
           username: authUser?.username || 'hocvien',
           role: authUser?.role || 'user',
-          avatarUrl: authUser?.avatarUrl || `https://ui-avatars.com/api/?name=${encodeURIComponent(authUser?.name || 'User')}&background=0284c7&color=fff`,
+          avatarUrl:
+            authUser?.avatarUrl ||
+            `https://ui-avatars.com/api/?name=${encodeURIComponent(currentUserName)}&background=1d4ed8&color=fff`,
         },
         content: commentText.trim(),
         createdAt: new Date().toISOString(),
@@ -122,19 +161,16 @@ export default function PostDetail() {
       }
 
       const commentToAdd = serverComment || tempComment;
-      const updated = posts.map((p) => {
-        if (p.id !== communityPost.id) return p;
+      const appendComment = (p) => {
         const comments = Array.isArray(p.comments) ? [...p.comments, commentToAdd] : [commentToAdd];
         return { ...p, comments, commentsCount: comments.length };
-      });
+      };
+
+      const updated = posts.map((p) => (p.id === communityPost.id ? appendComment(p) : p));
       setPosts(updated);
       saveStoredPosts(updated);
       if (serverPost) {
-        setServerPost((prev) => {
-          if (!prev) return prev;
-          const comments = Array.isArray(prev.comments) ? [...prev.comments, commentToAdd] : [commentToAdd];
-          return { ...prev, comments, commentsCount: comments.length };
-        });
+        setServerPost((prev) => (prev ? appendComment(prev) : prev));
       }
       setCommentText('');
       toast.success('Đã gửi phản hồi thảo luận!');
@@ -152,7 +188,9 @@ export default function PostDetail() {
     const handleBookmark = async () => {
       const updated = toggleStoredBookmark(communityPost.id);
       setBookmarks(updated);
-      toast.success(updated.includes(communityPost.id) ? 'Đã lưu bài viết!' : 'Đã bỏ lưu bài viết.');
+      toast.success(
+        updated.includes(communityPost.id) ? 'Đã lưu bài viết!' : 'Đã bỏ lưu bài viết.',
+      );
       try {
         await toggleBookmarkCommunityPost(communityPost.id);
       } catch (err) {
@@ -161,20 +199,20 @@ export default function PostDetail() {
     };
 
     return (
-      <div className="min-h-screen bg-[#f8fafc] dark:bg-slate-950 py-10 transition-colors duration-200">
+      <div className="min-h-screen bg-slate-50 py-8 transition-colors duration-200 dark:bg-slate-950 sm:py-10">
         <Meta
           title={`${communityPost.title || 'Thảo luận'} | Cộng đồng CSCA`}
           description={communityPost.content.substring(0, 160)}
         />
-        <div className="mx-auto max-w-4xl px-4 sm:px-6 space-y-6">
+        <div className="mx-auto max-w-4xl space-y-6 px-4 sm:px-6">
           <Link
             to="/post"
-            className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 hover:text-blue-600 dark:text-slate-400 dark:hover:text-sky-400"
+            className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 transition hover:text-blue-700 dark:text-slate-300 dark:hover:text-blue-400"
           >
             <ArrowLeft className="h-4 w-4" /> Quay lại Bảng tin Cộng đồng
           </Link>
 
-          <article className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-6 sm:p-8 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+          <article className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-8">
             {communityPost.isPinned && (
               <div className="mb-4 flex items-center gap-1.5 text-xs font-bold text-amber-600 dark:text-amber-400">
                 <Pin className="h-3.5 w-3.5 rotate-45" /> Bài viết được ghim
@@ -182,36 +220,44 @@ export default function PostDetail() {
             )}
 
             {/* Author bar */}
-            <div className="flex items-center justify-between gap-4 border-b border-slate-100 pb-5 dark:border-slate-800">
+            <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-5 dark:border-slate-800">
               <div className="flex items-center gap-3">
                 <img
-                  src={communityPost.author?.avatarUrl || `https://ui-avatars.com/api/?name=${encodeURIComponent(communityPost.author?.name || 'User')}&background=0284c7&color=fff`}
+                  src={
+                    communityPost.author?.avatarUrl ||
+                    `https://ui-avatars.com/api/?name=${encodeURIComponent(
+                      communityPost.author?.name || 'User',
+                    )}&background=1d4ed8&color=fff`
+                  }
                   alt={communityPost.author?.name}
                   className="h-12 w-12 rounded-full border border-slate-200 object-cover dark:border-slate-700"
                 />
                 <div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <h2 className="text-base font-bold text-slate-900 dark:text-white">
                       {communityPost.author?.name}
                     </h2>
                     {communityPost.author?.role === 'admin' && (
-                      <span className="rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-600 dark:bg-rose-950/60 dark:text-rose-400">
+                      <span className="rounded-full bg-red-50 px-2 py-0.5 text-[10px] font-bold text-red-700 dark:bg-red-500/15 dark:text-red-300">
                         Quản trị viên
                       </span>
                     )}
                     {communityPost.author?.role === 'creator' && (
-                      <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-600 dark:bg-blue-950/60 dark:text-sky-400">
+                      <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">
                         Giảng viên
                       </span>
                     )}
                   </div>
-                  <p className="text-xs text-slate-400">
-                    @{communityPost.author?.username} · {new Date(communityPost.createdAt).toLocaleString('vi-VN')}
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    @{communityPost.author?.username} ·{' '}
+                    {new Date(communityPost.createdAt).toLocaleString('vi-VN')}
                   </p>
                 </div>
               </div>
 
-              <span className={`rounded-full border px-3 py-1 text-xs font-bold ${topicInfo.badgeClass}`}>
+              <span
+                className={`rounded-full border px-3 py-1 text-xs font-bold ${topicInfo.badgeClass}`}
+              >
                 {topicInfo.label}
               </span>
             </div>
@@ -219,11 +265,11 @@ export default function PostDetail() {
             {/* Post Title & Content */}
             <div className="mt-6 space-y-4">
               {communityPost.title && (
-                <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white leading-tight">
+                <h1 className="text-xl font-black leading-tight text-slate-900 dark:text-white sm:text-2xl">
                   {communityPost.title}
                 </h1>
               )}
-              <p className="whitespace-pre-line text-sm sm:text-base leading-relaxed text-slate-700 dark:text-slate-200">
+              <p className="whitespace-pre-line text-sm leading-relaxed text-slate-700 dark:text-slate-200 sm:text-base">
                 {communityPost.content}
               </p>
             </div>
@@ -245,7 +291,7 @@ export default function PostDetail() {
                 {communityPost.tags.map((tag) => (
                   <span
                     key={tag}
-                    className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-blue-600 dark:bg-slate-800 dark:text-sky-300"
+                    className="rounded-lg bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700 dark:bg-blue-500/15 dark:text-blue-300"
                   >
                     #{tag.replace(/^#/, '')}
                   </span>
@@ -261,18 +307,18 @@ export default function PostDetail() {
                   onClick={handleLike}
                   className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition active:scale-95 ${
                     isLiked
-                      ? 'bg-rose-50 text-rose-600 dark:bg-rose-950/60 dark:text-rose-400'
-                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
+                      ? 'bg-red-50 text-red-600 dark:bg-red-500/15 dark:text-red-400'
+                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
                   }`}
                 >
-                  <Heart className={`h-4 w-4 ${isLiked ? 'fill-rose-500 text-rose-500' : ''}`} />
+                  <Heart className={`h-4 w-4 ${isLiked ? 'fill-red-500 text-red-500' : ''}`} />
                   <span>{communityPost.likesCount || 0} Lượt thích</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={handleShare}
-                  className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                  className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
                 >
                   <Share2 className="h-4 w-4" /> Chia sẻ
                 </button>
@@ -283,29 +329,36 @@ export default function PostDetail() {
                 onClick={handleBookmark}
                 className={`rounded-xl p-2.5 transition ${
                   isBookmarked
-                    ? 'bg-amber-50 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400'
-                    : 'text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    ? 'bg-amber-50 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400'
+                    : 'text-slate-400 hover:bg-slate-100 hover:text-amber-600 dark:hover:bg-slate-800'
                 }`}
                 title={isBookmarked ? 'Bỏ lưu' : 'Lưu'}
               >
-                <Bookmark className={`h-4 w-4 ${isBookmarked ? 'fill-amber-500 text-amber-500' : ''}`} />
+                <Bookmark
+                  className={`h-4 w-4 ${isBookmarked ? 'fill-amber-500 text-amber-500' : ''}`}
+                />
               </button>
             </div>
           </article>
 
           {/* Comments Section */}
-          <section className="rounded-2xl border border-slate-200/80 bg-white p-6 sm:p-8 shadow-sm dark:border-slate-800 dark:bg-slate-900 space-y-5">
-            <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <MessageSquare className="h-4 w-4 text-blue-600" />
+          <section className="space-y-5 rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-8">
+            <h3 className="flex items-center gap-2 text-base font-bold text-slate-900 dark:text-white">
+              <MessageSquare className="h-4 w-4 text-blue-700 dark:text-blue-400" />
               <span>Thảo luận ({communityPost.comments?.length || 0})</span>
             </h3>
 
             {/* Post comment input */}
             <form onSubmit={handleComment} className="flex gap-3">
               <img
-                src={authUser?.avatarUrl || `https://ui-avatars.com/api/?name=${encodeURIComponent(authUser?.name || authUser?.username || 'You')}&background=0284c7&color=fff`}
+                src={
+                  authUser?.avatarUrl ||
+                  `https://ui-avatars.com/api/?name=${encodeURIComponent(
+                    currentUserName,
+                  )}&background=1d4ed8&color=fff`
+                }
                 alt="Avatar"
-                className="h-9 w-9 rounded-full border border-slate-200 object-cover dark:border-slate-700 shrink-0 mt-0.5"
+                className="mt-0.5 h-9 w-9 shrink-0 rounded-full border border-slate-200 object-cover dark:border-slate-700"
               />
               <div className="flex-1 space-y-2">
                 <textarea
@@ -313,13 +366,13 @@ export default function PostDetail() {
                   onChange={(e) => setCommentText(e.target.value)}
                   rows={3}
                   placeholder="Viết phản hồi hoặc chia sẻ suy nghĩ của bạn về chủ đề này..."
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs sm:text-sm text-slate-800 outline-none transition focus:border-blue-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-800 outline-none transition focus:border-blue-600 focus:bg-white focus:ring-2 focus:ring-blue-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-blue-400 sm:text-sm"
                 />
                 <div className="flex justify-end">
                   <button
                     type="submit"
                     disabled={!commentText.trim()}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-blue-700 disabled:opacity-40"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-blue-700 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-blue-800 disabled:opacity-40"
                   >
                     <Send className="h-3.5 w-3.5" /> Gửi phản hồi
                   </button>
@@ -328,29 +381,37 @@ export default function PostDetail() {
             </form>
 
             {/* Comment list */}
-            <div className="space-y-3 pt-3 border-t border-slate-100 dark:border-slate-800">
+            <div className="space-y-3 border-t border-slate-100 pt-3 dark:border-slate-800">
               {(communityPost.comments || []).length === 0 ? (
-                <p className="text-center py-6 text-xs text-slate-400 italic">
+                <p className="py-6 text-center text-xs italic text-slate-500 dark:text-slate-400">
                   Chưa có bình luận nào. Hãy bắt đầu cuộc trò chuyện ngay!
                 </p>
               ) : (
                 communityPost.comments.map((comment) => (
-                  <div key={comment.id} className="flex items-start gap-3 rounded-xl bg-slate-50 p-4 dark:bg-slate-800/60">
+                  <div
+                    key={comment.id}
+                    className="flex items-start gap-3 rounded-xl bg-slate-50 p-4 dark:bg-slate-800/60"
+                  >
                     <img
-                      src={comment.author?.avatarUrl || `https://ui-avatars.com/api/?name=${encodeURIComponent(comment.author?.name || 'User')}&background=6366f1&color=fff`}
+                      src={
+                        comment.author?.avatarUrl ||
+                        `https://ui-avatars.com/api/?name=${encodeURIComponent(
+                          comment.author?.name || 'User',
+                        )}&background=1d4ed8&color=fff`
+                      }
                       alt={comment.author?.name}
-                      className="h-8 w-8 rounded-full border border-slate-200 object-cover dark:border-slate-700 shrink-0 mt-0.5"
+                      className="mt-0.5 h-8 w-8 shrink-0 rounded-full border border-slate-200 object-cover dark:border-slate-700"
                     />
-                    <div className="flex-1 min-w-0">
+                    <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center justify-between gap-1">
                         <span className="text-xs font-bold text-slate-900 dark:text-white">
                           {comment.author?.name || 'Học viên'}
                         </span>
-                        <span className="text-[10px] text-slate-400">
+                        <span className="text-[11px] text-slate-400">
                           {new Date(comment.createdAt).toLocaleDateString('vi-VN')}
                         </span>
                       </div>
-                      <p className="mt-1 text-xs sm:text-sm leading-relaxed text-slate-700 dark:text-slate-200 whitespace-pre-line">
+                      <p className="mt-1 whitespace-pre-line text-xs leading-relaxed text-slate-700 dark:text-slate-200 sm:text-sm">
                         {comment.content}
                       </p>
                     </div>
@@ -364,11 +425,13 @@ export default function PostDetail() {
     );
   }
 
-  // Fallback: If it's a legacy static blog article
-  const related = MOLY_ARTICLES.filter((item) => item.id !== article.id && item.category === article.category).slice(0, 2);
+  // Fallback: Static blog article (Unified Academic EdTech Design System)
+  const related = MOLY_ARTICLES.filter(
+    (item) => item.id !== article.id && item.category === article.category,
+  ).slice(0, 2);
 
   return (
-    <div className="min-h-screen bg-[#fffaf6] py-12 dark:bg-slate-950 sm:py-16">
+    <div className="min-h-screen bg-slate-50 py-10 transition-colors dark:bg-slate-950 sm:py-14">
       <Meta
         title={`${article.title} | MOLY COURSE 2026`}
         description={article.excerpt}
@@ -377,36 +440,69 @@ export default function PostDetail() {
         url={`https://www.molycourse.online/post/${article.id}`}
       />
       <div className="mx-auto max-w-4xl px-4 sm:px-6">
-        <Link to="/post" className="inline-flex items-center gap-2 text-sm font-black text-slate-600 transition hover:text-red-600 dark:text-slate-300 dark:hover:text-amber-300"><ArrowLeft className="h-4 w-4" /> Tất cả bài viết</Link>
+        <Link
+          to="/post"
+          className="inline-flex items-center gap-2 text-sm font-bold text-slate-600 transition hover:text-blue-700 dark:text-slate-300 dark:hover:text-blue-400"
+        >
+          <ArrowLeft className="h-4 w-4" /> Tất cả bài viết
+        </Link>
 
-        <article className="mt-8 overflow-hidden rounded-[2rem] border border-slate-200/80 bg-white shadow-xl dark:border-white/10 dark:bg-slate-900">
-          <div className={`relative overflow-hidden bg-gradient-to-br ${article.tone} px-6 py-14 text-white sm:px-12 sm:py-20`}>
-            <div className="absolute -right-20 -top-24 h-72 w-72 rounded-full border border-white/20" />
+        <article className="mt-6 overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+          <div className="relative overflow-hidden bg-gradient-to-br from-[#0f294a] via-[#163a6b] to-[#1e40af] px-6 py-12 text-white dark:from-slate-900 dark:via-[#0f2240] dark:to-blue-950 sm:px-10 sm:py-16">
+            <div className="pointer-events-none absolute -right-20 -top-24 h-72 w-72 rounded-full border border-white/15" />
             <div className="relative max-w-3xl">
-              <span className="rounded-full border border-white/30 bg-white/15 px-3 py-1.5 text-xs font-black tracking-[0.18em] backdrop-blur">{article.category}</span>
-              <h1 className="mt-6 text-3xl font-black leading-tight tracking-tight sm:text-5xl">{article.title}</h1>
-              <p className="mt-5 max-w-2xl text-base leading-7 text-white/80 sm:text-lg">{article.excerpt}</p>
-              <div className="mt-8 flex flex-wrap gap-x-5 gap-y-2 text-sm font-semibold text-white/80">
-                <span className="inline-flex items-center gap-2"><CalendarDays className="h-4 w-4" />{formatDate(article.publishedAt)}</span>
-                <span className="inline-flex items-center gap-2"><Clock3 className="h-4 w-4" />{article.readTime}</span>
+              <span className="inline-block rounded-full border border-white/25 bg-white/10 px-3 py-1 text-xs font-bold uppercase tracking-[0.16em] text-blue-100 backdrop-blur">
+                {article.category}
+              </span>
+              <h1 className="mt-5 text-2xl font-black leading-tight tracking-tight text-white sm:text-4xl">
+                {article.title}
+              </h1>
+              <p className="mt-4 max-w-2xl text-sm leading-7 text-blue-100/90 sm:text-base">
+                {article.excerpt}
+              </p>
+              <div className="mt-6 flex flex-wrap gap-x-5 gap-y-2 text-xs font-semibold text-blue-100/85 sm:text-sm">
+                <span className="inline-flex items-center gap-2">
+                  <CalendarDays className="h-4 w-4" />
+                  {formatDate(article.publishedAt)}
+                </span>
+                <span className="inline-flex items-center gap-2">
+                  <Clock3 className="h-4 w-4" />
+                  {article.readTime}
+                </span>
                 <span>{article.author}</span>
               </div>
             </div>
           </div>
 
-          <div className="px-6 py-10 sm:px-12 sm:py-14">
-            <div className="mb-10 flex flex-wrap gap-2">
-              {article.tags.map((tag) => <span key={tag} className="rounded-full bg-red-50 px-3 py-1.5 text-xs font-bold text-red-700 dark:bg-red-950/40 dark:text-amber-200">#{tag}</span>)}
+          <div className="px-6 py-8 sm:px-10 sm:py-12">
+            <div className="mb-8 flex flex-wrap gap-2">
+              {article.tags.map((tag) => (
+                <span
+                  key={tag}
+                  className="rounded-full bg-blue-50 px-3 py-1 text-xs font-bold text-blue-700 dark:bg-blue-500/15 dark:text-blue-300"
+                >
+                  #{tag}
+                </span>
+              ))}
             </div>
-            <div className="space-y-10">
+            <div className="space-y-9">
               {article.sections.map((section) => (
                 <section key={section.heading}>
-                  <h2 className="text-2xl font-black tracking-tight text-slate-950 dark:text-white">{section.heading}</h2>
-                  <div className="mt-4 space-y-4 text-base leading-8 text-slate-600 dark:text-slate-300">
-                    {section.paragraphs?.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
+                  <h2 className="text-xl font-black tracking-tight text-slate-900 dark:text-white sm:text-2xl">
+                    {section.heading}
+                  </h2>
+                  <div className="mt-3.5 space-y-4 text-sm leading-7 text-slate-600 dark:text-slate-300 sm:text-base sm:leading-8">
+                    {section.paragraphs?.map((paragraph) => (
+                      <p key={paragraph}>{paragraph}</p>
+                    ))}
                     {section.bullets && (
-                      <ul className="space-y-3 rounded-2xl bg-slate-50 p-5 dark:bg-white/5 sm:p-6">
-                        {section.bullets.map((bullet) => <li key={bullet} className="flex gap-3"><CheckCircle2 className="mt-1 h-5 w-5 shrink-0 text-red-600 dark:text-amber-300" /><span>{bullet}</span></li>)}
+                      <ul className="space-y-3 rounded-2xl border border-slate-200/80 bg-slate-50 p-5 dark:border-slate-800 dark:bg-slate-800/60 sm:p-6">
+                        {section.bullets.map((bullet) => (
+                          <li key={bullet} className="flex gap-3">
+                            <CheckCircle2 className="mt-1 h-5 w-5 shrink-0 text-blue-700 dark:text-blue-400" />
+                            <span>{bullet}</span>
+                          </li>
+                        ))}
                       </ul>
                     )}
                   </div>
@@ -417,17 +513,35 @@ export default function PostDetail() {
         </article>
 
         {related.length > 0 && (
-          <section className="mt-12">
+          <section className="mt-10">
             <div className="flex items-center justify-between gap-4">
-              <h2 className="text-2xl font-black text-slate-950 dark:text-white">Đọc tiếp</h2>
-              <Link to="/post" className="text-sm font-bold text-red-600 dark:text-amber-300">Xem tất cả</Link>
+              <h2 className="text-xl font-black text-slate-900 dark:text-white sm:text-2xl">
+                Đọc tiếp
+              </h2>
+              <Link
+                to="/post"
+                className="text-sm font-bold text-blue-700 hover:underline dark:text-blue-400"
+              >
+                Xem tất cả
+              </Link>
             </div>
             <div className="mt-5 grid gap-5 sm:grid-cols-2">
               {related.map((item) => (
-                <Link key={item.id} to={`/post/${item.id}`} className="group rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200 transition hover:-translate-y-1 hover:shadow-lg dark:bg-slate-900 dark:ring-white/10">
-                  <span className="text-[10px] font-black tracking-[0.18em] text-red-600 dark:text-amber-300">{item.category}</span>
-                  <h3 className="mt-3 font-black leading-6 text-slate-900 group-hover:text-red-600 dark:text-white dark:group-hover:text-amber-300">{item.title}</h3>
-                  <span className="mt-4 inline-flex items-center gap-2 text-sm font-bold text-slate-500 dark:text-slate-400">Đọc tiếp <ArrowRight className="h-4 w-4 transition group-hover:translate-x-1" /></span>
+                <Link
+                  key={item.id}
+                  to={`/post/${item.id}`}
+                  className="group rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-md dark:border-slate-800 dark:bg-slate-900 dark:hover:border-blue-500/40"
+                >
+                  <span className="text-[10px] font-black uppercase tracking-[0.18em] text-blue-700 dark:text-blue-400">
+                    {item.category}
+                  </span>
+                  <h3 className="mt-2.5 font-bold leading-6 text-slate-900 transition group-hover:text-blue-700 dark:text-white dark:group-hover:text-blue-400">
+                    {item.title}
+                  </h3>
+                  <span className="mt-4 inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 dark:text-slate-400">
+                    Đọc tiếp{' '}
+                    <ArrowRight className="h-3.5 w-3.5 transition group-hover:translate-x-1" />
+                  </span>
                 </Link>
               ))}
             </div>

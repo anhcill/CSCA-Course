@@ -50,9 +50,9 @@ const handleImageError = (event) => {
 };
 
 const podiumTone = [
-  'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300',
-  'border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200',
-  'border-orange-200 bg-orange-50 text-orange-700 dark:border-orange-500/30 dark:bg-orange-500/10 dark:text-orange-300',
+  'border-amber-400/40 bg-amber-400/20 text-amber-200',
+  'border-slate-300/35 bg-slate-200/15 text-slate-100',
+  'border-orange-400/40 bg-orange-400/20 text-orange-200',
 ];
 
 function HomeLeaderboard() {
@@ -75,34 +75,57 @@ function HomeLeaderboard() {
   }, []);
 
   return (
-    <section id="bang-xep-hang" aria-labelledby="leaderboard-title" className="scroll-mt-28 bg-gradient-to-br from-slate-950 via-slate-900 to-indigo-950 px-4 py-16 text-white sm:px-6 lg:px-8">
+    <section
+      id="bang-xep-hang"
+      aria-labelledby="leaderboard-title"
+      className="scroll-mt-24 bg-gradient-to-br from-[#0f294a] via-[#13325c] to-[#1e3a8a] px-4 py-16 text-white dark:from-slate-950 dark:via-[#0f2240] dark:to-blue-950 sm:px-6 sm:py-20 lg:px-8"
+    >
       <div className="mx-auto grid max-w-6xl gap-8 lg:grid-cols-[0.85fr_1.15fr] lg:items-center">
         <div>
-          <span className="inline-flex items-center gap-2 rounded-full border border-amber-300/30 bg-amber-300/10 px-3 py-1 text-xs font-bold uppercase tracking-[0.18em] text-amber-200">
-            <Trophy className="h-3.5 w-3.5" /> Thành tích tháng này
+          <span className="inline-flex items-center gap-2 rounded-full border border-amber-400/30 bg-amber-400/10 px-3.5 py-1 text-xs font-bold uppercase tracking-[0.18em] text-amber-300">
+            <Trophy className="h-3.5 w-3.5" aria-hidden="true" /> Thành tích tháng này
           </span>
-          <h2 id="leaderboard-title" className="mt-4 text-3xl font-black tracking-tight sm:text-4xl">Bảng xếp hạng học viên</h2>
-          <p className="mt-4 max-w-md text-sm leading-6 text-slate-300">Điểm được tính từ hoạt động học tập, hoàn thành bài và quiz. Cùng giữ nhịp học đều để lên hạng nhé.</p>
+          <h2 id="leaderboard-title" className="mt-4 text-3xl font-black tracking-tight text-white sm:text-4xl">
+            Bảng xếp hạng học viên
+          </h2>
+          <p className="mt-4 max-w-md text-sm leading-6 text-blue-100/85 sm:text-base">
+            Điểm được tính từ hoạt động học tập, hoàn thành bài và quiz. Cùng giữ nhịp học đều để lên hạng nhé.
+          </p>
         </div>
 
-        <div className="overflow-hidden rounded-3xl border border-white/10 bg-white/[0.07] p-3 shadow-2xl backdrop-blur-sm sm:p-4">
+        <div className="overflow-hidden rounded-3xl border border-white/15 bg-white/[0.06] p-3 shadow-2xl shadow-slate-950/30 backdrop-blur-sm sm:p-4">
           {loading ? (
-            <div className="flex min-h-72 items-center justify-center text-sm text-slate-300">Đang tải bảng xếp hạng…</div>
+            <div className="flex min-h-72 items-center justify-center text-sm text-blue-100/80">
+              Đang tải bảng xếp hạng…
+            </div>
           ) : entries.length === 0 ? (
-            <div className="flex min-h-72 items-center justify-center text-center text-sm leading-6 text-slate-300">Chưa có dữ liệu xếp hạng trong tháng này.</div>
+            <div className="flex min-h-72 items-center justify-center text-center text-sm leading-6 text-blue-100/80">
+              Chưa có dữ liệu xếp hạng trong tháng này.
+            </div>
           ) : (
             <ol className="space-y-2" aria-label="Top học viên tháng này">
               {entries.map((entry, index) => (
-                <li key={`${entry.username}-${entry.rank}`} className="flex items-center gap-3 rounded-2xl border border-white/10 bg-slate-950/35 p-3 transition hover:bg-white/10 sm:px-4">
-                  <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border text-sm font-black ${podiumTone[index] || 'border-white/10 bg-white/10 text-slate-200'}`}>{entry.rank}</span>
+                <li
+                  key={`${entry.username}-${entry.rank}`}
+                  className="flex items-center gap-3 rounded-2xl border border-white/10 bg-[#0a1d37]/50 p-3 transition hover:border-white/20 hover:bg-white/10 sm:px-4"
+                >
+                  <span
+                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border text-sm font-black ${
+                      podiumTone[index] || 'border-white/15 bg-white/10 text-blue-100'
+                    }`}
+                  >
+                    {entry.rank}
+                  </span>
                   <img
                     src={entry.avatar || '/avatar/default-avatar.jpg'}
                     alt={`Học viên ${entry.username}`}
                     className="h-10 w-10 rounded-full border border-white/20 object-cover"
                     onError={(event) => { event.currentTarget.style.visibility = 'hidden'; }}
                   />
-                  <span className="min-w-0 flex-1 truncate text-sm font-bold">{entry.username}</span>
-                  <span className="shrink-0 text-right text-sm font-black text-amber-300">{Number(entry.total_xp || 0).toLocaleString('vi-VN')} XP</span>
+                  <span className="min-w-0 flex-1 truncate text-sm font-bold text-white">{entry.username}</span>
+                  <span className="shrink-0 text-right text-sm font-black text-amber-300">
+                    {Number(entry.total_xp || 0).toLocaleString('vi-VN')} XP
+                  </span>
                 </li>
               ))}
             </ol>
@@ -121,15 +144,13 @@ const heroSlides = [
     badge: '95% đạt học bổng',
     icon: Target,
     bgImage: HOME_IMAGES.chineseStudents,
-    accentColor: 'from-red-500 to-amber-500',
   },
   {
     title: 'Tự tin bước vào kỳ thi HSK với lộ trình chuẩn',
     subtitle: 'Giáo trình hệ thống, lớp học tương tác và bài luyện tập bám sát mục tiêu giúp bạn tiến bộ qua từng giai đoạn.',
     badge: '10,000+ học viên',
     icon: TrendingUp,
-    bgImage: HOME_IMAGES.chineseStudents,
-    accentColor: 'from-amber-500 to-orange-600',
+    bgImage: HOME_IMAGES.tongji,
   },
   {
     title: 'Biến mục tiêu du học thành kế hoạch khả thi',
@@ -137,7 +158,6 @@ const heroSlides = [
     badge: 'Top 100 Châu Á',
     icon: Award,
     bgImage: HOME_IMAGES.peking,
-    accentColor: 'from-blue-500 to-indigo-600',
   },
   {
     title: 'Trường đại học danh tiếng Trung Quốc chờ đón bạn',
@@ -145,7 +165,6 @@ const heroSlides = [
     badge: 'Tương lai rộng mở',
     icon: School,
     bgImage: HOME_IMAGES.tsinghua,
-    accentColor: 'from-emerald-500 to-teal-600',
   },
   {
     title: 'Mùa hoa anh đào tại các đại học Trung Quốc',
@@ -153,7 +172,6 @@ const heroSlides = [
     badge: 'Trải nghiệm 4 mùa',
     icon: Sparkles,
     bgImage: HOME_IMAGES.wuhanSakura,
-    accentColor: 'from-pink-400 to-rose-600',
   },
   {
     title: 'Vạn Lý Trường Thành — Biểu tượng của ý chí',
@@ -161,11 +179,10 @@ const heroSlides = [
     badge: '300+ hồ sơ thành công',
     icon: Plane,
     bgImage: HOME_IMAGES.greatWall,
-    accentColor: 'from-violet-500 to-rose-500',
   },
 ];
 
-// ─── Hero Banner (phong cách MoliStudio) ────────────────────────────────────────
+// ─── Hero Banner ────────────────────────────────────────────────────────────────
 const HeroBanner = () => {
   const [current, setCurrent] = useState(0);
   const [previous, setPrevious] = useState(null);
@@ -216,8 +233,8 @@ const HeroBanner = () => {
 
   return (
     <section
-      className="relative w-full overflow-hidden"
-      style={{ height: 'calc(100svh - 68px)', minHeight: '520px' }}
+      className="relative w-full overflow-hidden bg-[#0a1d37]"
+      style={{ height: 'clamp(500px, calc(100svh - 64px), 700px)' }}
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
     >
@@ -234,56 +251,55 @@ const HeroBanner = () => {
             >
               <img
                 src={item.bgImage}
-                alt={item.title || "Khóa học Moly Course"}
+                alt={item.title || 'Khóa học Moly Course'}
                 className="h-full w-full object-cover"
                 loading={index === 0 ? 'eager' : 'lazy'}
                 onError={handleImageError}
               />
-              {/* Overlay layers */}
-              <div className="absolute inset-0 bg-gradient-to-r from-black/80 via-black/50 to-black/10" />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
-              <div className={`absolute inset-0 bg-gradient-to-br ${item.accentColor} opacity-[0.08]`} />
+              {/* Cohesive Academic Navy/Blue scrim overlays */}
+              <div className="absolute inset-0 bg-gradient-to-r from-[#0a1d37]/90 via-[#0f294a]/65 to-[#0f294a]/20" />
+              <div className="absolute inset-0 bg-gradient-to-t from-[#0a1d37]/75 via-transparent to-[#0a1d37]/20" />
             </div>
           );
         })}
 
       {/* Nội dung chính */}
       <div className="relative z-10 flex h-full items-center">
-        <div className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8">
+        <div className="mx-auto w-full max-w-7xl px-4 pb-8 sm:px-6 lg:px-8">
           <div className="flex items-center">
-            {/* Text bên trái */}
             <div className="max-w-2xl">
-              <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-white/30 bg-white/15 px-5 py-2 backdrop-blur-md">
-                <Icon className="h-4 w-4 text-white" />
-                <span className="text-sm font-semibold text-white">{slide.badge}</span>
+              <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-1.5 backdrop-blur-md">
+                <Icon className="h-4 w-4 text-blue-200" aria-hidden="true" />
+                <span className="text-xs font-semibold tracking-wide text-blue-100 sm:text-sm">
+                  {slide.badge}
+                </span>
               </div>
 
-              <h1 className="mb-4 text-3xl font-black leading-tight tracking-tight text-white sm:text-4xl md:text-5xl lg:text-6xl">
+              <h1 className="mb-4 text-3xl font-black leading-[1.12] tracking-tight text-white sm:text-4xl md:text-5xl lg:text-6xl">
                 {slide.title}
               </h1>
 
-              <p className="mb-7 max-w-xl text-base font-light leading-relaxed text-white/80 sm:text-lg md:text-xl">
+              <p className="mb-7 max-w-xl text-base leading-relaxed text-blue-100/90 sm:text-lg md:text-xl">
                 {slide.subtitle}
               </p>
 
               <div className="flex flex-wrap gap-3">
                 <Link
                   to="/courses"
-                  className="inline-flex items-center gap-2 rounded-xl bg-white px-6 py-3 text-sm font-bold text-gray-900 shadow-2xl transition-all hover:scale-105 hover:bg-gray-100 active:scale-95 sm:px-8 sm:py-4 sm:text-base"
+                  className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-6 py-3.5 text-sm font-bold text-white shadow-lg shadow-blue-950/30 transition-all hover:-translate-y-0.5 hover:bg-blue-500 focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-400/40 active:scale-95 sm:px-8 sm:py-4 sm:text-base"
                 >
-                  Bắt đầu học <ArrowRight className="h-4 w-4" />
+                  Bắt đầu học <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </Link>
                 <a
                   href="https://zalo.me/0812352005"
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-2 rounded-xl border border-white/40 bg-white/10 px-6 py-3 text-sm font-semibold text-white backdrop-blur-sm transition-all hover:bg-white/20 sm:px-8 sm:py-4 sm:text-base"
+                  className="inline-flex items-center gap-2 rounded-xl border border-white/35 bg-white/10 px-6 py-3.5 text-sm font-semibold text-white backdrop-blur-md transition-all hover:bg-white/20 focus:outline-none focus-visible:ring-4 focus-visible:ring-white/25 active:scale-95 sm:px-8 sm:py-4 sm:text-base"
                 >
-                  <MessageCircle className="h-4 w-4" /> Tư vấn qua Zalo
+                  <MessageCircle className="h-4 w-4" aria-hidden="true" /> Tư vấn qua Zalo
                 </a>
               </div>
             </div>
-
           </div>
         </div>
       </div>
@@ -292,7 +308,7 @@ const HeroBanner = () => {
       <button
         type="button"
         onClick={() => go(-1)}
-        className={`absolute left-4 top-1/2 z-20 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/30 bg-white/15 backdrop-blur-md transition-all hover:bg-white/30 sm:left-5 sm:h-12 sm:w-12 ${isHovered ? 'opacity-100' : 'opacity-0'}`}
+        className={`absolute left-4 top-1/2 z-20 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/25 bg-[#0f294a]/45 backdrop-blur-md transition-all hover:bg-[#0f294a]/75 focus-visible:opacity-100 sm:left-5 sm:h-12 sm:w-12 ${isHovered ? 'opacity-100' : 'opacity-0'}`}
         aria-label="Slide trước"
       >
         <ChevronLeft className="h-5 w-5 text-white" />
@@ -300,7 +316,7 @@ const HeroBanner = () => {
       <button
         type="button"
         onClick={() => go(1)}
-        className={`absolute right-4 top-1/2 z-20 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/30 bg-white/15 backdrop-blur-md transition-all hover:bg-white/30 sm:right-5 sm:h-12 sm:w-12 ${isHovered ? 'opacity-100' : 'opacity-0'}`}
+        className={`absolute right-4 top-1/2 z-20 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/25 bg-[#0f294a]/45 backdrop-blur-md transition-all hover:bg-[#0f294a]/75 focus-visible:opacity-100 sm:right-5 sm:h-12 sm:w-12 ${isHovered ? 'opacity-100' : 'opacity-0'}`}
         aria-label="Slide tiếp theo"
       >
         <ChevronRight className="h-5 w-5 text-white" />
@@ -313,19 +329,19 @@ const HeroBanner = () => {
             key={index}
             type="button"
             onClick={() => goTo(index)}
-            className={`rounded-full transition-all duration-300 ${index === current ? 'h-2.5 w-8 bg-white' : 'h-2.5 w-2.5 bg-white/45 hover:bg-white/70'}`}
+            className={`rounded-full transition-all duration-300 ${index === current ? 'h-2.5 w-8 bg-white' : 'h-2.5 w-2.5 bg-white/40 hover:bg-white/75'}`}
             aria-label={`Slide ${index + 1}`}
           />
         ))}
       </div>
-      <div className="absolute bottom-12 right-8 z-20 hidden font-mono text-sm text-white/50 sm:block">
+      <div className="absolute bottom-12 right-8 z-20 hidden font-mono text-sm text-blue-100/70 sm:block">
         {String(current + 1).padStart(2, '0')} / {String(heroSlides.length).padStart(2, '0')}
       </div>
 
       {/* Wave divider ở chân banner */}
       <div className="pointer-events-none absolute bottom-0 left-0 right-0 z-10">
-        <svg viewBox="0 0 1440 60" fill="none" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none" className="block h-12 sm:h-14 w-full">
-          <path d="M0,24 C480,48 960,48 1440,24 L1440,60 L0,60 Z" className="fill-white dark:fill-gray-950" />
+        <svg viewBox="0 0 1440 60" fill="none" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none" className="block h-12 w-full sm:h-14">
+          <path d="M0,24 C480,48 960,48 1440,24 L1440,60 L0,60 Z" className="fill-white dark:fill-slate-950" />
         </svg>
       </div>
     </section>
@@ -342,24 +358,127 @@ const TrustSection = () => {
   ];
 
   return (
-  <section id="du-hoc" className="bg-white px-4 pb-20 pt-24 dark:bg-gray-950 sm:px-6 lg:px-8">
-    <div className="mx-auto max-w-7xl">
-      <div className="text-center">
-        <p className="text-sm font-bold uppercase tracking-[0.22em] text-red-600 dark:text-amber-400">Nền tảng đáng tin cậy</p>
-        <h2 className="mt-3 text-3xl font-black tracking-tight text-gray-950 dark:text-white sm:text-4xl">Một lộ trình, trọn vẹn sự đồng hành</h2>
-      </div>
-      <div className="mt-10 grid grid-cols-2 gap-3 md:grid-cols-5">
-        {trustItems.map(({ label, icon: Icon }) => (
-          <div key={label} className="group rounded-2xl border border-gray-100 bg-gray-50 p-5 text-center transition hover:-translate-y-1 hover:border-red-100 hover:bg-red-50 hover:shadow-lg dark:border-gray-800 dark:bg-gray-900 dark:hover:border-red-900/50 dark:hover:bg-red-950/20">
-            <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-2xl bg-white text-red-600 shadow-sm transition group-hover:scale-110 dark:bg-gray-800 dark:text-amber-400">
-              <Icon className="h-5 w-5" aria-hidden="true" />
+    <section id="du-hoc" className="scroll-mt-20 bg-white px-4 pb-20 pt-14 dark:bg-slate-950 sm:px-6 sm:pt-20 lg:px-8">
+      <div className="mx-auto max-w-7xl">
+        <div className="text-center">
+          <p className="text-xs font-bold uppercase tracking-[0.22em] text-blue-700 dark:text-blue-400">
+            Nền tảng đáng tin cậy
+          </p>
+          <h2 className="mt-3 text-3xl font-black tracking-tight text-slate-900 dark:text-white sm:text-4xl">
+            Một lộ trình, trọn vẹn sự đồng hành
+          </h2>
+        </div>
+        <div className="mt-10 grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-5">
+          {trustItems.map(({ label, icon: Icon }, index) => (
+            <div
+              key={label}
+              className={`group rounded-2xl border border-slate-200/80 bg-slate-50 p-5 text-center shadow-sm transition duration-200 hover:-translate-y-1 hover:border-blue-200 hover:bg-blue-50/70 hover:shadow-md dark:border-slate-800 dark:bg-slate-900 dark:hover:border-blue-500/30 dark:hover:bg-blue-950/30 ${
+                index === trustItems.length - 1 ? 'col-span-2 md:col-span-1' : ''
+              }`}
+            >
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-slate-200/80 bg-white text-blue-700 shadow-sm transition duration-200 group-hover:scale-105 group-hover:border-blue-600 group-hover:bg-blue-700 group-hover:text-white dark:border-slate-700 dark:bg-slate-800 dark:text-blue-400 dark:group-hover:border-blue-500 dark:group-hover:bg-blue-600 dark:group-hover:text-white">
+                <Icon className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <h3 className="mt-4 text-sm font-bold leading-5 text-slate-800 dark:text-slate-100">{label}</h3>
             </div>
-            <h3 className="mt-4 text-sm font-bold leading-5 text-gray-800 dark:text-gray-200">{label}</h3>
-          </div>
-        ))}
+          ))}
+        </div>
       </div>
-    </div>
-  </section>
+    </section>
+  );
+};
+
+const FeaturedCourses = () => {
+  const featuredCourses = [
+    {
+      level: 'HSK 1-2',
+      title: 'Xây nền tiếng Trung',
+      description: 'Phát âm chuẩn, từ vựng cốt lõi và phản xạ giao tiếp dành cho người mới bắt đầu.',
+      icon: Sparkles,
+      accentBar: 'from-sky-500 to-blue-600',
+      iconTone: 'border-sky-200/80 bg-sky-50 text-sky-700 dark:border-sky-500/30 dark:bg-sky-500/15 dark:text-sky-300',
+    },
+    {
+      level: 'HSK 3-4',
+      title: 'Bứt phá trung cấp',
+      description: 'Phát triển đồng đều nghe, đọc, viết và chiến thuật làm bài theo từng dạng đề.',
+      icon: BookOpenCheck,
+      accentBar: 'from-blue-600 to-blue-700',
+      iconTone: 'border-blue-200/80 bg-blue-50 text-blue-700 dark:border-blue-500/30 dark:bg-blue-500/15 dark:text-blue-300',
+    },
+    {
+      level: 'HSK 5-6',
+      title: 'Chinh phục cao cấp',
+      description: 'Nâng vốn từ, tư duy ngôn ngữ và năng lực xử lý đề chuyên sâu cho mục tiêu cao.',
+      icon: Award,
+      accentBar: 'from-indigo-600 to-blue-800',
+      iconTone: 'border-indigo-200/80 bg-indigo-50 text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-300',
+    },
+    {
+      level: 'HSKK / CSCA',
+      title: 'Sẵn sàng cho bước ngoặt',
+      description: 'Luyện nói có phản hồi và chuẩn bị kiến thức cho kỳ thi đầu vào đại học Trung Quốc.',
+      icon: GraduationCap,
+      accentBar: 'from-emerald-600 to-teal-600',
+      iconTone: 'border-emerald-200/80 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300',
+    },
+  ];
+
+  return (
+    <section
+      id="khoa-hoc"
+      className="scroll-mt-20 border-t border-slate-200/80 bg-slate-50 px-4 py-20 dark:border-slate-800/80 dark:bg-slate-900/50 sm:px-6 sm:py-24 lg:px-8"
+    >
+      <div className="mx-auto max-w-7xl">
+        <div className="flex flex-col justify-between gap-6 md:flex-row md:items-end">
+          <div className="max-w-2xl">
+            <p className="text-xs font-bold uppercase tracking-[0.22em] text-blue-700 dark:text-blue-400">
+              Khóa học nổi bật
+            </p>
+            <h2 className="mt-3 text-3xl font-black tracking-tight text-slate-900 dark:text-white sm:text-4xl lg:text-5xl">
+              Lộ trình phù hợp với từng mục tiêu
+            </h2>
+            <p className="mt-4 text-base leading-7 text-slate-600 dark:text-slate-300">
+              Bắt đầu từ nền tảng, bứt phá điểm số và chuẩn bị vững vàng cho hành trình học tập tại Trung Quốc.
+            </p>
+          </div>
+          <Link
+            to="/courses"
+            className="inline-flex items-center gap-2 self-start rounded-xl text-sm font-bold text-blue-700 transition hover:gap-3 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300 md:self-auto"
+          >
+            Xem tất cả khóa học <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          </Link>
+        </div>
+
+        <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+          {featuredCourses.map(({ level, title, description, icon: Icon, accentBar, iconTone }) => (
+            <article
+              key={level}
+              className="group relative flex flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm transition duration-300 hover:-translate-y-1.5 hover:border-blue-200 hover:shadow-xl hover:shadow-blue-950/5 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-blue-500/30"
+            >
+              <div className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${accentBar}`} />
+              <div
+                className={`flex h-12 w-12 items-center justify-center rounded-xl border transition duration-300 group-hover:scale-105 ${iconTone}`}
+              >
+                <Icon className="h-6 w-6" aria-hidden="true" />
+              </div>
+              <p className="mt-6 text-xs font-bold uppercase tracking-[0.18em] text-blue-700 dark:text-blue-400">
+                {level}
+              </p>
+              <h3 className="mt-2 text-xl font-black tracking-tight text-slate-900 dark:text-white">{title}</h3>
+              <p className="mt-3 flex-1 text-sm leading-6 text-slate-600 dark:text-slate-300">{description}</p>
+              <Link
+                to="/courses"
+                aria-label={`Tìm hiểu khóa ${level}`}
+                className="mt-6 inline-flex items-center gap-1.5 text-sm font-bold text-slate-900 transition group-hover:text-blue-700 dark:text-white dark:group-hover:text-blue-400"
+              >
+                Tìm hiểu lộ trình <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+              </Link>
+            </article>
+          ))}
+        </div>
+      </div>
+    </section>
   );
 };
 
@@ -401,118 +520,56 @@ const PartnerStrip = () => {
   const scrollItems = [...partners, ...partners];
 
   return (
-  <section aria-labelledby="partner-title" className="overflow-hidden border-y border-red-100 bg-[#fff9f4] py-12 dark:border-red-950/50 dark:bg-gray-900">
-    <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 mb-8">
-      <p id="partner-title" className="text-center text-xs font-bold uppercase tracking-[0.24em] text-gray-500 dark:text-gray-400">Định hướng học tập và hồ sơ tới các trường đại học hàng đầu</p>
-    </div>
-
-    {/* Auto-scrolling marquee */}
-    <div className="relative w-full overflow-hidden group">
-      {/* Fade edges */}
-      <div className="pointer-events-none absolute left-0 top-0 bottom-0 w-16 sm:w-24 z-10 bg-gradient-to-r from-[#fff9f4] to-transparent dark:from-gray-900" />
-      <div className="pointer-events-none absolute right-0 top-0 bottom-0 w-16 sm:w-24 z-10 bg-gradient-to-l from-[#fff9f4] to-transparent dark:from-gray-900" />
-
-      <motion.div
-        className="flex gap-4 sm:gap-6 w-max"
-        animate={{ x: ['0%', '-50%'] }}
-        transition={{ x: { duration: 25, repeat: Infinity, ease: 'linear' } }}
-        style={{ willChange: 'transform' }}
-      >
-        {scrollItems.map(({ name, cn, image }, index) => (
-          <div
-            key={`${name}-${index}`}
-            className="group/card relative flex-shrink-0 w-56 sm:w-64 rounded-2xl overflow-hidden border border-red-100 bg-white shadow-sm transition-all duration-300 hover:shadow-xl hover:-translate-y-1 dark:border-gray-700 dark:bg-gray-800"
-          >
-            {/* University image */}
-            <div className="relative h-36 sm:h-40 overflow-hidden">
-              <img
-                src={image}
-                alt={name}
-                className="h-full w-full object-cover transition-transform duration-500 group-hover/card:scale-110"
-                loading="lazy"
-                onError={handleImageError}
-              />
-              {/* Dark overlay gradient at bottom */}
-              <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
-              {/* Chinese name on image */}
-              <span className="absolute bottom-2 right-3 text-lg font-bold text-white/70">{cn}</span>
-            </div>
-            {/* Vietnamese name below */}
-            <div className="px-4 py-3 text-center">
-              <span className="text-sm font-bold text-gray-700 dark:text-gray-200">{name}</span>
-            </div>
-          </div>
-        ))}
-      </motion.div>
-    </div>
-  </section>
-  );
-};
-
-const FeaturedCourses = () => {
-  const featuredCourses = [
-    {
-      level: 'HSK 1-2',
-      title: 'Xây nền tiếng Trung',
-      description: 'Phát âm chuẩn, từ vựng cốt lõi và phản xạ giao tiếp dành cho người mới bắt đầu.',
-      icon: Sparkles,
-      color: 'from-red-500 to-rose-600',
-    },
-    {
-      level: 'HSK 3-4',
-      title: 'Bứt phá trung cấp',
-      description: 'Phát triển đồng đều nghe, đọc, viết và chiến thuật làm bài theo từng dạng đề.',
-      icon: BookOpenCheck,
-      color: 'from-amber-400 to-orange-500',
-    },
-    {
-      level: 'HSK 5-6',
-      title: 'Chinh phục cao cấp',
-      description: 'Nâng vốn từ, tư duy ngôn ngữ và năng lực xử lý đề chuyên sâu cho mục tiêu cao.',
-      icon: Award,
-      color: 'from-blue-500 to-indigo-600',
-    },
-    {
-      level: 'HSKK / CSCA',
-      title: 'Sẵn sàng cho bước ngoặt',
-      description: 'Luyện nói có phản hồi và chuẩn bị kiến thức cho kỳ thi đầu vào đại học Trung Quốc.',
-      icon: GraduationCap,
-      color: 'from-rose-500 to-amber-500',
-    },
-  ];
-
-  return (
-  <section id="khoa-hoc" className="bg-white px-4 py-24 dark:bg-gray-950 sm:px-6 lg:px-8">
-    <div className="mx-auto max-w-7xl">
-      <div className="flex flex-col justify-between gap-6 md:flex-row md:items-end">
-        <div className="max-w-2xl">
-          <p className="mb-1 text-sm font-bold uppercase tracking-[0.22em] text-red-600 dark:text-amber-400">Khóa học nổi bật</p>
-          <h2 className="mt-3 text-3xl font-black tracking-tight text-gray-950 dark:text-white sm:text-5xl">Lộ trình phù hợp với từng mục tiêu</h2>
-          <p className="mt-4 text-base leading-7 text-gray-600 dark:text-gray-400">Bắt đầu từ nền tảng, bứt phá điểm số và chuẩn bị vững vàng cho hành trình học tập tại Trung Quốc.</p>
-        </div>
-        <Link to="/courses" className="inline-flex items-center gap-2 self-start rounded-xl font-bold text-red-600 transition hover:gap-3 dark:text-amber-400 md:self-auto">
-          Xem tất cả khóa học <ArrowRight className="h-5 w-5" aria-hidden="true" />
-        </Link>
+    <section
+      aria-labelledby="partner-title"
+      className="overflow-hidden border-y border-slate-200 bg-slate-50 py-14 dark:border-slate-800 dark:bg-slate-950"
+    >
+      <div className="mx-auto mb-8 max-w-7xl px-4 sm:px-6 lg:px-8">
+        <p id="partner-title" className="text-center text-xs font-bold uppercase tracking-[0.22em] text-slate-500 dark:text-slate-400">
+          Định hướng học tập và hồ sơ tới các trường đại học hàng đầu
+        </p>
       </div>
 
-      <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-        {featuredCourses.map(({ level, title, description, icon: Icon, color }) => (
-          <article key={level} className="group relative overflow-hidden rounded-[1.75rem] border border-gray-100 bg-gray-50 p-6 transition duration-300 hover:-translate-y-2 hover:bg-white hover:shadow-2xl hover:shadow-red-950/10 dark:border-gray-800 dark:bg-gray-900 dark:hover:bg-gray-800">
-            <div className={`absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r ${color}`} />
-            <div className={`flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br ${color} text-white shadow-lg transition group-hover:scale-110`}>
-              <Icon className="h-7 w-7" aria-hidden="true" />
+      {/* Auto-scrolling marquee */}
+      <div className="group relative w-full overflow-hidden">
+        {/* Fade edges */}
+        <div className="pointer-events-none absolute bottom-0 left-0 top-0 z-10 w-16 bg-gradient-to-r from-slate-50 to-transparent dark:from-slate-950 sm:w-24" />
+        <div className="pointer-events-none absolute bottom-0 right-0 top-0 z-10 w-16 bg-gradient-to-l from-slate-50 to-transparent dark:from-slate-950 sm:w-24" />
+
+        <motion.div
+          className="flex w-max gap-4 sm:gap-6"
+          animate={{ x: ['0%', '-50%'] }}
+          transition={{ x: { duration: 25, repeat: Infinity, ease: 'linear' } }}
+          style={{ willChange: 'transform' }}
+        >
+          {scrollItems.map(({ name, cn, image }, index) => (
+            <div
+              key={`${name}-${index}`}
+              className="group/card relative w-56 flex-shrink-0 overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-sm transition-all duration-300 hover:-translate-y-1 hover:border-blue-200 hover:shadow-lg dark:border-slate-800 dark:bg-slate-900 dark:hover:border-blue-500/30 sm:w-64"
+            >
+              {/* University image */}
+              <div className="relative h-36 overflow-hidden sm:h-40">
+                <img
+                  src={image}
+                  alt={name}
+                  className="h-full w-full object-cover transition-transform duration-500 group-hover/card:scale-110"
+                  loading="lazy"
+                  onError={handleImageError}
+                />
+                {/* Dark overlay gradient at bottom */}
+                <div className="absolute inset-0 bg-gradient-to-t from-[#0a1d37]/75 via-[#0a1d37]/15 to-transparent" />
+                {/* Chinese name on image */}
+                <span className="absolute bottom-2 right-3 text-lg font-bold text-white/85">{cn}</span>
+              </div>
+              {/* Vietnamese name below */}
+              <div className="px-4 py-3 text-center">
+                <span className="text-sm font-bold text-slate-800 dark:text-slate-100">{name}</span>
+              </div>
             </div>
-            <p className="mt-7 text-xs font-black uppercase tracking-[0.2em] text-red-600 dark:text-amber-400">{level}</p>
-            <h3 className="mt-2 text-xl font-black text-gray-950 dark:text-white">{title}</h3>
-            <p className="mt-3 min-h-[84px] text-sm leading-7 text-gray-600 dark:text-gray-400">{description}</p>
-            <Link to="/courses" aria-label={`Tìm hiểu khóa ${level}`} className="mt-5 inline-flex items-center gap-2 text-sm font-bold text-gray-900 transition group-hover:text-red-600 dark:text-white dark:group-hover:text-amber-400">
-              Tìm hiểu lộ trình <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
-            </Link>
-          </article>
-        ))}
+          ))}
+        </motion.div>
       </div>
-    </div>
-  </section>
+    </section>
   );
 };
 
@@ -568,25 +625,25 @@ const campusGallery = [
 ];
 
 const seasonColors = {
-  'Xuân': 'bg-pink-100 text-pink-700 dark:bg-pink-900/40 dark:text-pink-300',
-  'Hè': 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300',
-  'Thu': 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300',
-  'Đông': 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300',
-  'Quanh năm': 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300',
+  'Xuân': 'bg-rose-50/90 text-rose-700 dark:bg-rose-950/75 dark:text-rose-200',
+  'Hè': 'bg-emerald-50/90 text-emerald-700 dark:bg-emerald-950/75 dark:text-emerald-200',
+  'Thu': 'bg-amber-50/90 text-amber-700 dark:bg-amber-950/75 dark:text-amber-200',
+  'Đông': 'bg-sky-50/90 text-sky-700 dark:bg-sky-950/75 dark:text-sky-200',
+  'Quanh năm': 'bg-slate-100/90 text-slate-700 dark:bg-slate-800/85 dark:text-slate-200',
 };
 
 const CampusGallery = () => (
-  <section className="bg-gradient-to-b from-white via-red-50/30 to-white px-4 py-24 dark:from-gray-950 dark:via-gray-900 dark:to-gray-950 sm:px-6 lg:px-8">
+  <section className="bg-white px-4 py-20 dark:bg-slate-950 sm:px-6 sm:py-24 lg:px-8">
     <div className="mx-auto max-w-7xl">
       {/* Header */}
       <div className="text-center">
-        <p className="text-sm font-bold uppercase tracking-[0.22em] text-red-600 dark:text-amber-400">
+        <p className="text-xs font-bold uppercase tracking-[0.22em] text-blue-700 dark:text-blue-400">
           Trải nghiệm du học
         </p>
-        <h2 className="mt-3 text-3xl font-black tracking-tight text-gray-950 dark:text-white sm:text-4xl">
+        <h2 className="mt-3 text-3xl font-black tracking-tight text-slate-900 dark:text-white sm:text-4xl">
           Khám phá Trung Quốc qua bốn mùa
         </h2>
-        <p className="mx-auto mt-4 max-w-2xl text-base leading-7 text-gray-600 dark:text-gray-400">
+        <p className="mx-auto mt-4 max-w-2xl text-base leading-7 text-slate-600 dark:text-slate-300">
           Từ những khuôn viên đại học danh tiếng đến cảnh sắc thiên nhiên tuyệt đẹp, hành trình du học của bạn sẽ là trải nghiệm không thể nào quên.
         </p>
       </div>
@@ -600,7 +657,7 @@ const CampusGallery = () => (
             whileInView={{ opacity: 1, y: 0 }}
             viewport={{ once: true, margin: '-40px' }}
             transition={{ duration: 0.5, delay: index * 0.07 }}
-            className={`group relative overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm transition-all duration-300 hover:-translate-y-1 hover:shadow-xl hover:shadow-red-950/10 dark:border-gray-800 dark:bg-gray-900 ${index === 0 ? 'md:col-span-2 md:row-span-2' : ''}`}
+            className={`group relative overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm transition-all duration-300 hover:-translate-y-1 hover:shadow-xl hover:shadow-slate-900/10 dark:border-slate-800 dark:bg-slate-900 ${index === 0 ? 'md:col-span-2 md:row-span-2' : ''}`}
           >
             <div className={`overflow-hidden ${index === 0 ? 'aspect-square' : 'aspect-[4/3]'}`}>
               <img
@@ -611,19 +668,23 @@ const CampusGallery = () => (
                 onError={handleImageError}
               />
               {/* Overlay gradient */}
-              <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent opacity-60 transition-opacity duration-300 group-hover:opacity-80" />
+              <div className="absolute inset-0 bg-gradient-to-t from-[#0a1d37]/80 via-[#0a1d37]/20 to-transparent opacity-70 transition-opacity duration-300 group-hover:opacity-90" />
             </div>
 
             {/* Season badge */}
             <div className="absolute right-3 top-3">
-              <span className={`inline-block rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider backdrop-blur-sm ${seasonColors[item.season] || seasonColors['Quanh năm']}`}>
+              <span
+                className={`inline-block rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider backdrop-blur-sm ${
+                  seasonColors[item.season] || seasonColors['Quanh năm']
+                }`}
+              >
                 {item.season}
               </span>
             </div>
 
             {/* Info overlay */}
             <div className="absolute inset-x-0 bottom-0 p-3 sm:p-4">
-              <span className="mb-1 inline-block rounded-md bg-white/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white/90 backdrop-blur-sm">
+              <span className="mb-1 inline-block rounded-md bg-white/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-blue-100 backdrop-blur-sm">
                 {item.tag}
               </span>
               <h3 className={`font-bold leading-tight text-white ${index === 0 ? 'text-lg sm:text-xl' : 'text-sm'}`}>
@@ -641,13 +702,19 @@ const Home = () => {
   const { t } = useTranslation();
 
   return (
-    <div className="min-h-screen bg-white text-gray-950 dark:bg-gray-950 dark:text-white">
-      <Meta title={t('homeMetaTitle')} description={t('homeMetaDescription')} keywords={t('homeMetaKeywords')} url="https://www.molycourse.online/" structuredData={FAQ_SCHEMA} />
+    <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-white">
+      <Meta
+        title={t('homeMetaTitle')}
+        description={t('homeMetaDescription')}
+        keywords={t('homeMetaKeywords')}
+        url="https://www.molycourse.online/"
+        structuredData={FAQ_SCHEMA}
+      />
       <HeroBanner />
-      <HomeLeaderboard />
       <TrustSection />
-      <PartnerStrip />
       <FeaturedCourses />
+      <HomeLeaderboard />
+      <PartnerStrip />
       <CampusGallery />
       <FAQSection />
       <Suspense fallback={<Loading loading text="Đang tải phản hồi..." />}>

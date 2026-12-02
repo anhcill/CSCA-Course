@@ -1,19 +1,20 @@
 /* Dark mode & Theme styles */
 :root {
-  --background-light: #f0f7fb;
-  --text-light: #142f42;
-  --background-dark: #1a1a1a;
-  --text-dark: #ffffff;
+  --background-light: #f8fafc;
+  --text-light: #0f172a;
+  --background-dark: #020617;
+  --text-dark: #f8fafc;
 }
 
 /* Light mode (default) */
 body {
   background-color: var(--background-light);
   color: var(--text-light);
-  transition: background-color 0.3s ease, color 0.3s ease;
+  transition: background-color 0.25s ease, color 0.25s ease;
 }
 
 /* Dark mode */
+html.dark body,
 body.dark {
   background-color: var(--background-dark);
   color: var(--text-dark);

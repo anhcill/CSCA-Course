@@ -9,17 +9,17 @@ export default {
     extend: {
       colors: {
         primary: {
-          50: '#f0f7fb',
-          100: '#e1eff8',
-          200: '#c5e2f3',
-          300: '#9ecde9',
-          400: '#6eaed5',
-          500: '#4592bf',
-          600: '#2b76a4', // Deep Sea Blue - Primary Button & Active
-          700: '#205b80', // Hover
-          800: '#1a4560',
-          900: '#142f42', // Maritime Navy - Main Text
-          950: '#0d1f2d',
+          50: '#eff6ff',
+          100: '#dbeafe',
+          200: '#bfdbfe',
+          300: '#93c5fd',
+          400: '#60a5fa',
+          500: '#3b82f6',
+          600: '#2563eb',
+          700: '#1d4ed8', // Academic Blue - Primary Button & Active
+          800: '#1e40af', // Primary Hover
+          900: '#1e3a8a',
+          950: '#0f294a', // Academic Navy
         },
         ocean: {
           50: '#f0f7fb',

@@ -29,10 +29,13 @@ export default function BunnyStreamPlayer({
   prevUnit = null,
   nextUnit = null,
   seekRequest = null,
+  refreshTrigger = 0,
+  showBuiltInFooter = true,
   onSelectUnit,
   onProgressChange,
   onDurationDetected,
   onQuickNoteAtTime,
+  onPlayerStateChange,
 }) {
   const videoRef = useRef(null);
   const iframeRef = useRef(null);
@@ -46,6 +49,8 @@ export default function BunnyStreamPlayer({
   const heartbeatBusyRef = useRef(false);
   const detectedDurationRef = useRef(0);
   const initialProgressRef = useRef(initialProgress || {});
+  const lastFetchedAssetIdRef = useRef(null);
+  const prevRefreshTriggerRef = useRef(refreshTrigger);
 
   const partList = useMemo(() => (videos.length > 0 ? videos : video ? [video] : []), [video, videos]);
   const [selectedPartIndex, setSelectedPartIndex] = useState(0);
@@ -58,7 +63,7 @@ export default function BunnyStreamPlayer({
   const [signedData, setSignedData] = useState(null);
   const [tokenLoading, setTokenLoading] = useState(false);
   const [tokenError, setTokenError] = useState(null);
-  const [nativePlayback, setNativePlayback] = useState(false);
+  const [playbackMode, setPlaybackMode] = useState("resolving"); // "resolving" | "hls" | "embed"
   const [detectedDuration, setDetectedDuration] = useState(0);
   const [currentTime, setCurrentTime] = useState(Number(initialProgress?.lastPositionSeconds || 0));
   const [watchedSeconds, setWatchedSeconds] = useState(Number(initialProgress?.watchedSeconds || 0));
@@ -103,28 +108,38 @@ export default function BunnyStreamPlayer({
       if (!response?.success || !response.data?.embedUrl) {
         throw new Error("Máy chủ không trả về URL phát video hợp lệ");
       }
+
+      const isSameAssetRefresh = lastFetchedAssetIdRef.current !== null && lastFetchedAssetIdRef.current === assetId;
+      lastFetchedAssetIdRef.current = assetId;
+
       setSignedData(response.data);
       if (Number(response.data?.durationSeconds || 0) > 0) {
         reportDurationIfValid(response.data.durationSeconds);
       }
+
       const partProgress = response.data.watchProgress || activeVideoProgressRef.current || {};
       const unitProgress = response.data.unitProgress || initialProgressRef.current || {};
       const initPos = Number(partProgress?.lastPositionSeconds || 0);
+      const livePos = Number(videoRef.current?.currentTime || lastPlaybackTimeRef.current || 0);
+      const effectivePos = isSameAssetRefresh ? Math.max(initPos, livePos) : initPos;
       const initPartWatched = Number(partProgress?.watchedSeconds || 0);
       const initPartPercent = Number(partProgress?.completionPercent || 0);
       const initUnitWatched = Number(unitProgress?.watchedSeconds || 0);
       const initUnitPercent = Number(unitProgress?.completionPercent || 0);
       const initDone = Boolean(unitProgress?.isCompleted ?? unitProgress?.isVideoCompleted);
 
-      setCurrentTime(initPos);
+      setCurrentTime(effectivePos);
       setWatchedSeconds(initUnitWatched);
       setCompletionPercent(initUnitPercent);
       setUnitDurationSeconds(Number(unitProgress?.durationSeconds || initialProgressRef.current?.durationSeconds || 0));
       setPartCompletionPercent(initPartPercent);
       setIsCompleted(initDone);
-      baseWatchedSecondsRef.current = initPartWatched;
-      watchedDeltaRef.current = 0;
-      lastPlaybackTimeRef.current = initPos;
+      baseWatchedSecondsRef.current = Math.max(baseWatchedSecondsRef.current, initPartWatched);
+      if (!isSameAssetRefresh) {
+        baseWatchedSecondsRef.current = initPartWatched;
+        watchedDeltaRef.current = 0;
+      }
+      lastPlaybackTimeRef.current = effectivePos;
       lastWallTimeRef.current = performance.now();
     } catch (error) {
       setSignedData(null);
@@ -139,6 +154,7 @@ export default function BunnyStreamPlayer({
 
   useEffect(() => {
     setSelectedPartIndex(0);
+    lastFetchedAssetIdRef.current = null;
     const unitProgress = initialProgressRef.current || {};
     setWatchedSeconds(Number(unitProgress.watchedSeconds || 0));
     setCompletionPercent(Number(unitProgress.completionPercent || 0));
@@ -168,39 +184,101 @@ export default function BunnyStreamPlayer({
   }, [fetchSignedToken]);
 
   useEffect(() => {
+    if (refreshTrigger > 0 && refreshTrigger !== prevRefreshTriggerRef.current) {
+      prevRefreshTriggerRef.current = refreshTrigger;
+      fetchSignedToken();
+    }
+  }, [fetchSignedToken, refreshTrigger]);
+
+  useEffect(() => {
     if (!signedData?.expiresAt) return undefined;
     const refreshIn = Math.max(30_000, new Date(signedData.expiresAt).getTime() - Date.now() - 60_000);
     const timeout = window.setTimeout(fetchSignedToken, refreshIn);
     return () => window.clearTimeout(timeout);
   }, [fetchSignedToken, signedData?.expiresAt]);
 
+  // Report live player state to parent workspace (UnitControlBar)
+  useEffect(() => {
+    onPlayerStateChange?.({
+      currentTime,
+      watchedSeconds,
+      unitDurationSeconds,
+      completionPercent,
+      partCompletionPercent,
+      selectedPartIndex,
+      partCount: partList.length,
+      isCompleted,
+      saveStatus,
+      tokenLoading,
+      hasError: Boolean(tokenError),
+    });
+  }, [
+    completionPercent,
+    currentTime,
+    isCompleted,
+    onPlayerStateChange,
+    partCompletionPercent,
+    partList.length,
+    saveStatus,
+    selectedPartIndex,
+    tokenError,
+    tokenLoading,
+    unitDurationSeconds,
+    watchedSeconds,
+  ]);
+
+  // Resolve playback mode cleanly: "resolving" -> "hls" or "embed" (eliminates iframe double-load flash)
   useEffect(() => {
     let cancelled = false;
+    let resolved = false;
     const player = videoRef.current;
-    setNativePlayback(false);
+
     hlsRef.current?.destroy?.();
     hlsRef.current = null;
-    if (!player || !signedData?.hlsUrl) return undefined;
+
+    if (!signedData) {
+      setPlaybackMode("resolving");
+      return undefined;
+    }
+
+    if (!player || !signedData.hlsUrl) {
+      setPlaybackMode("embed");
+      return undefined;
+    }
+
+    setPlaybackMode("resolving");
 
     const fallbackToEmbed = () => {
+      if (cancelled || resolved) return;
+      resolved = true;
       hlsRef.current?.destroy?.();
       hlsRef.current = null;
-      player.pause();
-      player.removeAttribute("src");
-      player.load();
-      setNativePlayback(false);
+      if (player) {
+        player.pause();
+        player.removeAttribute("src");
+        player.load();
+      }
+      setPlaybackMode("embed");
     };
+
+    const resolveTimeout = window.setTimeout(() => {
+      if (!cancelled && !resolved && signedData.embedUrl) {
+        fallbackToEmbed();
+      }
+    }, 8_000);
 
     const startAt = Math.max(
       Number(signedData.watchProgress?.lastPositionSeconds || 0),
       Number(lastPlaybackTimeRef.current || initialProgressRef.current?.lastPositionSeconds || 0),
     );
+
     const applyStart = () => {
       if (Number.isFinite(player.duration) && player.duration > 0) {
         reportDurationIfValid(player.duration);
         if (startAt > 0) {
           player.currentTime = Math.min(startAt, Math.max(0, player.duration - 1));
           lastPlaybackTimeRef.current = player.currentTime;
+          setCurrentTime(player.currentTime);
         }
         if (isPlayingRef.current) player.play().catch(() => {});
       }
@@ -209,62 +287,81 @@ export default function BunnyStreamPlayer({
     if (player.canPlayType("application/vnd.apple.mpegurl")) {
       player.src = signedData.hlsUrl;
       const handleNativeReady = () => {
+        if (cancelled || resolved) return;
+        resolved = true;
+        window.clearTimeout(resolveTimeout);
         applyStart();
-        setNativePlayback(true);
+        setPlaybackMode("hls");
       };
       player.addEventListener("loadedmetadata", handleNativeReady, { once: true });
       player.addEventListener("error", fallbackToEmbed, { once: true });
       return () => {
+        cancelled = true;
+        window.clearTimeout(resolveTimeout);
         player.removeEventListener("loadedmetadata", handleNativeReady);
         player.removeEventListener("error", fallbackToEmbed);
       };
     }
 
-    import("hls.js").then(({ default: Hls }) => {
-      if (cancelled || !Hls.isSupported()) return;
-      const instance = new Hls({
-        enableWorker: true,
-        lowLatencyMode: false,
-        capLevelToPlayerSize: true,
-        backBufferLength: 60,
-        maxBufferLength: 45,
-      });
-      let networkRecoveryAttempts = 0;
-      let mediaRecoveryAttempts = 0;
-      hlsRef.current = instance;
-      instance.loadSource(signedData.hlsUrl);
-      instance.attachMedia(player);
-      instance.on(Hls.Events.MANIFEST_PARSED, () => {
-        applyStart();
-        setNativePlayback(true);
-      });
-      instance.on(Hls.Events.ERROR, (_event, data) => {
-        if (!data?.fatal) return;
-        if (data.type === Hls.ErrorTypes.NETWORK_ERROR && networkRecoveryAttempts < 2) {
-          networkRecoveryAttempts += 1;
-          instance.startLoad();
+    import("hls.js")
+      .then(({ default: Hls }) => {
+        if (cancelled || resolved) return;
+        if (!Hls.isSupported()) {
+          fallbackToEmbed();
           return;
         }
-        if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRecoveryAttempts < 2) {
-          mediaRecoveryAttempts += 1;
-          instance.recoverMediaError();
-          return;
-        }
+        const instance = new Hls({
+          enableWorker: true,
+          lowLatencyMode: false,
+          capLevelToPlayerSize: true,
+          backBufferLength: 60,
+          maxBufferLength: 45,
+        });
+        let networkRecoveryAttempts = 0;
+        let mediaRecoveryAttempts = 0;
+        hlsRef.current = instance;
+        instance.loadSource(signedData.hlsUrl);
+        instance.attachMedia(player);
+        instance.on(Hls.Events.MANIFEST_PARSED, () => {
+          if (cancelled || resolved) return;
+          resolved = true;
+          window.clearTimeout(resolveTimeout);
+          applyStart();
+          setPlaybackMode("hls");
+        });
+        instance.on(Hls.Events.ERROR, (_event, data) => {
+          if (!data?.fatal) return;
+          if (data.type === Hls.ErrorTypes.NETWORK_ERROR && networkRecoveryAttempts < 2) {
+            networkRecoveryAttempts += 1;
+            instance.startLoad();
+            return;
+          }
+          if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRecoveryAttempts < 2) {
+            mediaRecoveryAttempts += 1;
+            instance.recoverMediaError();
+            return;
+          }
+          fallbackToEmbed();
+        });
+      })
+      .catch(() => {
         fallbackToEmbed();
       });
-    }).catch(() => setNativePlayback(false));
 
     return () => {
       cancelled = true;
+      window.clearTimeout(resolveTimeout);
       hlsRef.current?.destroy?.();
       hlsRef.current = null;
     };
-  }, [reportDurationIfValid, signedData?.hlsUrl, signedData?.watchProgress?.lastPositionSeconds]);
+  }, [reportDurationIfValid, signedData]);
 
   const flushProgress = useCallback(async ({ keepalive = false } = {}) => {
     if (!assetId || heartbeatBusyRef.current) return;
     const player = videoRef.current;
-    const position = Number(player?.currentTime || lastPlaybackTimeRef.current || 0);
+    const position = playbackMode === "hls"
+      ? Number(player?.currentTime || lastPlaybackTimeRef.current || 0)
+      : Number(lastPlaybackTimeRef.current || 0);
     const resolvedDuration = Math.round(Number(player?.duration || durationSeconds || 0));
     const delta = Math.max(0, Math.floor(watchedDeltaRef.current));
     if (delta === 0 && position === 0) return;
@@ -322,7 +419,7 @@ export default function BunnyStreamPlayer({
     } finally {
       heartbeatBusyRef.current = false;
     }
-  }, [assetId, durationSeconds, onProgressChange, reportDurationIfValid, unitId]);
+  }, [assetId, durationSeconds, onProgressChange, playbackMode, reportDurationIfValid, unitId]);
 
   useEffect(() => {
     const interval = window.setInterval(flushProgress, 8_000);
@@ -347,16 +444,58 @@ export default function BunnyStreamPlayer({
     };
   }, [flushProgress]);
 
+  // Timestamp seek support for BOTH native <video> HLS AND Bunny Stream <iframe> fallback
   useEffect(() => {
+    if (!seekRequest || typeof seekRequest.seconds !== "number") return undefined;
+
     const player = videoRef.current;
-    if (!player || !seekRequest || typeof seekRequest.seconds !== "number") return;
+    const maxDuration = playbackMode === "hls"
+      ? Number(player?.duration || durationSeconds || 0)
+      : Number(durationSeconds || 0);
+    const rawTarget = Math.max(0, Number(seekRequest.seconds));
+    const nextTarget = maxDuration > 0 ? Math.min(rawTarget, maxDuration) : rawTarget;
+
     isSeekingRef.current = true;
-    const nextTarget = Math.max(0, Math.min(Number(seekRequest.seconds), Number(player.duration || durationSeconds || 0)));
-    player.currentTime = nextTarget;
     lastPlaybackTimeRef.current = nextTarget;
     lastWallTimeRef.current = performance.now();
-    player.play().catch(() => {});
-  }, [durationSeconds, seekRequest]);
+    setCurrentTime(nextTarget);
+
+    if (playbackMode === "hls" && player) {
+      if (Math.abs(Number(player.currentTime || 0) - nextTarget) < 0.05) {
+        isSeekingRef.current = false;
+      } else {
+        player.currentTime = nextTarget;
+      }
+      player.play().catch(() => {});
+      return undefined;
+    }
+
+    if (playbackMode === "embed" && signedData?.embedUrl) {
+      try {
+        const iframeOrigin = new URL(signedData.embedUrl).origin;
+        const win = iframeRef.current?.contentWindow;
+        if (win) {
+          win.postMessage(
+            JSON.stringify({ context: "player.js", method: "setCurrentTime", value: nextTarget }),
+            iframeOrigin,
+          );
+          win.postMessage(
+            JSON.stringify({ context: "player.js", method: "play" }),
+            iframeOrigin,
+          );
+        }
+      } catch {
+        // Ignore malformed embedUrl
+      }
+      const clearSeekTimer = window.setTimeout(() => {
+        isSeekingRef.current = false;
+      }, 1200);
+      return () => window.clearTimeout(clearSeekTimer);
+    }
+
+    isSeekingRef.current = false;
+    return undefined;
+  }, [durationSeconds, playbackMode, seekRequest, signedData?.embedUrl]);
 
   // Verified anti-seek continuous playback tracker (works for both <video> and Bunny Stream Player.js <iframe>)
   const recordContinuousPlayback = useCallback((nextPositionSeconds, mediaDurationSeconds = 0, playbackRate = 1) => {
@@ -370,9 +509,6 @@ export default function BunnyStreamPlayer({
       reportDurationIfValid(effectiveDuration);
     }
 
-    // Anti-seek verification:
-    // Only credit watch time when playback moves forward continuously (0 < mediaDelta <= 2.5s)
-    // and never credit more than real wall-clock elapsed time * playbackRate.
     if (!isSeekingRef.current && mediaDelta > 0 && mediaDelta <= 2.5) {
       const safeRate = Math.min(Math.max(Number(playbackRate) || 1, 0.5), 2);
       const maxWallCredit = wallDelta > 0 ? Math.min(2.5, wallDelta * safeRate * 1.25 + 0.15) : mediaDelta;
@@ -387,7 +523,6 @@ export default function BunnyStreamPlayer({
         ? Math.min(100, Number(((optimisticWatched / effectiveDuration) * 100).toFixed(2)))
         : null;
 
-      // Unit/course progress is server-authoritative, especially for multi-part lessons.
       if (optimisticPartPercent !== null) {
         setPartCompletionPercent((prev) => Math.max(prev, optimisticPartPercent));
       }
@@ -439,10 +574,15 @@ export default function BunnyStreamPlayer({
     isSeekingRef.current = false;
   };
 
-  // Listen to Bunny Stream <iframe> Player.js postMessage events when native HLS is not active
+  // Listen to Bunny Stream <iframe> Player.js postMessage events ONLY when in embed mode
   useEffect(() => {
-    if (nativePlayback || !signedData?.embedUrl) return undefined;
-    const iframeOrigin = new URL(signedData.embedUrl).origin;
+    if (playbackMode !== "embed" || !signedData?.embedUrl) return undefined;
+    let iframeOrigin = "";
+    try {
+      iframeOrigin = new URL(signedData.embedUrl).origin;
+    } catch {
+      return undefined;
+    }
 
     const subscribeIframeEvents = () => {
       const win = iframeRef.current?.contentWindow;
@@ -523,40 +663,92 @@ export default function BunnyStreamPlayer({
       window.removeEventListener("message", handleMessage);
       window.clearTimeout(timer);
     };
-  }, [durationSeconds, flushProgress, nativePlayback, recordContinuousPlayback, reportDurationIfValid, signedData?.embedUrl]);
+  }, [durationSeconds, flushProgress, playbackMode, recordContinuousPlayback, reportDurationIfValid, signedData?.embedUrl]);
 
-  const statusPanel = (icon, title, message) => (
-    <div className="flex aspect-video w-full flex-col items-center justify-center gap-3 rounded-2xl border border-slate-800 bg-slate-950 p-6 text-center text-white sm:rounded-3xl">
+  const statusPanel = (icon, title, message, action = null) => (
+    <div className="flex aspect-video w-full flex-col items-center justify-center gap-3 rounded-2xl border border-slate-800 bg-slate-950 p-6 text-center text-white">
       {icon}
-      <h3 className="text-base font-black sm:text-lg">{title}</h3>
-      <p className="max-w-lg text-xs leading-5 text-slate-400">{message}</p>
+      <h3 className="text-base font-bold sm:text-lg">{title}</h3>
+      <p className="max-w-lg text-xs leading-relaxed text-slate-400">{message}</p>
+      {action}
     </div>
   );
 
-  if (!activeVideo) return statusPanel(<Play className="h-9 w-9 text-slate-500" />, "Chưa có video bài giảng", "Bạn vẫn có thể xem lý thuyết, tài liệu và bài tập của buổi học này.");
-  if (rawStatus === "uploading") return statusPanel(<UploadCloud className="h-9 w-9 text-sky-400" />, "Video đang được tải lên", "Bài giảng đang được chuẩn bị, bạn vui lòng quay lại sau nhé.");
-  if (["created", "processing"].includes(rawStatus)) return statusPanel(<Loader2 className="h-9 w-9 animate-spin text-amber-400" />, "Video đang được xử lý", "Video sẽ tự động sẵn sàng sau khi quá trình chuẩn bị hoàn tất.");
-  if (rawStatus === "failed") return statusPanel(<AlertTriangle className="h-9 w-9 text-red-400" />, "Không thể xử lý video", activeVideo.processingError || "Quản trị viên cần thay thế hoặc tải lại video này.");
-  if (!isPublished) return statusPanel(<Lock className="h-9 w-9 text-amber-400" />, "Video chưa được phát hành", "Quản trị viên chưa mở video này cho học viên.");
-  if (tokenLoading && !signedData) return statusPanel(<Loader2 className="h-9 w-9 animate-spin text-amber-400" />, "Đang chuẩn bị bài giảng", "Hệ thống đang kiểm tra quyền xem và thiết bị của bạn.");
-  if (tokenError) return statusPanel(<Lock className="h-9 w-9 text-red-400" />, "Chưa thể mở video", tokenError.message);
+  if (!activeVideo) {
+    return statusPanel(
+      <Play className="h-9 w-9 text-slate-500" />,
+      "Chưa có video bài giảng",
+      "Bạn vẫn có thể xem lý thuyết, tài liệu và bài tập của buổi học này.",
+    );
+  }
+  if (rawStatus === "uploading") {
+    return statusPanel(
+      <UploadCloud className="h-9 w-9 text-sky-400" />,
+      "Video đang được tải lên",
+      "Bài giảng đang được chuẩn bị, bạn vui lòng quay lại sau nhé.",
+    );
+  }
+  if (["created", "processing"].includes(rawStatus)) {
+    return statusPanel(
+      <Loader2 className="h-9 w-9 animate-spin text-blue-400" />,
+      "Video đang được xử lý",
+      "Video sẽ tự động sẵn sàng sau khi quá trình chuẩn bị hoàn tất.",
+    );
+  }
+  if (rawStatus === "failed") {
+    return statusPanel(
+      <AlertTriangle className="h-9 w-9 text-red-400" />,
+      "Không thể xử lý video",
+      activeVideo.processingError || "Quản trị viên cần thay thế hoặc tải lại video này.",
+    );
+  }
+  if (!isPublished) {
+    return statusPanel(
+      <Lock className="h-9 w-9 text-amber-400" />,
+      "Video chưa được phát hành",
+      "Quản trị viên chưa mở video này cho học viên.",
+    );
+  }
+  if (tokenLoading && !signedData) {
+    return statusPanel(
+      <Loader2 className="h-9 w-9 animate-spin text-blue-400" />,
+      "Đang chuẩn bị bài giảng",
+      "Hệ thống đang kiểm tra quyền xem và thiết bị của bạn.",
+    );
+  }
+  if (tokenError) {
+    return statusPanel(
+      <Lock className="h-9 w-9 text-red-400" />,
+      "Chưa thể mở video",
+      tokenError.message,
+      <button
+        type="button"
+        onClick={fetchSignedToken}
+        disabled={tokenLoading}
+        className="mt-1 inline-flex items-center gap-1.5 rounded-xl bg-blue-700 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-600 disabled:opacity-50"
+      >
+        <RefreshCw className={`h-3.5 w-3.5 ${tokenLoading ? "animate-spin" : ""}`} />
+        <span>Thử lại</span>
+      </button>,
+    );
+  }
 
   const clampedPercent = Math.min(100, Math.max(0, Math.round(completionPercent)));
   const requiredSeconds = unitDurationSeconds > 0 ? Math.ceil(unitDurationSeconds * (REQUIRED_WATCH_PERCENT / 100)) : 0;
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-2.5">
       {partList.length > 1 && (
-        <div className="flex gap-2 overflow-x-auto pb-1">
+        <div className="flex gap-2 overflow-x-auto pb-0.5 no-scrollbar">
           {partList.map((part, index) => (
             <button
               key={part.id || index}
               type="button"
               onClick={() => setSelectedPartIndex(index)}
-              className={`shrink-0 rounded-xl border px-3.5 py-2 text-xs font-bold transition ${
+              className={`shrink-0 rounded-xl border px-3.5 py-1.5 text-xs font-semibold transition ${
                 selectedPartIndex === index
-                  ? "border-amber-500 bg-amber-500 text-slate-950"
-                  : "border-slate-200 bg-white text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
+                  ? "border-blue-700 bg-blue-700 text-white shadow-sm dark:border-blue-500 dark:bg-blue-600"
+                  : "border-slate-200 bg-white text-slate-600 hover:border-blue-300 hover:text-blue-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-blue-500/40"
               }`}
             >
               {part.title || `Phần ${index + 1}`}
@@ -565,13 +757,13 @@ export default function BunnyStreamPlayer({
         </div>
       )}
 
-      <div className="relative aspect-video overflow-hidden rounded-2xl border border-slate-800 bg-black shadow-2xl sm:rounded-3xl">
+      <div className="relative aspect-video overflow-hidden rounded-2xl border border-slate-800 bg-black shadow-lg">
         <video
           ref={videoRef}
           controls
           playsInline
           preload="metadata"
-          className={`h-full w-full ${nativePlayback ? "block" : "hidden"}`}
+          className={`h-full w-full ${playbackMode === "hls" ? "block" : "hidden"}`}
           onLoadedMetadata={handleLoadedMetadata}
           onTimeUpdate={handleTimeUpdate}
           onSeeking={handleSeeking}
@@ -589,156 +781,162 @@ export default function BunnyStreamPlayer({
             flushProgress();
           }}
         />
-        {!nativePlayback && (
+
+        {playbackMode === "resolving" && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 bg-slate-950 text-white">
+            <Loader2 className="h-8 w-8 animate-spin text-blue-400" />
+            <p className="text-xs font-medium text-slate-300">Đang tối ưu luồng phát video...</p>
+          </div>
+        )}
+
+        {playbackMode === "embed" && signedData?.embedUrl && (
           <iframe
             ref={iframeRef}
-            src={signedData?.embedUrl}
+            src={signedData.embedUrl}
             title={unitTitle || "Video bài giảng"}
             className="h-full w-full border-0"
             allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
             allowFullScreen
           />
         )}
-        <div className="pointer-events-none absolute right-3 top-3 rounded bg-black/35 px-2 py-1 font-mono text-[10px] text-white/45">
+
+        <div className="pointer-events-none absolute right-3 top-3 rounded bg-black/40 px-2 py-0.5 font-mono text-[10px] text-white/45">
           {signedData?.watermark?.email || userEmail}
         </div>
       </div>
 
-      {/* Learning progress and next-lesson target */}
-      <div className="rounded-2xl border border-slate-200/90 bg-white/95 p-4 text-xs shadow-sm dark:border-slate-800/90 dark:bg-slate-900/90 sm:px-5">
-        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-          <div className="flex items-start gap-3">
-            <div
-              className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border ${
-                isCompleted
-                  ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-500"
-                  : "border-amber-500/30 bg-amber-500/10 text-amber-500"
-              }`}
-            >
-              {isCompleted ? <CheckCircle2 className="h-5 w-5" /> : <Clock className="h-5 w-5" />}
-            </div>
-            <div className="space-y-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-sm font-black text-slate-900 dark:text-white">
-                  Tiến độ xem bài: {clampedPercent}%
-                </span>
-                <span
-                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider ${
-                    isCompleted
-                      ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-300"
-                      : "bg-amber-500/15 text-amber-600 dark:text-amber-300"
-                  }`}
-                >
-                  <ShieldCheck className="h-3 w-3" />
-                  {isCompleted ? "Đã sẵn sàng học bài tiếp" : `Mục tiêu ${REQUIRED_WATCH_PERCENT}%`}
-                </span>
+      {/* Optional built-in footer (default true for backwards compatibility; disabled in VideoCourseWorkspacePage) */}
+      {showBuiltInFooter && (
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-4 text-xs shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:px-5">
+          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+            <div className="flex items-start gap-3">
+              <div
+                className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border ${
+                  isCompleted
+                    ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                    : "border-blue-500/30 bg-blue-500/10 text-blue-600 dark:text-blue-400"
+                }`}
+              >
+                {isCompleted ? <CheckCircle2 className="h-5 w-5" /> : <Clock className="h-5 w-5" />}
               </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Đã ghi nhận:{" "}
-                <strong className="font-bold text-slate-700 dark:text-slate-200">
-                  {formatTimeMMSS(watchedSeconds)}
-                </strong>
-                {unitDurationSeconds > 0 && (
-                  <>
-                    {" / "}
-                    <strong className="font-bold text-slate-700 dark:text-slate-200">
-                      {formatTimeMMSS(unitDurationSeconds)}
-                    </strong>
-                    {" "}
-                    (Mục tiêu: {formatTimeMMSS(requiredSeconds)})
-                  </>
-                )}
-                {" · "}Vị trí phát: {formatTimeMMSS(currentTime)}
-              </p>
-              <p className="text-[10px] font-semibold text-slate-400 dark:text-slate-500">
-                {partList.length > 1 && `Phần ${selectedPartIndex + 1}/${partList.length}: ${Math.round(partCompletionPercent)}% · `}
-                {saveStatus === "saving" && "Đang lưu tiến độ..."}
-                {saveStatus === "pending" && "Tiến độ mới sẽ được lưu tự động"}
-                {saveStatus === "error" && "Chưa lưu được, hệ thống sẽ thử lại"}
-                {saveStatus === "saved" && "Tiến độ đã được lưu"}
-              </p>
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-bold text-slate-900 dark:text-white">
+                    Tiến độ xem bài: {clampedPercent}%
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                      isCompleted
+                        ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
+                        : "bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300"
+                    }`}
+                  >
+                    <ShieldCheck className="h-3 w-3" />
+                    {isCompleted ? "Đã sẵn sàng học bài tiếp" : `Mục tiêu ${REQUIRED_WATCH_PERCENT}%`}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Đã ghi nhận:{" "}
+                  <strong className="font-semibold text-slate-700 dark:text-slate-200">
+                    {formatTimeMMSS(watchedSeconds)}
+                  </strong>
+                  {unitDurationSeconds > 0 && (
+                    <>
+                      {" / "}
+                      <strong className="font-semibold text-slate-700 dark:text-slate-200">
+                        {formatTimeMMSS(unitDurationSeconds)}
+                      </strong>{" "}
+                      (Mục tiêu: {formatTimeMMSS(requiredSeconds)})
+                    </>
+                  )}
+                  {" · "}Vị trí phát: {formatTimeMMSS(currentTime)}
+                </p>
+                <p className="text-[10px] font-medium text-slate-400 dark:text-slate-500">
+                  {partList.length > 1 && `Phần ${selectedPartIndex + 1}/${partList.length}: ${Math.round(partCompletionPercent)}% · `}
+                  {saveStatus === "saving" && "Đang lưu tiến độ..."}
+                  {saveStatus === "pending" && "Tiến độ mới sẽ được lưu tự động"}
+                  {saveStatus === "error" && "Chưa lưu được, hệ thống sẽ thử lại"}
+                  {saveStatus === "saved" && "Tiến độ đã được lưu"}
+                </p>
+              </div>
             </div>
-          </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {onQuickNoteAtTime && (
+            <div className="flex flex-wrap items-center gap-2">
+              {onQuickNoteAtTime && (
+                <button
+                  type="button"
+                  onClick={() => onQuickNoteAtTime(Math.floor(videoRef.current?.currentTime || currentTime || 0))}
+                  className="rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 font-semibold text-blue-700 transition hover:bg-blue-100 dark:border-blue-500/30 dark:bg-blue-500/15 dark:text-blue-300"
+                >
+                  + Ghi chú tại {formatTimeMMSS(currentTime)}
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => onQuickNoteAtTime(Math.floor(videoRef.current?.currentTime || currentTime || 0))}
-                className="rounded-xl border border-amber-300 bg-amber-50/70 px-3 py-1.5 font-bold text-amber-700 transition hover:bg-amber-100 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300"
+                disabled={!prevUnit}
+                onClick={() => prevUnit && onSelectUnit?.(prevUnit)}
+                title={prevUnit ? `Buổi trước: ${prevUnit.title}` : "Không có buổi trước"}
+                className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-2.5 py-1.5 font-semibold text-slate-600 transition hover:border-blue-300 disabled:opacity-30 dark:border-slate-700 dark:text-slate-300"
               >
-                + Ghi chú tại {formatTimeMMSS(currentTime)}
+                <ChevronLeft className="h-4 w-4" />
+                <span className="hidden sm:inline">Bài trước</span>
               </button>
-            )}
-            <button
-              type="button"
-              disabled={!prevUnit}
-              onClick={() => prevUnit && onSelectUnit?.(prevUnit)}
-              title={prevUnit ? `Buổi trước: ${prevUnit.title}` : "Không có buổi trước"}
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-2.5 py-1.5 font-bold text-slate-600 transition hover:border-amber-400 disabled:opacity-30 dark:border-slate-700 dark:text-slate-300"
-            >
-              <ChevronLeft className="h-4 w-4" />
-              <span className="hidden sm:inline">Bài trước</span>
-            </button>
-            <button
-              type="button"
-              disabled={!nextUnit}
-              onClick={() => nextUnit && onSelectUnit?.(nextUnit)}
-              title={
-                nextUnit
-                  ? nextUnit.isLocked
-                    ? nextUnit.lockReason || `Xem khoảng ${REQUIRED_WATCH_PERCENT}% video và hoàn thành bài trắc nghiệm để tiếp tục nhé`
-                    : `Buổi tiếp theo: ${nextUnit.title}`
-                  : "Đã ở buổi cuối"
-              }
-              className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 font-bold transition disabled:opacity-30 ${
-                nextUnit?.isLocked
-                  ? "border-slate-300 bg-slate-100 text-slate-500 dark:border-slate-800 dark:bg-slate-800/70 dark:text-slate-400"
-                  : "border-slate-200 text-slate-700 hover:border-amber-400 dark:border-slate-700 dark:text-slate-200"
-              }`}
-            >
-              {nextUnit?.isLocked && <Lock className="h-3.5 w-3.5 text-amber-500" />}
-              <span className="hidden sm:inline">Bài tiếp</span>
-              <ChevronRight className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={fetchSignedToken}
-              className="rounded-xl border border-slate-200 p-1.5 text-slate-500 transition hover:border-amber-400 hover:text-amber-500 dark:border-slate-700 dark:text-slate-400"
-              title="Làm mới quyền phát"
-            >
-              <RefreshCw className="h-4 w-4" />
-            </button>
+              <button
+                type="button"
+                disabled={!nextUnit}
+                onClick={() => nextUnit && onSelectUnit?.(nextUnit)}
+                title={
+                  nextUnit
+                    ? nextUnit.isLocked
+                      ? nextUnit.lockReason || `Xem khoảng ${REQUIRED_WATCH_PERCENT}% video và hoàn thành bài trắc nghiệm để tiếp tục nhé`
+                      : `Buổi tiếp theo: ${nextUnit.title}`
+                    : "Đã ở buổi cuối"
+                }
+                className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 font-semibold transition disabled:opacity-30 ${
+                  nextUnit?.isLocked
+                    ? "border-slate-300 bg-slate-100 text-slate-500 dark:border-slate-800 dark:bg-slate-800/70 dark:text-slate-400"
+                    : "border-slate-200 text-slate-700 hover:border-blue-300 dark:border-slate-700 dark:text-slate-200"
+                }`}
+              >
+                {nextUnit?.isLocked && <Lock className="h-3.5 w-3.5 text-amber-500" />}
+                <span className="hidden sm:inline">Bài tiếp</span>
+                <ChevronRight className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={fetchSignedToken}
+                className="rounded-xl border border-slate-200 p-1.5 text-slate-500 transition hover:border-blue-300 hover:text-blue-700 dark:border-slate-700 dark:text-slate-400"
+                title="Làm mới quyền phát"
+              >
+                <RefreshCw className="h-4 w-4" />
+              </button>
+            </div>
           </div>
-        </div>
 
-        {/* Visual learning progress with the next-lesson target */}
-        <div className="mt-3.5 space-y-1.5">
-          <div className="relative h-2.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-            <div
-              className={`h-full rounded-full transition-all duration-500 ${
-                isCompleted
-                  ? "bg-gradient-to-r from-emerald-500 to-teal-400"
-                  : "bg-gradient-to-r from-amber-500 via-orange-500 to-amber-400"
-              }`}
-              style={{ width: `${clampedPercent}%` }}
-            />
-            {/* Next-lesson target marker */}
-            <div
-              className="pointer-events-none absolute inset-y-0 w-0.5 bg-slate-900/60 dark:bg-white/70"
-              style={{ left: `${REQUIRED_WATCH_PERCENT}%` }}
-              title={`Mục tiêu ${REQUIRED_WATCH_PERCENT}% để tiếp tục bài tiếp theo`}
-            />
-          </div>
-          <div className="flex items-center justify-between text-[10px] font-semibold text-slate-400 dark:text-slate-500">
-            <span>0%</span>
-            <span className="text-amber-600 dark:text-amber-400 text-center line-clamp-1 sm:line-clamp-none mx-2 truncate sm:overflow-visible">
-              Tiến độ tự động lưu để bạn học thuận tiện
-            </span>
-            <span>100%</span>
+          <div className="mt-3.5 space-y-1.5">
+            <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+              <div
+                className={`h-full rounded-full transition-all duration-500 ${
+                  isCompleted ? "bg-emerald-500" : "bg-blue-600 dark:bg-blue-500"
+                }`}
+                style={{ width: `${clampedPercent}%` }}
+              />
+              <div
+                className="pointer-events-none absolute inset-y-0 w-0.5 bg-amber-500"
+                style={{ left: `${REQUIRED_WATCH_PERCENT}%` }}
+                title={`Mục tiêu ${REQUIRED_WATCH_PERCENT}% để tiếp tục bài tiếp theo`}
+              />
+            </div>
+            <div className="flex items-center justify-between text-[10px] font-medium text-slate-400 dark:text-slate-500">
+              <span>0%</span>
+              <span className="mx-2 truncate text-center text-slate-500 dark:text-slate-400">
+                Tiến độ tự động lưu để bạn học thuận tiện
+              </span>
+              <span>100%</span>
+            </div>
           </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

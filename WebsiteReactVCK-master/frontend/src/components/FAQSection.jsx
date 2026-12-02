@@ -52,23 +52,26 @@ export default function FAQSection() {
   };
 
   return (
-    <section className="relative overflow-hidden bg-white py-16 transition-colors dark:bg-gray-950 sm:py-24" id="faq">
+    <section
+      className="relative overflow-hidden border-t border-slate-200/80 bg-slate-50 py-16 transition-colors dark:border-slate-800/80 dark:bg-slate-950 sm:py-24"
+      id="faq"
+    >
       <div className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
         {/* Section Header */}
         <div className="text-center">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-red-200 bg-red-50 px-3.5 py-1 text-xs font-black uppercase tracking-widest text-red-700 dark:border-red-500/20 dark:bg-red-950/40 dark:text-amber-300">
-            <Sparkles className="h-3.5 w-3.5" /> Giải đáp thắc mắc
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3.5 py-1 text-xs font-bold uppercase tracking-widest text-blue-700 dark:border-blue-500/30 dark:bg-blue-950/40 dark:text-blue-400">
+            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" /> Giải đáp thắc mắc
           </span>
-          <h2 className="mt-4 text-3xl font-black tracking-tight text-gray-950 dark:text-white sm:text-4xl">
+          <h2 className="mt-4 text-3xl font-black tracking-tight text-slate-900 dark:text-white sm:text-4xl">
             Câu Hỏi Thường Gặp Về Moly Course
           </h2>
-          <p className="mt-3 text-base text-gray-600 dark:text-gray-400 sm:text-lg">
+          <p className="mt-3 text-base text-slate-600 dark:text-slate-300 sm:text-lg">
             Những thông tin quan trọng về lộ trình ôn thi CSCA, chứng chỉ tiếng Trung và hệ thống học trực tuyến.
           </p>
         </div>
 
         {/* Accordion List */}
-        <div className="mt-10 space-y-4">
+        <div className="mt-10 space-y-3.5">
           {FAQ_DATA.map((faq, index) => {
             const isOpen = openId === faq.id;
             return (
@@ -76,25 +79,33 @@ export default function FAQSection() {
                 key={faq.id}
                 className={`overflow-hidden rounded-2xl border transition-all duration-200 ${
                   isOpen
-                    ? 'border-red-300 bg-red-50/40 shadow-md dark:border-red-500/30 dark:bg-red-950/20'
-                    : 'border-gray-200 bg-white hover:border-gray-300 dark:border-gray-800 dark:bg-gray-900/60 dark:hover:border-gray-700'
+                    ? 'border-blue-200 bg-white shadow-md shadow-blue-950/5 ring-1 ring-blue-500/15 dark:border-blue-500/40 dark:bg-slate-900 dark:ring-blue-500/20'
+                    : 'border-slate-200/80 bg-white shadow-sm hover:border-blue-200 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-700'
                 }`}
               >
                 <button
                   type="button"
                   onClick={() => toggleItem(faq.id)}
                   aria-expanded={isOpen}
-                  className="flex w-full items-center justify-between gap-4 p-5 text-left font-bold transition sm:p-6"
+                  className="flex w-full items-center justify-between gap-4 p-5 text-left font-bold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500/30 sm:p-6"
                 >
-                  <span className="flex items-center gap-3 text-base text-gray-950 dark:text-white sm:text-lg">
-                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-red-100 text-xs font-black text-red-600 dark:bg-red-950/60 dark:text-amber-300">
+                  <span className="flex items-center gap-3 text-base text-slate-900 dark:text-white sm:text-lg">
+                    <span
+                      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-black transition-colors ${
+                        isOpen
+                          ? 'bg-blue-700 text-white dark:bg-blue-600 dark:text-white'
+                          : 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-400'
+                      }`}
+                    >
                       0{index + 1}
                     </span>
                     {faq.question}
                   </span>
                   <ChevronDown
-                    className={`h-5 w-5 shrink-0 text-gray-500 transition-transform duration-300 ${
-                      isOpen ? 'rotate-180 text-red-600 dark:text-amber-400' : ''
+                    className={`h-5 w-5 shrink-0 transition-transform duration-300 ${
+                      isOpen
+                        ? 'rotate-180 text-blue-700 dark:text-blue-400'
+                        : 'text-slate-400 dark:text-slate-500'
                     }`}
                   />
                 </button>
@@ -107,7 +118,7 @@ export default function FAQSection() {
                       exit={{ height: 0, opacity: 0 }}
                       transition={{ duration: 0.25, ease: 'easeInOut' }}
                     >
-                      <div className="border-t border-red-200/50 px-5 pb-5 pt-3 text-sm leading-relaxed text-gray-700 dark:border-red-500/10 dark:text-gray-300 sm:px-6 sm:pb-6 sm:text-base">
+                      <div className="border-t border-slate-100 px-5 pb-5 pt-3.5 text-sm leading-relaxed text-slate-600 dark:border-slate-800 dark:text-slate-300 sm:px-6 sm:pb-6 sm:text-base">
                         {faq.answer}
                       </div>
                     </motion.div>
@@ -119,26 +130,28 @@ export default function FAQSection() {
         </div>
 
         {/* Bottom Support Banner */}
-        <div className="mt-10 rounded-2xl border border-gray-200 bg-gray-50 p-6 text-center dark:border-gray-800 dark:bg-gray-900 sm:p-8">
-          <HelpCircle className="mx-auto h-8 w-8 text-red-600 dark:text-amber-400" />
-          <h3 className="mt-3 text-lg font-bold text-gray-950 dark:text-white">
+        <div className="mt-10 rounded-2xl border border-slate-200/80 bg-white p-6 text-center shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-8">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-400">
+            <HelpCircle className="h-6 w-6" aria-hidden="true" />
+          </div>
+          <h3 className="mt-4 text-lg font-bold text-slate-900 dark:text-white">
             Bạn còn thắc mắc khác chưa được giải đáp?
           </h3>
-          <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">
+          <p className="mx-auto mt-1.5 max-w-xl text-sm text-slate-600 dark:text-slate-300">
             Đội ngũ chuyên viên Moly Course luôn sẵn sàng giải đáp và tư vấn lộ trình phù hợp với mục tiêu của bạn.
           </p>
-          <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
             <a
               href="https://zalo.me/0812352005"
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-5 py-2.5 text-sm font-bold text-white shadow-md shadow-red-600/20 transition hover:bg-red-700 active:scale-95"
+              className="inline-flex items-center gap-2 rounded-xl bg-blue-700 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-blue-800 focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-500/20 active:scale-95 dark:bg-blue-600 dark:hover:bg-blue-500"
             >
               Tư Vấn Zalo Miễn Phí
             </a>
             <a
               href="tel:0812352005"
-              className="inline-flex items-center gap-2 rounded-xl border border-gray-300 bg-white px-5 py-2.5 text-sm font-bold text-gray-800 transition hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-5 py-2.5 text-sm font-bold text-slate-800 transition hover:border-blue-200 hover:bg-blue-50/70 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-blue-500/40 dark:hover:bg-slate-700"
             >
               Hotline: 0812 352 005
             </a>

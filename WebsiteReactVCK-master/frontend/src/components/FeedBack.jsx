@@ -48,7 +48,7 @@ const feedbacks = [
 ];
 
 const FeedbackCard = ({ feedback }) => (
-  <article className="mb-4 rounded-[1.5rem] border border-red-100/80 bg-white/90 p-5 shadow-sm backdrop-blur-sm transition duration-300 hover:-translate-y-1 hover:shadow-xl hover:shadow-red-950/5 dark:border-white/10 dark:bg-gray-900/90">
+  <article className="mb-4 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm transition duration-300 hover:-translate-y-1 hover:border-blue-200 hover:shadow-lg hover:shadow-blue-950/5 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-blue-500/30">
     <div className="flex items-start gap-4">
       <img
         src={feedback.avatar}
@@ -57,17 +57,19 @@ const FeedbackCard = ({ feedback }) => (
         onError={(event) => {
           event.currentTarget.src = '/avatar/avt_1.webp';
         }}
-        className="h-12 w-12 shrink-0 rounded-2xl object-cover ring-2 ring-red-100 dark:ring-red-900/50"
+        className="h-12 w-12 shrink-0 rounded-2xl object-cover ring-2 ring-blue-100 dark:ring-blue-900/60"
       />
       <div className="min-w-0 flex-1">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h3 className="font-black text-gray-950 dark:text-white">{feedback.name}</h3>
-            <p className="mt-1 text-xs font-bold uppercase tracking-[0.12em] text-red-600 dark:text-amber-400">{feedback.focus}</p>
+            <h3 className="font-bold text-slate-900 dark:text-white">{feedback.name}</h3>
+            <p className="mt-1 text-xs font-bold uppercase tracking-[0.12em] text-blue-700 dark:text-blue-400">
+              {feedback.focus}
+            </p>
           </div>
-          <Quote className="h-5 w-5 shrink-0 text-red-200 dark:text-red-800" aria-hidden="true" />
+          <Quote className="h-5 w-5 shrink-0 text-blue-200 dark:text-blue-900" aria-hidden="true" />
         </div>
-        <p className="mt-4 text-sm leading-7 text-gray-600 dark:text-gray-300">{feedback.content}</p>
+        <p className="mt-4 text-sm leading-7 text-slate-600 dark:text-slate-300">{feedback.content}</p>
       </div>
     </div>
     <div className="mt-4 flex items-center gap-1" aria-label="Đánh giá 5 trên 5 sao">
@@ -92,34 +94,54 @@ const FeedBack = () => {
   const duplicatedFeedbacks = [...feedbacks, ...feedbacks];
 
   return (
-    <section className="overflow-hidden bg-gradient-to-br from-[#fff8f3] via-white to-red-50 px-4 py-24 dark:from-gray-950 dark:via-gray-900 dark:to-red-950/20 sm:px-6 lg:px-8" aria-labelledby="feedback-title">
+    <section
+      className="overflow-hidden border-t border-slate-200/80 bg-slate-50 px-4 py-20 dark:border-slate-800/80 dark:bg-slate-950 sm:px-6 sm:py-24 lg:px-8"
+      aria-labelledby="feedback-title"
+    >
       <div className="mx-auto grid max-w-7xl items-center gap-12 md:grid-cols-[0.9fr_1.1fr]">
         <div className="relative max-w-xl">
-          <div className="absolute -left-20 -top-20 h-56 w-56 rounded-full bg-red-300/15 blur-3xl" />
-          <p className="relative text-sm font-black uppercase tracking-[0.24em] text-red-600 dark:text-amber-400">Cộng đồng học viên Moly Course</p>
-          <h2 id="feedback-title" className="relative mt-4 text-4xl font-black leading-[1.1] tracking-tight text-gray-950 dark:text-white sm:text-5xl lg:text-6xl">
+          <div className="pointer-events-none absolute -left-20 -top-20 h-56 w-56 rounded-full bg-blue-400/10 blur-3xl dark:bg-blue-500/10" />
+          <p className="relative text-xs font-bold uppercase tracking-[0.22em] text-blue-700 dark:text-blue-400">
+            Cộng đồng học viên Moly Course
+          </p>
+          <h2
+            id="feedback-title"
+            className="relative mt-4 text-4xl font-black leading-[1.1] tracking-tight text-slate-900 dark:text-white sm:text-5xl lg:text-6xl"
+          >
             Được tin tưởng
-            <span className="block bg-gradient-to-r from-red-700 via-red-500 to-amber-500 bg-clip-text text-transparent">và đánh giá cao</span>
-            <span className="mt-3 block text-2xl font-bold text-gray-600 dark:text-gray-300 sm:text-3xl">bởi cộng đồng học viên</span>
+            <span className="block bg-gradient-to-r from-blue-800 via-blue-600 to-sky-500 bg-clip-text text-transparent dark:from-blue-400 dark:via-blue-300 dark:to-sky-300">
+              và đánh giá cao
+            </span>
+            <span className="mt-3 block text-2xl font-bold text-slate-600 dark:text-slate-300 sm:text-3xl">
+              bởi cộng đồng học viên
+            </span>
           </h2>
-          <p className="relative mt-7 text-base leading-8 text-gray-600 dark:text-gray-300 sm:text-lg">
+          <p className="relative mt-7 text-base leading-8 text-slate-600 dark:text-slate-300 sm:text-lg">
             Những chia sẻ mẫu dưới đây mô tả trải nghiệm học tập mà Moly Course hướng tới. Phản hồi, điểm thi và thành tích thật sẽ được cập nhật khi có xác nhận từ học viên.
           </p>
-          <div className="relative mt-8 inline-flex items-center gap-3 rounded-2xl border border-red-100 bg-white px-5 py-4 shadow-sm dark:border-white/10 dark:bg-gray-900">
+          <div className="relative mt-8 inline-flex items-center gap-3 rounded-2xl border border-slate-200/90 bg-white px-5 py-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
             <div className="flex -space-x-2" aria-hidden="true">
               {feedbacks.slice(0, 4).map((feedback) => (
-                <img key={feedback.id} src={feedback.avatar} alt="" className="h-9 w-9 rounded-full border-2 border-white object-cover dark:border-gray-900" />
+                <img
+                  key={feedback.id}
+                  src={feedback.avatar}
+                  alt=""
+                  className="h-9 w-9 rounded-full border-2 border-white object-cover dark:border-slate-900"
+                />
               ))}
             </div>
             <div>
-              <strong className="block text-sm text-gray-950 dark:text-white">Đồng hành theo từng mục tiêu</strong>
-              <span className="text-xs text-gray-500 dark:text-gray-400">HSK · HSKK · CSCA · Du học</span>
+              <strong className="block text-sm text-slate-900 dark:text-white">Đồng hành theo từng mục tiêu</strong>
+              <span className="text-xs text-slate-500 dark:text-slate-400">HSK · HSKK · CSCA · Du học</span>
             </div>
           </div>
           <span className="sr-only">{t('feedbackContent')}</span>
         </div>
 
-        <div className="feedback-marquee-mask relative h-[620px] overflow-hidden rounded-[2rem]" aria-label="Các chia sẻ trải nghiệm mẫu">
+        <div
+          className="feedback-marquee-mask relative h-[620px] overflow-hidden rounded-[2rem]"
+          aria-label="Các chia sẻ trải nghiệm mẫu"
+        >
           <div className="feedback-marquee grid grid-cols-1 gap-4 sm:grid-cols-2">
             {duplicatedFeedbacks.map((feedback, index) => (
               <div key={`${feedback.id}-${index}`} className={index % 2 === 0 ? 'sm:translate-y-8' : ''}>

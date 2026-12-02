@@ -163,7 +163,7 @@ const SearchNavbar = () => {
         }}
         className="group relative"
       >
-        <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 transition-colors group-focus-within:text-red-500 dark:text-slate-500 dark:group-focus-within:text-amber-400" />
+        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 transition-colors group-focus-within:text-blue-700 dark:text-slate-500 dark:group-focus-within:text-blue-400" />
         <input
           ref={inputRef}
           type="search"
@@ -183,16 +183,16 @@ const SearchNavbar = () => {
           aria-expanded={showPanel}
           aria-haspopup="listbox"
           aria-activedescendant={activeIndex >= 0 ? `${listboxId}-${activeIndex}` : undefined}
-          className="peer h-11 w-full appearance-none rounded-2xl border border-slate-200 bg-slate-100/85 pl-10 pr-10 text-sm font-medium text-slate-800 outline-none transition placeholder:text-slate-400 hover:border-slate-300 hover:bg-white focus:border-red-400 focus:bg-white focus:ring-4 focus:ring-red-500/10 dark:border-slate-700 dark:bg-slate-800/90 dark:text-white dark:placeholder:text-slate-500 dark:hover:border-slate-600 dark:hover:bg-slate-800 dark:focus:border-amber-400 dark:focus:bg-slate-900 dark:focus:ring-amber-400/10"
+          className="peer h-10 w-full appearance-none rounded-xl border border-slate-200 bg-slate-50/90 pl-9 pr-9 text-sm font-medium text-slate-900 outline-none transition placeholder:text-slate-400 hover:border-slate-300 hover:bg-white focus:border-blue-600 focus:bg-white focus:ring-4 focus:ring-blue-500/15 dark:border-slate-700 dark:bg-slate-900/90 dark:text-white dark:placeholder:text-slate-500 dark:hover:border-slate-600 dark:hover:bg-slate-800 dark:focus:border-blue-500 dark:focus:bg-slate-900 dark:focus:ring-blue-500/20"
         />
         {loading ? (
-          <Loader2 className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-red-500 dark:text-amber-400" />
+          <Loader2 className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-blue-700 dark:text-blue-400" />
         ) : searchTerm ? (
           <button
             type="button"
             onClick={clearSearch}
             aria-label="Xóa từ khóa tìm kiếm"
-            className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1 text-slate-400 transition hover:bg-slate-200 hover:text-slate-700 dark:hover:bg-slate-700 dark:hover:text-white"
+            className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1 text-slate-400 transition hover:bg-slate-200 hover:text-slate-700 dark:hover:bg-slate-700 dark:hover:text-white"
           >
             <X className="h-4 w-4" />
           </button>
@@ -201,7 +201,7 @@ const SearchNavbar = () => {
 
       {showPanel && (
         <div
-          className="absolute left-0 top-full z-[70] mt-2 w-full min-w-0 overflow-hidden rounded-2xl border border-slate-200/90 bg-white/95 shadow-2xl shadow-slate-950/15 backdrop-blur-xl dark:border-slate-700 dark:bg-slate-900/95 lg:w-[32rem]"
+          className="absolute left-0 top-full z-[70] mt-2 w-full min-w-0 overflow-hidden rounded-2xl border border-slate-200/90 bg-white/95 shadow-2xl shadow-slate-950/15 backdrop-blur-xl dark:border-slate-700 dark:bg-slate-900/95 lg:left-auto lg:right-0 lg:w-[28rem]"
         >
           <div className="flex items-center justify-between border-b border-slate-100 px-4 py-2.5 dark:border-slate-800">
             <span className="text-[10px] font-black uppercase tracking-[0.18em] text-slate-400">Kết quả khóa học</span>
@@ -212,18 +212,18 @@ const SearchNavbar = () => {
 
           {error ? (
             <div className="px-5 py-7 text-center">
-              <p className="text-sm font-bold text-slate-800 dark:text-white">Chưa thể tìm kiếm</p>
+              <p className="text-sm font-bold text-slate-900 dark:text-white">Chưa thể tìm kiếm</p>
               <p className="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">{error}</p>
             </div>
           ) : loading && results.length === 0 ? (
             <div className="flex items-center justify-center gap-2 px-5 py-8 text-xs font-semibold text-slate-500 dark:text-slate-400">
-              <Loader2 className="h-4 w-4 animate-spin text-red-500 dark:text-amber-400" />
+              <Loader2 className="h-4 w-4 animate-spin text-blue-700 dark:text-blue-400" />
               Đang tìm khóa học phù hợp...
             </div>
           ) : results.length === 0 ? (
             <div className="px-5 py-8 text-center">
               <BookOpen className="mx-auto h-8 w-8 text-slate-300 dark:text-slate-600" />
-              <p className="mt-3 text-sm font-bold text-slate-800 dark:text-white">Không tìm thấy khóa học</p>
+              <p className="mt-3 text-sm font-bold text-slate-900 dark:text-white">Không tìm thấy khóa học</p>
               <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Thử tên môn học, cấp độ hoặc nội dung khác.</p>
             </div>
           ) : (
@@ -246,11 +246,11 @@ const SearchNavbar = () => {
                     onClick={() => openResult(result)}
                     className={`group flex w-full items-center gap-3 rounded-xl p-2.5 text-left transition ${
                       isActive
-                        ? "bg-red-50 text-red-800 dark:bg-amber-400/10 dark:text-amber-200"
+                        ? "bg-blue-50 text-blue-800 dark:bg-blue-500/15 dark:text-blue-200"
                         : "text-slate-800 hover:bg-slate-50 dark:text-slate-100 dark:hover:bg-slate-800"
                     }`}
                   >
-                    <div className="relative flex h-14 w-20 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-slate-900 via-red-900 to-amber-500 text-white shadow-sm">
+                    <div className="relative flex h-14 w-20 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-[#0f294a] via-[#163a6b] to-[#1e40af] text-white shadow-sm">
                       {result.thumbnailUrl ? (
                         <img
                           src={result.thumbnailUrl}
@@ -267,20 +267,20 @@ const SearchNavbar = () => {
                       <div className="flex items-center gap-2">
                         <span className={`rounded-md px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider ${
                           result.kind === "record"
-                            ? "bg-amber-100 text-amber-800 dark:bg-amber-400/15 dark:text-amber-300"
-                            : "bg-sky-100 text-sky-700 dark:bg-sky-400/15 dark:text-sky-300"
+                            ? "bg-amber-50 text-amber-700 border border-amber-200/80 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30"
+                            : "bg-blue-50 text-blue-700 border border-blue-200/80 dark:bg-blue-500/15 dark:text-blue-300 dark:border-blue-500/30"
                         }`}>
                           {result.kind === "record" ? "Khóa Record" : "Khóa học"}
                         </span>
                         {result.level && <span className="truncate text-[10px] font-semibold text-slate-400">{result.level}</span>}
                       </div>
-                      <p className="mt-1 truncate text-sm font-black">{result.title}</p>
+                      <p className="mt-1 truncate text-sm font-bold">{result.title}</p>
                       <p className="mt-0.5 line-clamp-1 text-[11px] text-slate-500 dark:text-slate-400">
                         {result.description || result.instructorName || "Moly Course"}
                       </p>
                     </div>
 
-                    <ArrowUpRight className={`h-4 w-4 shrink-0 transition ${isActive ? "text-red-500 dark:text-amber-400" : "text-slate-300 group-hover:text-slate-500"}`} />
+                    <ArrowUpRight className={`h-4 w-4 shrink-0 transition ${isActive ? "text-blue-700 dark:text-blue-400" : "text-slate-300 group-hover:text-slate-500 dark:text-slate-600"}`} />
                   </button>
                 );
               })}

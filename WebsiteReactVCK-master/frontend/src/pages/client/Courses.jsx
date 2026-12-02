@@ -1,12 +1,25 @@
 // --- START OF FILE Courses.jsx ---
 import { useEffect, useState, useCallback, useMemo } from 'react';
-import { HiStar } from "react-icons/hi2";
 import toast from 'react-hot-toast';
 import { Link } from 'react-router-dom';
-import { GraduationCap, BookOpen, Sparkles, Trophy, Play, Video, ArrowRight, ShieldCheck, Lock } from 'lucide-react';
+import {
+  GraduationCap,
+  BookOpen,
+  Trophy,
+  Play,
+  Video,
+  ArrowRight,
+  ShieldCheck,
+  Lock,
+  Search,
+  X,
+  Clock,
+  Star,
+  CheckCircle2,
+  Layers,
+} from 'lucide-react';
 import useGetCourse from '../../hooks/useGetCourse';
 import useGetProgress from '../../hooks/useGetProgress';
-import { useTheme } from '../../context/ThemeContext';
 import { useTranslation } from 'react-i18next';
 import { useAuthContext } from '../../context/AuthContext';
 import CourseRatingForm from '../../components/course/CourseRatingForm';
@@ -17,11 +30,10 @@ import { getClassCoverImage } from '../../utils/classWallpapers';
 import { fetchVideoCourseCatalog } from '../../features/api/lmsClient';
 
 const CATEGORIES = [
-  { id: 'ALL', label: 'Tất Cả Khóa Học', icon: BookOpen },
-  { id: 'CSCA', label: 'Mục CSCA (Dự Bị & Đầu Vào)', icon: GraduationCap },
-  { id: 'CHINESE', label: 'Mục Tiếng Trung (HSK & HSKK)', icon: Trophy },
+  { id: 'ALL', label: 'Tất cả', icon: Layers },
+  { id: 'CSCA', label: 'CSCA · Dự bị & Đầu vào', icon: GraduationCap },
+  { id: 'CHINESE', label: 'Tiếng Trung · HSK & HSKK', icon: Trophy },
 ];
-
 
 const COURSES_STRUCTURED_DATA = {
   "@context": "https://schema.org",
@@ -101,10 +113,10 @@ const Courses = () => {
   const { t } = useTranslation();
   const { courses, loading, error: coursesError } = useGetCourse();
   const { progress } = useGetProgress();
-  const { isDarkMode } = useTheme();
   const { authUser } = useAuthContext();
 
   const [selectedCategory, setSelectedCategory] = useState('ALL');
+  const [searchQuery, setSearchQuery] = useState('');
   const [ratingFormVisible, setRatingFormVisible] = useState(false);
   const [selectedCourseForRating, setSelectedCourseForRating] = useState(null);
   const [courseRatings, setCourseRatings] = useState({});
@@ -188,19 +200,49 @@ const Courses = () => {
     (courses || []).filter((course) => videoOfferingByCourseId.has(String(course._id || course.id)))
   ), [courses, videoOfferingByCourseId]);
 
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+
+  const filteredVideoCourses = useMemo(() => {
+    if (!normalizedQuery) return visibleVideoCourses;
+    return visibleVideoCourses.filter((course) => {
+      const courseId = String(course._id || course.id);
+      const offering = videoOfferingByCourseId.get(courseId);
+      const searchable = [
+        course.nameCourse,
+        course.title,
+        course.name,
+        course.description,
+        course.authorName,
+        offering?.instructorName,
+        course.category,
+        course.level,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return searchable.includes(normalizedQuery);
+    });
+  }, [visibleVideoCourses, normalizedQuery, videoOfferingByCourseId]);
+
   // Trang catalog chỉ hiển thị sản phẩm Record đã có profile video hoạt động.
   const { cscaCourses, chineseCourses, otherCourses } = useMemo(() => {
     const csca = [];
     const chinese = [];
     const other = [];
 
-    visibleVideoCourses.forEach((c) => {
+    filteredVideoCourses.forEach((c) => {
       const cat = (c.category || '').toUpperCase();
       const name = (c.nameCourse || c.title || c.name || '').toUpperCase();
 
       if (cat.includes('CSCA') || name.includes('CSCA')) {
         csca.push(c);
-      } else if (cat.includes('HSK') || cat.includes('TIẾNG TRUNG') || name.includes('HSK') || name.includes('TIẾNG TRUNG') || name.includes('HÁN NGỮ')) {
+      } else if (
+        cat.includes('HSK') ||
+        cat.includes('TIẾNG TRUNG') ||
+        name.includes('HSK') ||
+        name.includes('TIẾNG TRUNG') ||
+        name.includes('HÁN NGỮ')
+      ) {
         chinese.push(c);
       } else {
         other.push(c);
@@ -208,7 +250,41 @@ const Courses = () => {
     });
 
     return { cscaCourses: csca, chineseCourses: chinese, otherCourses: other };
-  }, [visibleVideoCourses]);
+  }, [filteredVideoCourses]);
+
+  // Đếm tổng số khóa theo danh mục gốc (trên toàn bộ visibleVideoCourses) khi không tìm kiếm,
+  // hoặc phản ánh chính xác số khóa khớp tìm kiếm.
+  const tabCounts = useMemo(() => {
+    let cscaTotal = 0;
+    let chineseTotal = 0;
+
+    filteredVideoCourses.forEach((c) => {
+      const cat = (c.category || '').toUpperCase();
+      const name = (c.nameCourse || c.title || c.name || '').toUpperCase();
+      if (cat.includes('CSCA') || name.includes('CSCA')) {
+        cscaTotal += 1;
+      } else if (
+        cat.includes('HSK') ||
+        cat.includes('TIẾNG TRUNG') ||
+        name.includes('HSK') ||
+        name.includes('TIẾNG TRUNG') ||
+        name.includes('HÁN NGỮ')
+      ) {
+        chineseTotal += 1;
+      }
+    });
+
+    return {
+      ALL: normalizedQuery ? filteredVideoCourses.length : visibleVideoCourses.length,
+      CSCA: cscaTotal,
+      CHINESE: chineseTotal,
+    };
+  }, [filteredVideoCourses, normalizedQuery, visibleVideoCourses.length]);
+
+  const hasAnyVisibleSectionCourses =
+    (selectedCategory === 'ALL' && filteredVideoCourses.length > 0) ||
+    (selectedCategory === 'CSCA' && cscaCourses.length > 0) ||
+    (selectedCategory === 'CHINESE' && chineseCourses.length > 0);
 
   // Chỉ những khóa có profile video thực từ API mới được mở workspace video.
   const renderCourseCard = (course) => {
@@ -217,167 +293,193 @@ const Courses = () => {
     const averageRating = courseRatingData.averageRating || 0;
     const totalRatings = courseRatingData.totalRatings || 0;
     const name = course.nameCourse || course.title || course.name;
-    const isCsca = (course.category || '').toUpperCase().includes('CSCA') || (name || '').toUpperCase().includes('CSCA');
+    const catUpper = (course.category || '').toUpperCase();
+    const nameUpper = (name || '').toUpperCase();
+    const isCsca = catUpper.includes('CSCA') || nameUpper.includes('CSCA');
+    const isChinese =
+      !isCsca &&
+      (catUpper.includes('HSK') ||
+        catUpper.includes('TIẾNG TRUNG') ||
+        nameUpper.includes('HSK') ||
+        nameUpper.includes('TIẾNG TRUNG') ||
+        nameUpper.includes('HÁN NGỮ'));
     const videoOffering = videoOfferingByCourseId.get(String(courseId));
     const isVideoCourse = Boolean(videoOffering);
     const targetUrl = `/detail-course/${courseId}`;
     const userProgress = filterProgress?.find((item) => String(item.courseId) === String(courseId));
-    const progressPercent = userProgress?.progressPercentage || 0;
+    const progressPercent = Math.min(100, Math.max(0, Math.round(userProgress?.progressPercentage || 0)));
     const isCompleted = progressPercent >= 100;
-
-    const CardContent = (
-      <div>
-        <div className="relative pb-[56.25%] overflow-hidden bg-slate-950">
-          <img
-            src={course.imageCourse || course.thumbnail_url || videoOffering?.thumbnailUrl || getClassCoverImage(course, course.slug || course.id)}
-            alt={name}
-            className="absolute inset-0 w-full h-full object-cover transform group-hover:scale-105 transition-transform duration-500 opacity-90 group-hover:opacity-100"
-          />
-          <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/30 to-transparent"></div>
-
-          <div className="absolute top-3 inset-x-3 flex items-start justify-between gap-2 z-10 pointer-events-none">
-            <div className="flex flex-col items-start gap-1.5 min-w-0">
-              <span className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider backdrop-blur-md shadow-sm border ${
-                isCsca
-                  ? 'bg-indigo-600/90 text-white border-indigo-400/40'
-                  : 'bg-red-600/90 text-white border-red-400/40'
-              }`}>
-                {isCsca ? 'Mục CSCA' : 'Mục Tiếng Trung'}
-              </span>
-              {isVideoCourse && (
-                <span className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-slate-900/85 text-amber-300 border border-amber-400/35 backdrop-blur-md flex items-center gap-1.5 shadow-sm">
-                  <Video className="w-3 h-3 text-amber-300 shrink-0" />
-                  <span>Bài giảng Video</span>
-                </span>
-              )}
-            </div>
-
-            <div className="flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-bold tracking-wide backdrop-blur-md shadow-lg border bg-slate-950/85 text-emerald-400 border-emerald-500/35 shrink-0">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-              <span>Học trực tuyến</span>
-            </div>
-          </div>
-
-          <div className="absolute inset-0 flex items-center justify-center bg-slate-950/50 backdrop-blur-[2px] opacity-0 group-hover:opacity-100 transition-opacity duration-300 z-10">
-            <span className="inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-black shadow-xl transform group-hover:scale-105 transition-transform bg-gradient-to-r from-red-600 to-amber-500 text-white shadow-red-950/50">
-              <Play className="h-4 w-4 fill-white" />
-              {authUser && progressPercent > 0 ? 'Xem tổng quan khóa học' : 'Xem giới thiệu khóa học'}
-            </span>
-          </div>
-        </div>
-
-        <div className="p-5 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 truncate">
-              {course.authorName || videoOffering?.instructorName || 'Moly Course'}
-            </p>
-            {isVideoCourse && (
-              <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded border border-emerald-200 dark:border-emerald-800">
-                <ShieldCheck className="w-3 h-3" /> {videoOffering?.deviceLimit || 2} thiết bị
-              </span>
-            )}
-          </div>
-
-          <h2 className={`font-bold text-base sm:text-lg line-clamp-2 leading-snug group-hover:text-amber-500 transition-colors ${
-            isDarkMode ? 'text-gray-100' : 'text-gray-900'
-          }`}>
-            {name}
-          </h2>
-
-          {course.description && (
-            <p className={`line-clamp-2 min-h-[38px] text-xs leading-relaxed ${
-              isDarkMode ? 'text-gray-400' : 'text-gray-600'
-            }`}>
-              {course.description}
-            </p>
-          )}
-
-          {(Boolean(course.level) || Boolean(course.duration) || Boolean(course.lessonsCount || videoOffering?.totalLessons)) && (
-            <div className="flex flex-wrap gap-1.5 text-[11px] font-semibold pt-1">
-              {Boolean(course.level) && (
-                <span className="rounded-md bg-red-50 dark:bg-red-950/40 px-2.5 py-0.5 text-red-700 dark:text-red-300 border border-red-100 dark:border-red-900/50">
-                  {course.level}
-                </span>
-              )}
-              {Boolean(course.duration) && (
-                <span className="rounded-md bg-amber-50 dark:bg-amber-950/40 px-2.5 py-0.5 text-amber-700 dark:text-amber-300 border border-amber-100 dark:border-amber-900/50">
-                  {course.duration}
-                </span>
-              )}
-              {Boolean(course.lessonsCount || videoOffering?.totalLessons) && (
-                <span className="rounded-md bg-blue-50 dark:bg-blue-950/40 px-2.5 py-0.5 text-blue-700 dark:text-blue-300 border border-blue-100 dark:border-blue-900/50">
-                  {course.lessonsCount || videoOffering.totalLessons} bài học
-                </span>
-              )}
-            </div>
-          )}
-
-          {authUser && isVideoCourse && (
-            <div className="space-y-1.5 pt-2">
-              <div className="flex justify-between items-center text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                <span>Tiến độ học</span>
-                <span className="font-bold text-amber-500">{progressPercent}%</span>
-              </div>
-              <div className={`h-1.5 rounded-full overflow-hidden ${isDarkMode ? 'bg-gray-700' : 'bg-gray-200'}`}>
-                <div
-                  className={`h-full transition-all duration-300 ${isCompleted ? 'bg-emerald-500' : 'bg-gradient-to-r from-red-500 to-amber-500'}`}
-                  style={{ width: `${progressPercent}%` }}
-                />
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-    );
+    const lessonsTotal = course.lessonsCount || videoOffering?.totalLessons;
 
     return (
       <div
         key={courseId}
-        className={`group rounded-2xl overflow-hidden shadow-lg hover:shadow-2xl transform hover:-translate-y-1.5 transition-all duration-300 flex flex-col justify-between border ${
-          isDarkMode
-            ? 'bg-slate-900/90 border-slate-800 hover:border-amber-500/50 shadow-black/40'
-            : 'bg-white border-slate-100 hover:border-amber-300 shadow-slate-200/50'
-        }`}
+        className="group flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm transition-all duration-200 hover:-translate-y-1 hover:border-blue-300 hover:shadow-lg dark:border-slate-800 dark:bg-slate-900 dark:hover:border-blue-500/40"
       >
         <Link to={targetUrl} className="block flex-1 text-left focus:outline-none">
-          {CardContent}
+          <div className="relative aspect-video overflow-hidden bg-slate-900">
+            <img
+              src={
+                course.imageCourse ||
+                course.thumbnail_url ||
+                videoOffering?.thumbnailUrl ||
+                getClassCoverImage(course, course.slug || course.id)
+              }
+              alt={name}
+              className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+            />
+            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/60 via-transparent to-transparent" />
+
+            {/* Top Badges: tối đa 1 badge danh mục bên trái + trạng thái tiến độ bên phải khi đã học */}
+            <div className="pointer-events-none absolute inset-x-3 top-3 z-10 flex items-start justify-between gap-2">
+              <span
+                className={`rounded-lg px-2.5 py-1 text-[11px] font-bold tracking-wide shadow-sm backdrop-blur-md ${
+                  isCsca
+                    ? 'bg-blue-700/90 text-white'
+                    : isChinese
+                      ? 'bg-slate-900/85 text-white'
+                      : 'bg-slate-800/85 text-white'
+                }`}
+              >
+                {isCsca ? 'CSCA' : isChinese ? 'Tiếng Trung' : 'Khóa học'}
+              </span>
+
+              {authUser && isVideoCourse && progressPercent > 0 && (
+                <span
+                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold shadow-sm backdrop-blur-md ${
+                    isCompleted
+                      ? 'bg-emerald-600/95 text-white'
+                      : 'bg-slate-900/85 text-white'
+                  }`}
+                >
+                  {isCompleted ? (
+                    <>
+                      <CheckCircle2 className="h-3 w-3" />
+                      <span>Hoàn thành</span>
+                    </>
+                  ) : (
+                    <span>Đang học · {progressPercent}%</span>
+                  )}
+                </span>
+              )}
+            </div>
+
+            {/* Subtle Hover Play Pill */}
+            <div className="absolute inset-0 z-10 flex items-center justify-center bg-slate-950/40 opacity-0 backdrop-blur-[1px] transition-opacity duration-200 group-hover:opacity-100">
+              <span className="inline-flex items-center gap-2 rounded-full bg-blue-700 px-4 py-2 text-xs font-bold text-white shadow-lg transition-transform duration-200 group-hover:scale-105">
+                <Play className="h-3.5 w-3.5 fill-white" />
+                {authUser && progressPercent > 0 ? 'Tiếp tục học' : 'Xem chi tiết'}
+              </span>
+            </div>
+          </div>
+
+          <div className="space-y-3 p-5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="truncate text-xs font-medium text-slate-500 dark:text-slate-400">
+                {course.authorName || videoOffering?.instructorName || 'Moly Course'}
+              </p>
+              {isVideoCourse && (
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                  <ShieldCheck className="h-3 w-3 text-blue-600 dark:text-blue-400" />
+                  <span>{videoOffering?.deviceLimit || 2} thiết bị</span>
+                </span>
+              )}
+            </div>
+
+            <h2 className="line-clamp-2 text-base font-bold leading-snug text-slate-900 transition-colors group-hover:text-blue-700 dark:text-white dark:group-hover:text-blue-400 sm:text-[17px]">
+              {name}
+            </h2>
+
+            {course.description && (
+              <p className="line-clamp-2 min-h-[36px] text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+                {course.description}
+              </p>
+            )}
+
+            {(Boolean(lessonsTotal) || Boolean(course.duration) || Boolean(course.level)) && (
+              <div className="flex flex-wrap gap-1.5 pt-1 text-[11px] font-medium">
+                {Boolean(lessonsTotal) && (
+                  <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-1 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                    <BookOpen className="h-3 w-3 text-slate-500 dark:text-slate-400" />
+                    <span>{lessonsTotal} bài học</span>
+                  </span>
+                )}
+                {Boolean(course.duration) && (
+                  <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-1 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                    <Clock className="h-3 w-3 text-slate-500 dark:text-slate-400" />
+                    <span>{course.duration}</span>
+                  </span>
+                )}
+                {Boolean(course.level) && (
+                  <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-1 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                    <GraduationCap className="h-3 w-3 text-slate-500 dark:text-slate-400" />
+                    <span>{course.level}</span>
+                  </span>
+                )}
+              </div>
+            )}
+
+            {authUser && isVideoCourse && (
+              <div className="space-y-1.5 pt-2">
+                <div className="flex items-center justify-between text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  <span>Tiến độ học</span>
+                  <span
+                    className={`font-bold ${
+                      isCompleted
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-blue-700 dark:text-blue-400'
+                    }`}
+                  >
+                    {progressPercent}%
+                  </span>
+                </div>
+                <div className="h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+                  <div
+                    className={`h-full rounded-full transition-all duration-300 ${
+                      isCompleted ? 'bg-emerald-500' : 'bg-blue-600 dark:bg-blue-500'
+                    }`}
+                    style={{ width: `${progressPercent}%` }}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
         </Link>
 
         {/* Card Footer */}
-        <div className={`p-4 border-t ${isDarkMode ? 'border-gray-800' : 'border-gray-100'} flex items-center justify-between gap-2`}>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              className="flex items-center gap-1 text-xs text-amber-500 font-semibold"
-              onClick={() => {
-                if (isVideoCourse) {
-                  setSelectedCourseForRating(course);
-                  setRatingFormVisible(true);
-                } else {
-                  toast('Đánh giá sẽ mở khi khóa học chính thức phát hành.', { icon: 'ℹ️' });
-                }
-              }}
-            >
-              <HiStar className="text-amber-400 text-base" />
-              <span>{averageRating > 0 ? averageRating.toFixed(1) : '5.0'}</span>
-              <span className="text-[11px] text-slate-400">({totalRatings})</span>
-            </button>
-          </div>
+        <div className="flex items-center justify-between gap-2 border-t border-slate-100 px-5 py-3.5 dark:border-slate-800">
+          <button
+            type="button"
+            className="inline-flex items-center gap-1.5 rounded-lg px-1.5 py-1 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+            onClick={() => {
+              if (isVideoCourse) {
+                setSelectedCourseForRating(course);
+                setRatingFormVisible(true);
+              } else {
+                toast('Đánh giá sẽ mở khi khóa học chính thức phát hành.');
+              }
+            }}
+          >
+            <Star className="h-4 w-4 fill-amber-400 text-amber-400" />
+            <span>{averageRating > 0 ? averageRating.toFixed(1) : '5.0'}</span>
+            <span className="text-[11px] font-normal text-slate-400 dark:text-slate-500">
+              ({totalRatings})
+            </span>
+          </button>
 
           <Link
             to={targetUrl}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-red-600 to-amber-600 hover:from-red-500 hover:to-amber-500 text-white text-xs font-black transition shadow-md shadow-red-950/20 active:scale-95"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-800 active:scale-[0.98] dark:bg-blue-600 dark:hover:bg-blue-500"
           >
             {authUser && progressPercent > 0 ? (
               <>
-                <Play className="w-3.5 h-3.5 fill-white" />
+                <Play className="h-3.5 w-3.5 fill-white" />
                 <span>Xem chi tiết</span>
               </>
             ) : (
               <>
-                <Video className="w-3.5 h-3.5" />
                 <span>Xem chi tiết</span>
-                <ArrowRight className="w-3 h-3" />
+                <ArrowRight className="h-3.5 w-3.5" />
               </>
             )}
           </Link>
@@ -387,7 +489,7 @@ const Courses = () => {
   };
 
   return (
-    <div className={`min-h-screen ${isDarkMode ? 'bg-gradient-to-br from-gray-950 via-gray-900 to-gray-950 text-gray-100' : 'bg-gradient-to-br from-red-50/40 via-white to-amber-50/40 text-gray-900'}`}>
+    <div className="min-h-screen bg-slate-50 text-slate-900 transition-colors dark:bg-slate-950 dark:text-slate-100">
       <Meta
         title={t('coursesMetaTitle')}
         description={t('coursesMetaDescription')}
@@ -397,168 +499,249 @@ const Courses = () => {
       />
 
       {loading || videoCatalogLoading ? (
-        <Loading loading={true} text="Đang tải danh sách khóa học..." fullScreen={false} className="min-h-[60vh] py-16" />
+        <Loading
+          loading={true}
+          text="Đang tải danh sách khóa học..."
+          fullScreen={false}
+          className="min-h-[60vh] py-16"
+        />
       ) : (
-        <div className="container mx-auto max-w-7xl space-y-10 px-4 pb-20 pt-4">
-          {/* Header Banner */}
-          <div className={`relative overflow-hidden rounded-3xl bg-gradient-to-r px-6 py-10 text-white shadow-xl sm:px-10 ${
-            isDarkMode
-              ? 'from-red-800 via-red-700 to-amber-700'
-              : 'from-red-600 via-red-500 to-amber-400'
-          }`}>
-            {isDarkMode && (
-              <div className="pointer-events-none absolute right-0 top-0 h-96 w-96 rounded-full bg-black/10 blur-3xl" />
-            )}
-            <div className="relative z-10">
-              <div className="flex flex-wrap items-center gap-2 mb-2">
-                <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-white/20 backdrop-blur-md">
-                  <Sparkles className="w-3.5 h-3.5" />
-                  Moly Course • Lộ Trình Học Tập
-                </span>
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider bg-amber-400 text-slate-950 shadow-md">
-                  {videoOfferings.length > 0 ? <Video className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
-                  {videoOfferings.length > 0 ? 'Khóa video đang mở' : 'Coming Soon · Đang Hoàn Thiện'}
-                </span>
-              </div>
-              <h1 className="mt-3 max-w-3xl text-2xl sm:text-4xl font-black tracking-tight leading-tight">
-                Kho Khóa Học & Nội Dung Học Tập
+        <div className="container mx-auto max-w-7xl space-y-8 px-4 pb-20 pt-6">
+          {/* Header Banner - Academic Navy */}
+          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0f294a] via-[#163a6b] to-[#1e40af] px-6 py-10 text-white shadow-md dark:from-slate-900 dark:via-[#0f2240] dark:to-blue-950 sm:px-10 sm:py-12">
+            <div className="pointer-events-none absolute -right-16 -top-16 h-72 w-72 rounded-full bg-blue-400/15 blur-3xl" />
+            <div className="pointer-events-none absolute -bottom-20 left-1/3 h-64 w-64 rounded-full bg-sky-300/10 blur-3xl" />
+
+            <div className="relative z-10 max-w-3xl">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-xs font-semibold text-blue-100 backdrop-blur-sm">
+                <Video className="h-3.5 w-3.5" />
+                <span>Khóa học Video</span>
+              </span>
+
+              <h1 className="mt-4 text-2xl font-extrabold tracking-tight text-white sm:text-4xl">
+                Kho Khóa Học &amp; Nội Dung Học Tập
               </h1>
-              <p className="mt-3 max-w-2xl text-sm leading-6 text-white/90 sm:text-base font-light">
-                Chọn mục bạn cần học: Chuẩn bị thi CSCA Toán & Dự bị Đại học, hoặc Luyện thi Tiếng Trung chuẩn HSK 1–6 và HSKK.
+
+              <p className="mt-3 max-w-2xl text-sm leading-relaxed text-blue-100/90 sm:text-base">
+                Chọn lộ trình phù hợp mục tiêu của bạn: Luyện thi CSCA dự bị &amp; chuẩn đầu vào, hoặc Tiếng Trung chuẩn quốc tế HSK 1–6 và HSKK.
               </p>
+
+              {/* Subtle Stats Strip */}
+              <div className="mt-6 flex flex-wrap items-center gap-3 text-xs font-medium text-blue-100">
+                <div className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/10 px-3.5 py-2 backdrop-blur-sm">
+                  {videoOfferings.length > 0 ? (
+                    <BookOpen className="h-4 w-4 text-blue-200" />
+                  ) : (
+                    <Lock className="h-4 w-4 text-blue-200" />
+                  )}
+                  <span>
+                    {visibleVideoCourses.length > 0
+                      ? `${visibleVideoCourses.length} khóa học đang mở`
+                      : 'Đang cập nhật khóa học'}
+                  </span>
+                </div>
+
+                <div className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/10 px-3.5 py-2 backdrop-blur-sm">
+                  <GraduationCap className="h-4 w-4 text-blue-200" />
+                  <span>Học theo lộ trình chuẩn</span>
+                </div>
+              </div>
+
               {(coursesError || videoCatalogError) && (
-                <div className="mt-5 rounded-xl border border-white/25 bg-white/15 px-4 py-2 text-xs font-semibold backdrop-blur-sm">
+                <div className="mt-5 rounded-xl border border-red-300/30 bg-red-500/20 px-4 py-2.5 text-xs font-semibold text-white backdrop-blur-sm">
                   {coursesError || videoCatalogError}
                 </div>
               )}
             </div>
           </div>
 
-          {/* Category Filter Pills / Tabs */}
-          <div className="flex items-center gap-2 sm:gap-3 p-1.5 rounded-2xl bg-white dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700/80 shadow-sm w-full sm:w-fit overflow-x-auto no-scrollbar">
-            {CATEGORIES.map((tab) => {
-              const Icon = tab.icon;
-              const active = selectedCategory === tab.id;
-              const count = tab.id === 'ALL'
-                ? courses.length
-                : tab.id === 'CSCA'
-                ? cscaCourses.length
-                : chineseCourses.length;
+          {/* Toolbar: Category Tabs + Search Input */}
+          <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white p-2.5 shadow-sm dark:border-slate-800 dark:bg-slate-900 lg:flex-row lg:items-center lg:justify-between">
+            <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
+              {CATEGORIES.map((tab) => {
+                const Icon = tab.icon;
+                const active = selectedCategory === tab.id;
+                const count = tabCounts[tab.id] ?? 0;
 
-              return (
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setSelectedCategory(tab.id)}
+                    className={`flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition-all sm:px-4 sm:py-2.5 ${
+                      active
+                        ? 'bg-blue-700 text-white shadow-sm dark:bg-blue-600'
+                        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white'
+                    }`}
+                  >
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span className="whitespace-nowrap">{tab.label}</span>
+                    <span
+                      className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                        active
+                          ? 'bg-white/20 text-white'
+                          : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Search Input */}
+            <div className="relative w-full lg:w-80">
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Tìm kiếm khóa học, giảng viên..."
+                aria-label="Tìm kiếm khóa học"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-10 pr-9 text-xs font-medium text-slate-900 placeholder-slate-400 outline-none transition focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/15 dark:border-slate-700 dark:bg-slate-800/70 dark:text-white dark:placeholder-slate-400 dark:focus:border-blue-500 dark:focus:bg-slate-900"
+              />
+              {searchQuery && (
                 <button
-                  key={tab.id}
-                  onClick={() => setSelectedCategory(tab.id)}
-                  className={`flex items-center gap-2 px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-xl text-xs font-bold transition-all shrink-0 ${
-                    active
-                      ? 'bg-gradient-to-r from-red-600 to-amber-500 text-white shadow-md shadow-red-600/30'
-                      : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700/50'
-                  }`}
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Xóa từ khóa tìm kiếm"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 transition hover:bg-slate-200/70 hover:text-slate-600 dark:hover:bg-slate-700 dark:hover:text-slate-200"
                 >
-                  <Icon className="w-4 h-4 shrink-0" />
-                  <span className="whitespace-nowrap">{tab.label}</span>
-                  <span className={`px-1.5 py-0.5 rounded-full text-[10px] shrink-0 ${
-                    active ? 'bg-white/25 text-white' : 'bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300'
-                  }`}>
-                    {count}
-                  </span>
+                  <X className="h-3.5 w-3.5" />
                 </button>
-              );
-            })}
+              )}
+            </div>
           </div>
 
           {/* Các mục khóa học */}
-          <div className="space-y-14">
-            {/* 1. MỤC CSCA */}
-            {(selectedCategory === 'ALL' || selectedCategory === 'CSCA') && (
-              <section className="space-y-5">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-gray-200 dark:border-gray-800 pb-4">
-                  <div className="flex items-center gap-3">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-md shadow-indigo-600/25">
-                      <GraduationCap className="h-5 w-5" />
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <h2 className="text-xl font-black text-gray-900 dark:text-white">
-                          Mục Khóa Học CSCA
-                        </h2>
-                        <span className="px-2.5 py-0.5 text-xs font-bold rounded-full bg-indigo-100 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
-                          {cscaCourses.length} khóa học
-                        </span>
+          <div className="space-y-12">
+            {normalizedQuery && !hasAnyVisibleSectionCourses ? (
+              <div className="rounded-2xl border border-slate-200/80 bg-white px-6 py-14 text-center shadow-sm dark:border-slate-800 dark:bg-slate-900">
+                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                  <Search className="h-5 w-5" />
+                </div>
+                <h3 className="mt-4 text-base font-bold text-slate-900 dark:text-white">
+                  Không tìm thấy khóa học phù hợp
+                </h3>
+                <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                  Không có khóa học nào khớp với từ khóa &ldquo;{searchQuery.trim()}&rdquo;.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setSelectedCategory('ALL');
+                  }}
+                  className="mt-5 inline-flex items-center gap-2 rounded-xl bg-blue-700 px-4 py-2 text-xs font-semibold text-white transition hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
+                >
+                  Đặt lại bộ lọc
+                </button>
+              </div>
+            ) : (
+              <>
+                {/* 1. MỤC CSCA */}
+                {(selectedCategory === 'ALL' || selectedCategory === 'CSCA') && (
+                  <section className="space-y-5">
+                    <div className="flex flex-col justify-between gap-2 border-b border-slate-200 pb-4 dark:border-slate-800 sm:flex-row sm:items-center">
+                      <div className="flex items-center gap-3.5">
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-blue-200/80 bg-blue-50 text-blue-700 dark:border-blue-500/30 dark:bg-blue-500/15 dark:text-blue-400">
+                          <GraduationCap className="h-5 w-5" />
+                        </div>
+                        <div>
+                          <div className="flex items-center gap-2.5">
+                            <h2 className="text-lg font-bold text-slate-900 dark:text-white sm:text-xl">
+                              Mục Khóa Học CSCA
+                            </h2>
+                            <span className="rounded-full border border-blue-200/80 bg-blue-50 px-2.5 py-0.5 text-xs font-semibold text-blue-700 dark:border-blue-500/30 dark:bg-blue-500/15 dark:text-blue-300">
+                              {cscaCourses.length} khóa học
+                            </span>
+                          </div>
+                          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                            Toán học, Vật lí, Hóa học và Dự bị Đại học chuyên sâu chuẩn kỳ thi CSCA.
+                          </p>
+                        </div>
                       </div>
-                      <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                        Toán học, Vật lí, Hóa học và Dự bị Đại học chuyên sâu chuẩn kỳ thi CSCA.
-                      </p>
                     </div>
-                  </div>
-                </div>
 
-                {cscaCourses.length > 0 ? (
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-                    {cscaCourses.map(renderCourseCard)}
-                  </div>
-                ) : (
-                  <p className="text-sm text-gray-400 py-6">Chưa có khóa học nào trong mục này.</p>
-                )}
-              </section>
-            )}
-
-            {/* 2. MỤC TIẾNG TRUNG (HSK & HSKK) */}
-            {(selectedCategory === 'ALL' || selectedCategory === 'CHINESE') && (
-              <section className="space-y-5">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-gray-200 dark:border-gray-800 pb-4">
-                  <div className="flex items-center gap-3">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-red-600 text-white shadow-md shadow-red-600/25">
-                      <Trophy className="h-5 w-5" />
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <h2 className="text-xl font-black text-gray-900 dark:text-white">
-                          Mục Khóa Học Tiếng Trung
-                        </h2>
-                        <span className="px-2.5 py-0.5 text-xs font-bold rounded-full bg-red-100 dark:bg-red-950/70 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-800">
-                          {chineseCourses.length} khóa học
-                        </span>
+                    {cscaCourses.length > 0 ? (
+                      <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                        {cscaCourses.map(renderCourseCard)}
                       </div>
-                      <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                        Giáo trình từ HSK 1 đến HSK 6 và luyện phản xạ khẩu ngữ HSKK với giáo viên.
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                {chineseCourses.length > 0 ? (
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-                    {chineseCourses.map(renderCourseCard)}
-                  </div>
-                ) : (
-                  <p className="text-sm text-gray-400 py-6">Chưa có khóa học nào trong mục này.</p>
+                    ) : (
+                      <div className="rounded-2xl border border-dashed border-slate-200 bg-white/70 px-6 py-8 text-center text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-900/50 dark:text-slate-400">
+                        Chưa có khóa học nào trong mục này.
+                      </div>
+                    )}
+                  </section>
                 )}
-              </section>
+
+                {/* 2. MỤC TIẾNG TRUNG (HSK & HSKK) */}
+                {(selectedCategory === 'ALL' || selectedCategory === 'CHINESE') && (
+                  <section className="space-y-5">
+                    <div className="flex flex-col justify-between gap-2 border-b border-slate-200 pb-4 dark:border-slate-800 sm:flex-row sm:items-center">
+                      <div className="flex items-center gap-3.5">
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-100 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                          <Trophy className="h-5 w-5" />
+                        </div>
+                        <div>
+                          <div className="flex items-center gap-2.5">
+                            <h2 className="text-lg font-bold text-slate-900 dark:text-white sm:text-xl">
+                              Mục Khóa Học Tiếng Trung
+                            </h2>
+                            <span className="rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                              {chineseCourses.length} khóa học
+                            </span>
+                          </div>
+                          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                            Giáo trình từ HSK 1 đến HSK 6 và luyện phản xạ khẩu ngữ HSKK với giáo viên.
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+
+                    {chineseCourses.length > 0 ? (
+                      <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                        {chineseCourses.map(renderCourseCard)}
+                      </div>
+                    ) : (
+                      <div className="rounded-2xl border border-dashed border-slate-200 bg-white/70 px-6 py-8 text-center text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-900/50 dark:text-slate-400">
+                        Chưa có khóa học nào trong mục này.
+                      </div>
+                    )}
+                  </section>
+                )}
+
+                {/* 3. MỤC KHÓA HỌC KHÁC (nếu có) */}
+                {selectedCategory === 'ALL' && otherCourses.length > 0 && (
+                  <section className="space-y-5">
+                    <div className="flex items-center gap-3.5 border-b border-slate-200 pb-4 dark:border-slate-800">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-100 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                        <BookOpen className="h-5 w-5" />
+                      </div>
+                      <div>
+                        <div className="flex items-center gap-2.5">
+                          <h2 className="text-lg font-bold text-slate-900 dark:text-white sm:text-xl">
+                            Khóa Học Mở Rộng
+                          </h2>
+                          <span className="rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                            {otherCourses.length} khóa học
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                          Các khóa kỹ năng và tài liệu bổ trợ.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                      {otherCourses.map(renderCourseCard)}
+                    </div>
+                  </section>
+                )}
+              </>
             )}
 
-            {/* 3. MỤC KHÓA HỌC KHÁC (nếu có) */}
-            {selectedCategory === 'ALL' && otherCourses.length > 0 && (
-              <section className="space-y-5">
-                <div className="flex items-center gap-3 border-b border-gray-200 dark:border-gray-800 pb-4">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-600 text-white shadow-md shadow-amber-600/25">
-                    <BookOpen className="h-5 w-5" />
-                  </div>
-                  <div>
-                    <h2 className="text-xl font-black text-gray-900 dark:text-white">
-                      Khóa Học Mở Rộng
-                    </h2>
-                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                      Các khóa kỹ năng và tài liệu bổ trợ.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-                  {otherCourses.map(renderCourseCard)}
-                </div>
-              </section>
-            )}
             <CourseSeoGuide />
           </div>
         </div>
