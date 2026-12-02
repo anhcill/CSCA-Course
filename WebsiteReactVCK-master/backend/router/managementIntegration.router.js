@@ -4,6 +4,7 @@ import express from "express";
 import { getClient, query } from "../db/connect.js";
 import requireManagementIntegration from "../middleware/requireManagementIntegration.js";
 import { enqueueManagementEvent, parseManagementEvent, SyncValidationError } from "../services/managementSync.service.js";
+import { notifyCourseAccessGranted } from "../services/managementEnrollmentNotification.service.js";
 import {
   applyManagementPayrollFullEdit,
   getManagementPayrollReport,
@@ -875,6 +876,7 @@ router.patch("/students/:externalStudentId/access", requireManagementIntegration
     }
 
     const courseAccess = [];
+    const newlyActivatedCourseIds = [];
     for (const course of mapping.courses) {
       const existingGrantResult = await client.query(
         `SELECT id, access_status, source_payment_id, reason, valid_from, valid_until, source_updated_at
@@ -917,6 +919,9 @@ router.patch("/students/:externalStudentId/access", requireManagementIntegration
          ON CONFLICT (user_id, course_id) DO UPDATE SET status = EXCLUDED.status`,
         [user.id, course.id, enrollmentStatus],
       );
+      if (!staleIgnored && enrollmentStatus === "active" && (!existingGrant || existingGrant.access_status !== "active")) {
+        newlyActivatedCourseIds.push(Number(course.id));
+      }
       courseAccess.push({
         courseSourceId: course.external_course_id,
         lmsCourseId: Number(course.id),
@@ -943,7 +948,18 @@ router.patch("/students/:externalStudentId/access", requireManagementIntegration
       courseAccess,
       correlationId: req.managementIntegration.correlationId,
     };
-    return respondTransaction(client, res, request.id, 200, body);
+    const response = await respondTransaction(client, res, request.id, 200, body);
+    for (const activatedCourseId of newlyActivatedCourseIds) {
+      notifyCourseAccessGranted({
+        userId: Number(user.id),
+        courseId: activatedCourseId,
+        grantSource: "internal_entitlement",
+        skipIfPendingMembershipApproval: true,
+      }).catch((notifyError) => {
+        console.error("[MANAGEMENT ACCESS EMAIL WARNING]", notifyError?.message || notifyError);
+      });
+    }
+    return response;
   } catch (error) {
     await client.query("ROLLBACK").catch(() => {});
     console.error("Management access integration error:", error.message);

@@ -3,6 +3,7 @@ import { getClient, query } from "../db/connect.js";
 import { recordAuditEvent } from "./audit.service.js";
 import { createManagedUsername } from "../utils/usernameGenerator.js";
 import { hasUnrevokedVideoCourseAccess } from "./videoCourseAccessRevocation.service.js";
+import { notifyCourseAccessGranted } from "./managementEnrollmentNotification.service.js";
 import {
   CATALOG_SYNC_SCHEMA_VERSION,
   recordCourseCatalogMutation,
@@ -1319,9 +1320,19 @@ export const applyMolyEntitlementLifecycleTx = async (
     },
   });
 
+  const newlyActivated = saved.status === "active"
+    && (!current || current.status !== "active");
+
   return {
     outcome: "applied",
     responseStatus: 200,
+    notifyGrant: newlyActivated
+      ? {
+          userId: Number(saved.user_id),
+          courseId: Number(saved.local_course_id),
+          videoCourseProfileId: localVideoCourseProfileId ? Number(localVideoCourseProfileId) : null,
+        }
+      : null,
     data: {
       event_id: eventId,
       source_system: sourceSystem,
@@ -1594,8 +1605,24 @@ export const processNextMolyInboxJob = async ({
         inbox: updatedRes.rows[0],
         status: finalStatus,
         result: responseBody,
+        _notifyGrant: finalStatus === "processed" ? (result.notifyGrant || null) : null,
       };
     });
+
+    if (outcome?.status === "processed" && outcome?._notifyGrant) {
+      const notifyFn = handlers.notifyCourseAccess || notifyCourseAccessGranted;
+      Promise.resolve(
+        notifyFn({
+          userId: outcome._notifyGrant.userId,
+          courseId: outcome._notifyGrant.courseId,
+          videoCourseProfileId: outcome._notifyGrant.videoCourseProfileId,
+          grantSource: "moly_purchase",
+          db,
+        }),
+      ).catch((notifyError) => {
+        console.error("[MOLY ENTITLEMENT EMAIL WARNING]", notifyError?.message || notifyError);
+      });
+    }
 
     const durationMs = Date.now() - jobStartMs;
     observeIntegrationLatency("moly.inbox.job_ms", durationMs);
@@ -1611,6 +1638,10 @@ export const processNextMolyInboxJob = async ({
       },
       claimed.correlation_id,
     );
+    if (outcome && Object.prototype.hasOwnProperty.call(outcome, "_notifyGrant")) {
+      const { _notifyGrant, ...publicOutcome } = outcome;
+      return publicOutcome;
+    }
     return outcome;
   } catch (error) {
     const durationMs = Date.now() - jobStartMs;

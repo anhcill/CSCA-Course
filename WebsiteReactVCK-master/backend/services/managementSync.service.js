@@ -7,6 +7,7 @@ import {
 } from "./managementCalendarDelivery.service.js";
 import { normalizeSessionKind, shiftCancelledSessionCurriculum } from "./sessionCurriculumShift.service.js";
 import { notifyClassStudents } from "./liveClass.service.js";
+import { notifyCourseAccessGranted } from "./managementEnrollmentNotification.service.js";
 import { createManagedUsername } from "../utils/usernameGenerator.js";
 import {
   recordCourseCatalogMutation,
@@ -1677,7 +1678,7 @@ const syncEntitlement = async (client, event, forceRevoked = false) => {
   for (const courseSourceId of input.courseSourceIds) {
     const course = bySourceId.get(lower(courseSourceId));
     const existing = await client.query(
-      `SELECT id, source_updated_at FROM lms_access_grants
+      `SELECT id, access_status, source_updated_at FROM lms_access_grants
        WHERE user_id = $1 AND course_id = $2 FOR UPDATE`,
       [user.id, course.id],
     );
@@ -1713,7 +1714,16 @@ const syncEntitlement = async (client, event, forceRevoked = false) => {
        ON CONFLICT (user_id, course_id) DO UPDATE SET status = EXCLUDED.status`,
       [user.id, course.id, enrollmentStatus],
     );
-    grants.push({ courseSourceId, lmsCourseId: Number(course.id), accessStatus: saved.rows[0].access_status, enrollmentStatus });
+    const newlyActivated = !forceRevoked
+      && enrollmentStatus === "active"
+      && (!grant || grant.access_status !== "active");
+    grants.push({
+      courseSourceId,
+      lmsCourseId: Number(course.id),
+      accessStatus: saved.rows[0].access_status,
+      enrollmentStatus,
+      newlyActivated,
+    });
   }
   const accountStatus = await deriveAccountStatus(client, user.id, user.lms_account_status);
   await client.query(
@@ -1888,6 +1898,19 @@ export const processNextManagementSyncJob = async ({ workerId }) => {
           if (changed.rows[0]) await notifyClassStudents(changed.rows[0], "rescheduled");
         } catch (notifyError) {
           console.error("Failed to notify students after Management session update:", notifyError);
+        }
+      }
+      if (outcome.action === "entitlement.synced" && Array.isArray(outcome.data?.grants)) {
+        const newlyActivatedGrants = outcome.data.grants.filter((g) => g.newlyActivated && g.lmsCourseId);
+        for (const grantItem of newlyActivatedGrants) {
+          notifyCourseAccessGranted({
+            userId: outcome.entityId,
+            courseId: grantItem.lmsCourseId,
+            grantSource: "internal_entitlement",
+            skipIfPendingMembershipApproval: true,
+          }).catch((notifyError) => {
+            console.error("[MANAGEMENT ENTITLEMENT EMAIL WARNING]", notifyError?.message || notifyError);
+          });
         }
       }
       return { id: Number(job.id), status: "SUCCESS", eventType: event.eventType, outcome };

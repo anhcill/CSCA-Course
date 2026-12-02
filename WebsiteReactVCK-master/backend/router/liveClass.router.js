@@ -19,6 +19,7 @@ import {
 import { buildClassCalendarIcs } from "../services/calendarIcs.service.js";
 import { getDeterministicClassCover } from "../utils/classWallpapers.js";
 import { recordAuditEvent } from "../services/audit.service.js";
+import { notifyCourseAccessGranted } from "../services/managementEnrollmentNotification.service.js";
 import {
   normalizeSessionKind,
   shiftCancelledSessionCurriculum,
@@ -967,6 +968,17 @@ router.post("/:classId/enrollments", protectRoute, requireRole("admin"), async (
       metadata: { ip: req.ip, accessSource: "admin_override" },
     });
     await client.query("COMMIT");
+    if (!alreadyActive || existing.rows[0]?.learning_mode !== learningMode) {
+      notifyCourseAccessGranted({
+        userId,
+        courseId: Number(liveClass.course_id),
+        liveClassId: Number(classId),
+        learningMode,
+        grantSource: "admin_direct",
+      }).catch((notifyError) => {
+        console.error("[ADMIN CLASS ENROLLMENT EMAIL WARNING]", notifyError?.message || notifyError);
+      });
+    }
     return res.status(alreadyActive ? 200 : 201).json({ success: true, data: { userId, classId, isEnrolled: true, learningMode } });
   } catch (error) {
     await client.query("ROLLBACK").catch(() => {});
