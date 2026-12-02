@@ -1,7 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import {
   FiCalendar,
   FiCheckCircle,
+  FiChevronDown,
+  FiChevronLeft,
+  FiChevronRight,
   FiClock,
   FiDownload,
   FiImage,
@@ -64,6 +67,48 @@ const formatVnDateTime = (iso) => {
   });
 };
 
+const formatVnTimeHms = (iso, fallbackHm = "") => {
+  if (!iso) return fallbackHm || "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return fallbackHm || "";
+  return d.toLocaleTimeString("vi-VN", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
+};
+
+const formatShortDayMonth = (plannedDateVn, iso) => {
+  if (plannedDateVn && /^\d{2}\/\d{2}/.test(plannedDateVn)) {
+    return plannedDateVn.slice(0, 5);
+  }
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleDateString("vi-VN", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    day: "2-digit",
+    month: "2-digit",
+  });
+};
+
+const formatYmdToVnDisplay = (ymd) => {
+  if (!ymd || !/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return ymd || "—";
+  const [y, m, d] = ymd.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+  const weekday = dt.toLocaleDateString("vi-VN", { weekday: "short", timeZone: "UTC" });
+  return `${weekday}, ${String(d).padStart(2, "0")}/${String(m).padStart(2, "0")}/${y}`;
+};
+
+const shiftYmd = (ymd, deltaDays) => {
+  const base = ymd && /^\d{4}-\d{2}-\d{2}$/.test(ymd) ? ymd : getVnDateParts().today;
+  const [y, m, d] = base.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
+  return dt.toISOString().slice(0, 10);
+};
+
 const getVnDateParts = (baseDate = new Date()) => {
   const vnMs = baseDate.getTime() + 7 * 3600 * 1000;
   const d = new Date(vnMs);
@@ -73,12 +118,13 @@ const getVnDateParts = (baseDate = new Date()) => {
   const dow = d.getUTCDay(); // 0=Sun..6=Sat
   const fmt = (dt) => dt.toISOString().slice(0, 10);
   const today = fmt(new Date(Date.UTC(year, month, day)));
+  const yesterday = fmt(new Date(Date.UTC(year, month, day - 1)));
   const mondayOffset = dow === 0 ? -6 : 1 - dow;
   const weekStart = fmt(new Date(Date.UTC(year, month, day + mondayOffset)));
   const weekEnd = fmt(new Date(Date.UTC(year, month, day + mondayOffset + 6)));
   const monthStart = fmt(new Date(Date.UTC(year, month, 1)));
   const monthEnd = fmt(new Date(Date.UTC(year, month + 1, 0)));
-  return { today, weekStart, weekEnd, monthStart, monthEnd };
+  return { today, yesterday, weekStart, weekEnd, monthStart, monthEnd };
 };
 
 const describeProvider = (provider) => {
@@ -109,7 +155,16 @@ export default function AdminAttendanceLogsPanel({
   onUpdated,
 }) {
   const [subView, setSubView] = useState("by_teacher"); // 'by_teacher' | 'sessions' | 'scan_events'
-  const [activePreset, setActivePreset] = useState(() => (from || to ? "custom" : "today"));
+  const [activePreset, setActivePreset] = useState(() => {
+    const { today, yesterday, weekStart, weekEnd, monthStart, monthEnd } = getVnDateParts();
+    if (!from && !to) return "today";
+    if (from === today && to === today) return "today";
+    if (from === yesterday && to === yesterday) return "yesterday";
+    if (from && from === to) return "single_day";
+    if (from === weekStart && to === weekEnd) return "week";
+    if (from === monthStart && to === monthEnd) return "month";
+    return "custom";
+  });
   const [loading, setLoading] = useState(true);
   const [report, setReport] = useState({ sessions: [], teacherSummaries: [], grandTotals: null });
   const [eventsLoading, setEventsLoading] = useState(false);
@@ -119,10 +174,11 @@ export default function AdminAttendanceLogsPanel({
   const [eventScope, setEventScope] = useState("all");
   const [search, setSearch] = useState("");
   const [actingSessionKey, setActingSessionKey] = useState(null);
+  const [expandedTeacherIds, setExpandedTeacherIds] = useState({});
   const [previewRow, setPreviewRow] = useState(null);
   const [previewEvent, setPreviewEvent] = useState(null);
 
-  // Default to "Hôm nay" on first mount if parent hasn't set a range yet
+  // Default to "Hôm nay" (prioritize Day view first) on first mount if parent hasn't set a range yet
   useEffect(() => {
     if (!from && !to && activePreset === "today") {
       const { today } = getVnDateParts();
@@ -132,12 +188,32 @@ export default function AdminAttendanceLogsPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const isSingleDay = Boolean(from && to && from === to);
+
+  const selectSingleDay = (ymd) => {
+    if (!ymd) return;
+    const { today, yesterday } = getVnDateParts();
+    if (ymd === today) setActivePreset("today");
+    else if (ymd === yesterday) setActivePreset("yesterday");
+    else setActivePreset("single_day");
+    onFromChange?.(ymd);
+    onToChange?.(ymd);
+  };
+
+  const stepSingleDay = (deltaDays) => {
+    const base = isSingleDay ? from : getVnDateParts().today;
+    selectSingleDay(shiftYmd(base, deltaDays));
+  };
+
   const applyPreset = (preset) => {
     const p = getVnDateParts();
     setActivePreset(preset);
     if (preset === "today") {
       onFromChange?.(p.today);
       onToChange?.(p.today);
+    } else if (preset === "yesterday") {
+      onFromChange?.(p.yesterday);
+      onToChange?.(p.yesterday);
     } else if (preset === "week") {
       onFromChange?.(p.weekStart);
       onToChange?.(p.weekEnd);
@@ -148,6 +224,11 @@ export default function AdminAttendanceLogsPanel({
       onFromChange?.("");
       onToChange?.("");
     }
+  };
+
+  const toggleExpandTeacher = (id) => {
+    const key = String(id);
+    setExpandedTeacherIds((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
   const loadLogs = useCallback(async () => {
@@ -233,11 +314,18 @@ export default function AdminAttendanceLogsPanel({
     }
   };
 
-  const sessions = useMemo(() => report?.sessions || [], [report?.sessions]);
+  const sessions = useMemo(() => {
+    const list = report?.sessions || [];
+    return [...list].sort((a, b) => {
+      const ta = new Date(a.startTime || a.checkInAt || 0).getTime();
+      const tb = new Date(b.startTime || b.checkInAt || 0).getTime();
+      return tb - ta;
+    });
+  }, [report?.sessions]);
   const events = useMemo(() => eventsData?.events || [], [eventsData?.events]);
   const eventSummary = eventsData?.summary || { total: 0, passed: 0, failed: 0, adminTestCount: 0, realCheckCount: 0, totalCostUsd: 0 };
 
-  // Build exact per-teacher attendance report strictly for the selected period (Today / Week / Month / Custom)
+  // Build exact per-teacher attendance report strictly for the selected period (Day-first / Week / Month / Custom)
   const perTeacherReport = useMemo(() => {
     const map = new Map();
     const ensure = (id, name, username) => {
@@ -261,6 +349,10 @@ export default function AdminAttendanceLogsPanel({
           adminTestCount: 0,
           adminTestPassed: 0,
           lastScanAt: null,
+          firstCheckInAt: null,
+          lastCheckOutAt: null,
+          sessions: [],
+          scanEvents: [],
         });
       }
       return map.get(key);
@@ -269,6 +361,7 @@ export default function AdminAttendanceLogsPanel({
     for (const s of sessions) {
       const row = ensure(s.teacherId, s.teacherName, s.teacherUsername);
       row.totalSessions += 1;
+      row.sessions.push(s);
       if (s.isCompleted) row.completedSessions += 1;
       if (s.checkInAt || s.checkOutAt) row.checkedInCount += 1;
       if (s.isAttendancePending) row.pendingSessions += 1;
@@ -283,6 +376,12 @@ export default function AdminAttendanceLogsPanel({
       row.plannedHours += Number(s.plannedDurationHours || 0);
       if (s.actualDurationMinutes != null) row.actualMinutes += Number(s.actualDurationMinutes || 0);
       row.earnedAmount += Number(s.earnedAmount || 0);
+      if (s.checkInAt && (!row.firstCheckInAt || new Date(s.checkInAt) < new Date(row.firstCheckInAt))) {
+        row.firstCheckInAt = s.checkInAt;
+      }
+      if (s.checkOutAt && (!row.lastCheckOutAt || new Date(s.checkOutAt) > new Date(row.lastCheckOutAt))) {
+        row.lastCheckOutAt = s.checkOutAt;
+      }
       const scanTs = s.checkOutAt || s.checkInAt;
       if (scanTs && (!row.lastScanAt || new Date(scanTs) > new Date(row.lastScanAt))) {
         row.lastScanAt = scanTs;
@@ -293,6 +392,7 @@ export default function AdminAttendanceLogsPanel({
       const targetId = ev.targetTeacherId || ev.actorUserId;
       if (!targetId) continue;
       const row = ensure(targetId, ev.targetTeacherName !== "—" ? ev.targetTeacherName : ev.actorName, "");
+      row.scanEvents.push(ev);
       if (ev.isTest || ev.eventType === "admin_test") {
         row.adminTestCount += 1;
         if (ev.passed) row.adminTestPassed += 1;
@@ -302,8 +402,17 @@ export default function AdminAttendanceLogsPanel({
       }
     }
 
+    for (const row of map.values()) {
+      row.sessions.sort((a, b) => {
+        const ta = new Date(a.startTime || a.checkInAt || 0).getTime();
+        const tb = new Date(b.startTime || b.checkInAt || 0).getTime();
+        return tb - ta;
+      });
+      row.scanEvents.sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
+    }
+
     return [...map.values()].sort(
-      (a, b) => b.totalSessions - a.totalSessions || b.adminTestCount - a.adminTestCount || a.teacherName.localeCompare(b.teacherName),
+      (a, b) => b.checkedInCount - a.checkedInCount || b.totalSessions - a.totalSessions || b.adminTestCount - a.adminTestCount || a.teacherName.localeCompare(b.teacherName),
     );
   }, [sessions, events]);
 
@@ -317,12 +426,14 @@ export default function AdminAttendanceLogsPanel({
   };
 
   const periodLabel = useMemo(() => {
-    if (activePreset === "today") return `Hôm nay (${from || "—"})`;
+    if (activePreset === "today") return `Hôm nay · ${formatYmdToVnDisplay(from)}`;
+    if (activePreset === "yesterday") return `Hôm qua · ${formatYmdToVnDisplay(from)}`;
+    if (isSingleDay) return `Ngày ${formatYmdToVnDisplay(from)}`;
     if (activePreset === "week") return `Tuần này (${from} → ${to})`;
     if (activePreset === "month") return `Tháng này (${from} → ${to})`;
     if (from || to) return `Khoảng ${from || "..."} → ${to || "..."}`;
     return "Toàn bộ thời gian";
-  }, [activePreset, from, to]);
+  }, [activePreset, from, to, isSingleDay]);
 
   const renderReconBadge = (row) => {
     switch (row.reconciliationCode) {
@@ -367,12 +478,44 @@ export default function AdminAttendanceLogsPanel({
 
   return (
     <div className="space-y-4">
-      {/* Quick Period Selector (Hôm nay / Tuần này / Tháng này / Tất cả) + View Switcher */}
-      <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white/95 p-3 sm:flex-row sm:items-center sm:justify-between dark:border-slate-800 dark:bg-slate-900/95">
+      {/* Day-First Quick Period Selector (Ưu tiên chọn từng ngày -> Hôm nay / Hôm qua / Tuần / Tháng / Tất cả) + View Switcher */}
+      <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white/95 p-3 lg:flex-row lg:items-center lg:justify-between dark:border-slate-800 dark:bg-slate-900/95">
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="mr-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">Kỳ báo cáo:</span>
+          {/* Primary Day Stepper */}
+          <div className="inline-flex items-center rounded-xl border border-blue-200 bg-blue-50/70 p-0.5 dark:border-blue-800/70 dark:bg-blue-950/40">
+            <button
+              type="button"
+              onClick={() => stepSingleDay(-1)}
+              className="rounded-lg p-1.5 text-blue-700 transition hover:bg-white dark:text-sky-300 dark:hover:bg-slate-800"
+              title="Xem ngày trước"
+              aria-label="Xem ngày trước"
+            >
+              <FiChevronLeft className="h-3.5 w-3.5" />
+            </button>
+            <label className="inline-flex items-center gap-1.5 px-2 py-1 text-xs font-bold text-blue-800 dark:text-sky-200">
+              <FiCalendar className="h-3.5 w-3.5 shrink-0" />
+              <input
+                type="date"
+                value={isSingleDay ? from : getVnDateParts().today}
+                onChange={(e) => selectSingleDay(e.target.value)}
+                aria-label="Chọn ngày chấm công"
+                className="bg-transparent font-mono text-xs font-bold text-blue-900 outline-none dark:text-sky-100"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={() => stepSingleDay(1)}
+              className="rounded-lg p-1.5 text-blue-700 transition hover:bg-white dark:text-sky-300 dark:hover:bg-slate-800"
+              title="Xem ngày tiếp theo"
+              aria-label="Xem ngày tiếp theo"
+            >
+              <FiChevronRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
           {[
             { id: "today", label: "Hôm nay" },
+            { id: "yesterday", label: "Hôm qua" },
             { id: "week", label: "Tuần này" },
             { id: "month", label: "Tháng này" },
             { id: "all", label: "Tất cả" },
@@ -383,16 +526,13 @@ export default function AdminAttendanceLogsPanel({
               onClick={() => applyPreset(preset.id)}
               className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
                 activePreset === preset.id
-                  ? "bg-blue-600 text-white shadow-xs"
+                  ? "bg-blue-600 text-white shadow-sm"
                   : "bg-slate-100 text-slate-600 hover:bg-slate-200/80 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
               }`}
             >
               {preset.label}
             </button>
           ))}
-          <span className="ml-1 hidden text-[11px] font-medium text-slate-500 xl:inline dark:text-slate-400">
-            · {periodLabel}
-          </span>
         </div>
 
         {/* Sub-view tabs */}
@@ -601,27 +741,38 @@ export default function AdminAttendanceLogsPanel({
         </div>
       </div>
 
-      {/* VIEW 1: PER-TEACHER ATTENDANCE REPORT (TODAY / WEEK / MONTH) */}
+      {/* VIEW 1: PER-TEACHER ATTENDANCE REPORT (DAY-FIRST WITH ACTUAL CHECK-IN / CHECK-OUT TIMES) */}
       {subView === "by_teacher" && (
         <div className="overflow-hidden rounded-2xl sm:rounded-3xl border border-white/85 bg-white/95 shadow-[0_6px_24px_rgba(20,60,100,0.06)] dark:border-slate-800 dark:bg-slate-900/95 dark:shadow-none">
-          <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3 dark:border-slate-800">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3 dark:border-slate-800">
             <div>
               <h3 className="text-xs font-black uppercase tracking-wider text-slate-800 dark:text-white">
                 Báo cáo chấm công từng người · {periodLabel}
               </h3>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Nhấn vào một giảng viên để xem chi tiết từng buổi dạy hoặc lịch sử quét Face ID của người đó.
+                Hiển thị trực tiếp giờ chấm vào / chấm ra thực tế (ưu tiên ngày mới nhất). Nhấn vào dòng giảng viên để mở rộng đủ các buổi dạy.
               </p>
             </div>
+            {!isSingleDay && (
+              <button
+                type="button"
+                onClick={() => applyPreset("today")}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-[11px] font-bold text-blue-700 transition hover:bg-blue-100 dark:border-blue-800/70 dark:bg-blue-950/50 dark:text-sky-300"
+              >
+                <FiCalendar className="h-3.5 w-3.5" />
+                <span>Về xem Hôm nay</span>
+              </button>
+            )}
           </div>
           <div className="overflow-x-auto">
             <table className="min-w-full divide-y divide-slate-100 text-left text-xs dark:divide-slate-800">
               <thead className="bg-slate-50/90 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:bg-slate-800/70 dark:text-slate-400">
                 <tr>
                   <th className="px-3 py-2.5 pl-4">Giảng viên</th>
-                  <th className="px-3 py-2.5 text-center">Buổi có lịch</th>
-                  <th className="px-3 py-2.5 text-center">Đủ công</th>
-                  <th className="px-3 py-2.5 text-center">Thiếu vào/ra</th>
+                  <th className="px-3 py-2.5 min-w-[280px]">
+                    {isSingleDay ? "Giờ chấm vào / ra thực tế (trong ngày)" : "Chấm vào / ra thực tế (Ngày mới nhất trước)"}
+                  </th>
+                  <th className="px-3 py-2.5 text-center">Đủ công / Lịch</th>
                   <th className="px-3 py-2.5 text-center">Muộn / Sớm</th>
                   <th className="px-3 py-2.5 text-center">Giờ KH / Thực tế</th>
                   <th className="px-3 py-2.5 text-center">Admin Test</th>
@@ -632,14 +783,14 @@ export default function AdminAttendanceLogsPanel({
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
                 {loading ? (
                   <tr>
-                    <td colSpan={9} className="py-12">
+                    <td colSpan={8} className="py-12">
                       <Loading loading={true} text="Đang tổng hợp báo cáo theo từng người..." fullScreen={false} />
                     </td>
                   </tr>
                 ) : perTeacherReport.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="py-12 text-center text-slate-400 dark:text-slate-500">
-                      Không có dữ liệu chấm công hay quét thử nào trong kỳ <strong>{periodLabel}</strong>. Hãy chuyển sang <strong>Tuần này</strong> hoặc <strong>Tháng này</strong>.
+                    <td colSpan={8} className="py-12 text-center text-slate-400 dark:text-slate-500">
+                      Không có dữ liệu chấm công hay quét thử nào trong kỳ <strong>{periodLabel}</strong>. Hãy dùng nút <strong>← Ngày trước</strong> hoặc chuyển sang <strong>Tuần này</strong> / <strong>Tháng này</strong>.
                     </td>
                   </tr>
                 ) : (
@@ -647,79 +798,293 @@ export default function AdminAttendanceLogsPanel({
                     const ratePct = row.totalSessions > 0
                       ? Math.round((row.completedSessions / row.totalSessions) * 100)
                       : null;
+                    const isExpanded = Boolean(expandedTeacherIds[String(row.teacherId)]);
+                    const maxInlinePreview = isSingleDay ? row.sessions.length : 2;
+                    const previewSessions = row.sessions.slice(0, maxInlinePreview);
+                    const hiddenSessionsCount = Math.max(0, row.sessions.length - previewSessions.length);
+                    const latestTestEvent = row.scanEvents.find((ev) => ev.isTest || ev.eventType === "admin_test");
+
                     return (
-                      <tr key={row.teacherId} className="transition hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
-                        <td className="px-3 py-2.5 pl-4">
-                          <p className="font-bold text-slate-900 dark:text-white">{row.teacherName}</p>
-                          <p className="text-[10px] text-slate-400">
-                            {row.lastScanAt ? `Quét gần nhất: ${formatVnDateTime(row.lastScanAt)}` : "Chưa có lượt quét"}
-                          </p>
-                        </td>
-                        <td className="px-3 py-2.5 text-center font-mono font-bold text-slate-800 dark:text-slate-200">
-                          {row.totalSessions}
-                        </td>
-                        <td className="px-3 py-2.5 text-center font-mono">
-                          <span className="font-black text-emerald-600 dark:text-emerald-400">{row.completedSessions}</span>
-                          {ratePct !== null && (
-                            <span className="ml-1 text-[10px] text-slate-400">({ratePct}%)</span>
-                          )}
-                        </td>
-                        <td className="px-3 py-2.5 text-center font-mono">
-                          {row.pendingSessions > 0 ? (
-                            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-black text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
-                              {row.pendingSessions}
+                      <Fragment key={row.teacherId}>
+                        <tr
+                          onClick={() => row.sessions.length > 0 && toggleExpandTeacher(row.teacherId)}
+                          className={`transition hover:bg-slate-50/80 dark:hover:bg-slate-800/40 ${
+                            row.sessions.length > 0 ? "cursor-pointer" : ""
+                          } ${isExpanded ? "bg-blue-50/40 dark:bg-blue-950/20" : ""}`}
+                        >
+                          <td className="px-3 py-2.5 pl-4 align-top">
+                            <div className="flex items-start gap-2">
+                              {row.sessions.length > 0 ? (
+                                <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                                  {isExpanded ? (
+                                    <FiChevronDown className="h-3.5 w-3.5" />
+                                  ) : (
+                                    <FiChevronRight className="h-3.5 w-3.5" />
+                                  )}
+                                </span>
+                              ) : (
+                                <span className="mt-0.5 h-5 w-5 shrink-0" />
+                              )}
+                              <div className="min-w-0">
+                                <p className="font-bold text-slate-900 dark:text-white">{row.teacherName}</p>
+                                <p className="text-[10px] text-slate-400">
+                                  {row.lastScanAt ? `Quét gần nhất: ${formatVnDateTime(row.lastScanAt)}` : "Chưa có lượt quét Face ID"}
+                                </p>
+                              </div>
+                            </div>
+                          </td>
+
+                          {/* ACTUAL CHECK-IN / CHECK-OUT COLUMN (DATE-FIRST) */}
+                          <td className="px-3 py-2.5 align-top">
+                            {previewSessions.length > 0 ? (
+                              <div className="space-y-1.5">
+                                {previewSessions.map((sess) => {
+                                  const inTime = formatVnTimeHms(sess.checkInAt, sess.checkInHm);
+                                  const outTime = formatVnTimeHms(sess.checkOutAt, sess.checkOutHm);
+                                  const hasAnyScan = Boolean(sess.checkInAt || sess.checkOutAt);
+                                  const shortDay = formatShortDayMonth(sess.plannedDateVn, sess.startTime);
+                                  return (
+                                    <div
+                                      key={`${sess.sessionId}-${sess.teacherId}`}
+                                      className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-slate-200/70 bg-slate-50/80 px-2.5 py-1.5 font-mono text-[11px] dark:border-slate-800 dark:bg-slate-800/60"
+                                    >
+                                      <span className="inline-flex items-center gap-1 rounded-md bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-blue-700 dark:bg-blue-950/60 dark:text-sky-300">
+                                        {!isSingleDay && <span>{shortDay}</span>}
+                                        <span>{sess.plannedStartHm}–{sess.plannedEndHm}</span>
+                                      </span>
+                                      {hasAnyScan ? (
+                                        <>
+                                          <span className="inline-flex items-center gap-1">
+                                            <span className="text-[10px] font-sans text-slate-400">Vào:</span>
+                                            <strong className={sess.checkInAt ? (sess.lateMinutes > 0 ? "text-amber-700 dark:text-amber-300" : "text-emerald-700 dark:text-emerald-400") : "font-normal text-slate-400"}>
+                                              {inTime || "Chưa chấm"}
+                                            </strong>
+                                            {sess.lateMinutes > 0 && (
+                                              <span className="rounded bg-amber-100 px-1 text-[9px] font-bold text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
+                                                +{sess.lateMinutes}p
+                                              </span>
+                                            )}
+                                          </span>
+                                          <span className="text-slate-300 dark:text-slate-600">→</span>
+                                          <span className="inline-flex items-center gap-1">
+                                            <span className="text-[10px] font-sans text-slate-400">Ra:</span>
+                                            <strong className={sess.checkOutAt ? (sess.earlyLeaveMinutes > 0 ? "text-amber-700 dark:text-amber-300" : "text-emerald-700 dark:text-emerald-400") : "font-normal text-slate-400"}>
+                                              {outTime || "Chưa chấm"}
+                                            </strong>
+                                            {sess.earlyLeaveMinutes > 0 && (
+                                              <span className="rounded bg-amber-100 px-1 text-[9px] font-bold text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
+                                                -{sess.earlyLeaveMinutes}p
+                                              </span>
+                                            )}
+                                          </span>
+                                        </>
+                                      ) : (
+                                        <span className="font-sans text-[11px] text-slate-500 dark:text-slate-400">
+                                          {sess.reconciliationCode === "admin_approved"
+                                            ? "Admin duyệt tay (không quét)"
+                                            : sess.reconciliationCode === "legacy_completed"
+                                              ? "Hoàn thành cũ (chưa quét Face ID)"
+                                              : "Chưa chấm vào / ra"}
+                                        </span>
+                                      )}
+                                      {(sess.checkInPhotoUrl || sess.checkOutPhotoUrl) && (
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            setPreviewRow(sess);
+                                          }}
+                                          className="ml-auto inline-flex items-center gap-0.5 font-sans text-[10px] font-bold text-blue-600 hover:underline dark:text-sky-400"
+                                          title="Xem ảnh Face ID buổi này"
+                                        >
+                                          <FiImage className="h-3 w-3" /> Ảnh
+                                        </button>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                                {hiddenSessionsCount > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      toggleExpandTeacher(row.teacherId);
+                                    }}
+                                    className="text-[10px] font-bold text-blue-600 hover:underline dark:text-sky-400"
+                                  >
+                                    {isExpanded ? "Thu gọn danh sách buổi" : `+ Xem thêm ${hiddenSessionsCount} buổi khác`}
+                                  </button>
+                                )}
+                              </div>
+                            ) : latestTestEvent ? (
+                              <div className="inline-flex flex-wrap items-center gap-1.5 rounded-xl border border-violet-200/70 bg-violet-50/60 px-2.5 py-1 font-mono text-[11px] text-violet-700 dark:border-violet-800/60 dark:bg-violet-950/30 dark:text-violet-300">
+                                <span className="font-sans text-[10px] font-bold">Admin Test:</span>
+                                <strong>{formatVnDateTime(latestTestEvent.createdAt)}</strong>
+                                <span className="font-sans text-[10px]">
+                                  ({latestTestEvent.passed ? "Đạt" : "Chưa đạt"})
+                                </span>
+                              </div>
+                            ) : (
+                              <span className="text-[11px] text-slate-400">Chưa có buổi dạy / lượt quét</span>
+                            )}
+                          </td>
+
+                          <td className="px-3 py-2.5 text-center align-top font-mono">
+                            <div>
+                              <span className="font-black text-emerald-600 dark:text-emerald-400">{row.completedSessions}</span>
+                              <span className="text-slate-400"> / </span>
+                              <span className="font-bold text-slate-800 dark:text-slate-200">{row.totalSessions}</span>
+                              {ratePct !== null && (
+                                <span className="ml-1 text-[10px] text-slate-400">({ratePct}%)</span>
+                              )}
+                            </div>
+                            {row.pendingSessions > 0 && (
+                              <span className="mt-1 inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-black text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
+                                Thiếu {row.pendingSessions}
+                              </span>
+                            )}
+                          </td>
+
+                          <td className="px-3 py-2.5 text-center align-top font-mono text-[11px]">
+                            {row.lateCount > 0 || row.earlyLeaveCount > 0 ? (
+                              <span className="font-bold text-amber-700 dark:text-amber-300">
+                                {row.lateCount}m ({row.totalLateMinutes}p) / {row.earlyLeaveCount}s
+                              </span>
+                            ) : (
+                              <span className="font-semibold text-emerald-600 dark:text-emerald-400">Đúng giờ</span>
+                            )}
+                          </td>
+
+                          <td className="px-3 py-2.5 text-center align-top font-mono text-[11px] text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                            <strong>{Number(row.plannedHours.toFixed(2))}h</strong>
+                            <span className="text-slate-400"> / </span>
+                            <span className={row.actualMinutes > 0 ? "font-bold text-emerald-600 dark:text-emerald-400" : "text-slate-400"}>
+                              {row.actualMinutes > 0 ? formatMinutes(row.actualMinutes) : "—"}
                             </span>
-                          ) : (
-                            <span className="text-slate-400">0</span>
-                          )}
-                        </td>
-                        <td className="px-3 py-2.5 text-center font-mono text-[11px]">
-                          {row.lateCount > 0 || row.earlyLeaveCount > 0 ? (
-                            <span className="font-bold text-amber-700 dark:text-amber-300">
-                              {row.lateCount}m ({row.totalLateMinutes}p) / {row.earlyLeaveCount}s
-                            </span>
-                          ) : (
-                            <span className="text-emerald-600 dark:text-emerald-400 font-semibold">Đúng giờ</span>
-                          )}
-                        </td>
-                        <td className="px-3 py-2.5 text-center font-mono text-[11px] text-slate-700 dark:text-slate-300">
-                          <strong>{Number(row.plannedHours.toFixed(2))}h</strong>
-                          <span className="text-slate-400"> / </span>
-                          <span>{row.actualMinutes > 0 ? formatMinutes(row.actualMinutes) : "—"}</span>
-                        </td>
-                        <td className="px-3 py-2.5 text-center font-mono">
-                          {row.adminTestCount > 0 ? (
+                          </td>
+
+                          <td className="px-3 py-2.5 text-center align-top font-mono">
+                            {row.adminTestCount > 0 ? (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setTeacherId(String(row.teacherId));
+                                  setEventScope("test_only");
+                                  setSubView("scan_events");
+                                }}
+                                className="inline-flex items-center gap-1 rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-bold text-violet-700 hover:bg-violet-200 dark:bg-violet-950/60 dark:text-violet-300"
+                              >
+                                {row.adminTestCount} lượt ({row.adminTestPassed} đạt)
+                              </button>
+                            ) : (
+                              <span className="text-slate-400">0</span>
+                            )}
+                          </td>
+
+                          <td className="px-3 py-2.5 text-right align-top font-mono font-black text-blue-700 dark:text-sky-300 whitespace-nowrap">
+                            {formatVnd(row.earnedAmount)}
+                          </td>
+
+                          <td className="px-3 py-2.5 pr-4 text-right align-top whitespace-nowrap">
                             <button
                               type="button"
-                              onClick={() => {
+                              onClick={(e) => {
+                                e.stopPropagation();
                                 setTeacherId(String(row.teacherId));
-                                setEventScope("test_only");
-                                setSubView("scan_events");
+                                setSubView(row.totalSessions > 0 ? "sessions" : "scan_events");
                               }}
-                              className="inline-flex items-center gap-1 rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-bold text-violet-700 hover:bg-violet-200 dark:bg-violet-950/60 dark:text-violet-300"
+                              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-blue-700 hover:bg-blue-50 dark:border-slate-700 dark:bg-slate-800 dark:text-sky-300"
                             >
-                              {row.adminTestCount} lượt ({row.adminTestPassed} đạt)
+                              Xem chi tiết
                             </button>
-                          ) : (
-                            <span className="text-slate-400">0</span>
-                          )}
-                        </td>
-                        <td className="px-3 py-2.5 text-right font-mono font-black text-blue-700 dark:text-sky-300">
-                          {formatVnd(row.earnedAmount)}
-                        </td>
-                        <td className="px-3 py-2.5 pr-4 text-right whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setTeacherId(String(row.teacherId));
-                              setSubView(row.totalSessions > 0 ? "sessions" : "scan_events");
-                            }}
-                            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-blue-700 hover:bg-blue-50 dark:border-slate-700 dark:bg-slate-800 dark:text-sky-300"
-                          >
-                            Xem chi tiết
-                          </button>
-                        </td>
-                      </tr>
+                          </td>
+                        </tr>
+
+                        {/* INLINE EXPANDED SESSIONS BY DATE (NEWEST DAY FIRST) */}
+                        {isExpanded && row.sessions.length > 0 && (
+                          <tr className="bg-slate-50/70 dark:bg-slate-950/60">
+                            <td colSpan={8} className="px-4 py-3">
+                              <div className="overflow-x-auto rounded-2xl border border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900">
+                                <table className="min-w-full divide-y divide-slate-100 text-left text-[11px] dark:divide-slate-800">
+                                  <thead className="bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:bg-slate-800/70 dark:text-slate-400">
+                                    <tr>
+                                      <th className="px-3 py-2">Ngày & Giờ KH</th>
+                                      <th className="px-3 py-2">Lớp & Buổi dạy</th>
+                                      <th className="px-3 py-2">Chấm vào thực tế</th>
+                                      <th className="px-3 py-2">Chấm ra thực tế</th>
+                                      <th className="px-3 py-2 text-center">Thực tế</th>
+                                      <th className="px-3 py-2 text-center">Đối soát</th>
+                                      <th className="px-3 py-2 text-right">Ảnh</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                                    {row.sessions.map((sess) => {
+                                      const inHms = formatVnTimeHms(sess.checkInAt, sess.checkInHm);
+                                      const outHms = formatVnTimeHms(sess.checkOutAt, sess.checkOutHm);
+                                      return (
+                                        <tr key={`exp-${sess.sessionId}-${sess.teacherId}`} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40">
+                                          <td className="px-3 py-2 font-mono whitespace-nowrap">
+                                            <span className="font-bold text-slate-900 dark:text-white">{sess.plannedDateVn || "—"}</span>
+                                            <span className="ml-1.5 text-slate-500 dark:text-slate-400">
+                                              {sess.plannedStartHm}–{sess.plannedEndHm}
+                                            </span>
+                                          </td>
+                                          <td className="px-3 py-2">
+                                            <span className="mr-1.5 rounded bg-blue-50 px-1.5 py-0.5 font-mono text-[9px] font-black text-blue-700 dark:bg-blue-950/60 dark:text-sky-300">
+                                              {sess.classCode}
+                                            </span>
+                                            <span className="font-semibold text-slate-800 dark:text-slate-200">{sess.sessionTitle}</span>
+                                          </td>
+                                          <td className="px-3 py-2 font-mono whitespace-nowrap">
+                                            <span className={sess.checkInAt ? "font-bold text-emerald-700 dark:text-emerald-400" : "text-slate-400"}>
+                                              {inHms || "Chưa chấm"}
+                                            </span>
+                                            {sess.lateMinutes > 0 && (
+                                              <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
+                                                Muộn +{sess.lateMinutes}p
+                                              </span>
+                                            )}
+                                          </td>
+                                          <td className="px-3 py-2 font-mono whitespace-nowrap">
+                                            <span className={sess.checkOutAt ? "font-bold text-emerald-700 dark:text-emerald-400" : "text-slate-400"}>
+                                              {outHms || "Chưa chấm"}
+                                            </span>
+                                            {sess.earlyLeaveMinutes > 0 && (
+                                              <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
+                                                Sớm -{sess.earlyLeaveMinutes}p
+                                              </span>
+                                            )}
+                                          </td>
+                                          <td className="px-3 py-2 text-center font-mono text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                                            {sess.actualDurationMinutes != null ? formatMinutes(sess.actualDurationMinutes) : "—"}
+                                          </td>
+                                          <td className="px-3 py-2 text-center whitespace-nowrap">
+                                            {renderReconBadge(sess)}
+                                          </td>
+                                          <td className="px-3 py-2 text-right whitespace-nowrap">
+                                            {sess.checkInPhotoUrl || sess.checkOutPhotoUrl ? (
+                                              <button
+                                                type="button"
+                                                onClick={() => setPreviewRow(sess)}
+                                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-bold text-blue-600 hover:bg-blue-50 dark:border-slate-700 dark:bg-slate-800 dark:text-sky-400"
+                                              >
+                                                <FiImage className="h-3 w-3" /> Xem ảnh
+                                              </button>
+                                            ) : (
+                                              <span className="text-slate-400">—</span>
+                                            )}
+                                          </td>
+                                        </tr>
+                                      );
+                                    })}
+                                  </tbody>
+                                </table>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
                     );
                   })
                 )}
@@ -800,8 +1165,8 @@ export default function AdminAttendanceLogsPanel({
                           <div className="space-y-0.5">
                             <div className="flex items-center gap-1.5">
                               <span className="text-slate-400 w-7">Vào:</span>
-                              <span className={row.checkInAt ? "font-bold text-slate-900 dark:text-white" : "text-slate-400"}>
-                                {row.checkInHm || "Chưa chấm"}
+                              <span className={row.checkInAt ? (row.lateMinutes > 0 ? "font-bold text-amber-700 dark:text-amber-300" : "font-bold text-emerald-700 dark:text-emerald-400") : "text-slate-400"}>
+                                {formatVnTimeHms(row.checkInAt, row.checkInHm) || "Chưa chấm"}
                               </span>
                               {row.lateMinutes > 0 && (
                                 <span className="rounded bg-amber-100 px-1 text-[9px] font-bold text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
@@ -811,8 +1176,8 @@ export default function AdminAttendanceLogsPanel({
                             </div>
                             <div className="flex items-center gap-1.5">
                               <span className="text-slate-400 w-7">Ra:</span>
-                              <span className={row.checkOutAt ? "font-bold text-slate-900 dark:text-white" : "text-slate-400"}>
-                                {row.checkOutHm || "Chưa chấm"}
+                              <span className={row.checkOutAt ? (row.earlyLeaveMinutes > 0 ? "font-bold text-amber-700 dark:text-amber-300" : "font-bold text-emerald-700 dark:text-emerald-400") : "text-slate-400"}>
+                                {formatVnTimeHms(row.checkOutAt, row.checkOutHm) || "Chưa chấm"}
                               </span>
                               {row.earlyLeaveMinutes > 0 && (
                                 <span className="rounded bg-amber-100 px-1 text-[9px] font-bold text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
