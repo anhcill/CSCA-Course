@@ -692,7 +692,7 @@ function QuizStatsModal({
       </div>
 
       {/* Content Body */}
-      <div className="min-h-0 flex-1 overflow-y-auto bg-slate-50/50 p-4 dark:bg-slate-950/30 sm:p-5 space-y-4">
+      <div className="min-h-0 flex-1 overflow-y-auto bg-slate-50/50 p-3 dark:bg-slate-950/30 sm:p-4 space-y-3">
         {loading ? (
           <Loading loading text="Đang tải dữ liệu thống kê kết quả học viên..." fullScreen={false} className="py-20" />
         ) : loadError ? (
@@ -809,13 +809,13 @@ function QuizStatsModal({
         ) : (
           /* TAB 1 (MẶC ĐỊNH): BÁO CÁO HỌC VIÊN — THOÁNG MẮT, KHÔNG VỠ CHỮ */
           <>
-            <section aria-labelledby="quiz-overview-title" className="space-y-3">
-              {/* 4 Thẻ KPI chính rộng rãi, rõ nét, bấm trực tiếp để lọc bảng học viên */}
-              <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+            <section aria-labelledby="quiz-overview-title" className="space-y-2.5">
+              {/* 4 Thẻ KPI gọn gàng, thoáng mắt, bấm trực tiếp để lọc bảng học viên */}
+              <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
                 <button
                   type="button"
                   onClick={() => setTabFilter("submitted")}
-                  className={`rounded-2xl border p-3.5 text-left transition ${
+                  className={`rounded-xl border px-3 py-2.5 text-left transition ${
                     tabFilter === "submitted"
                       ? "border-emerald-400 bg-emerald-50/70 ring-1 ring-emerald-500/20 dark:border-emerald-600 dark:bg-emerald-950/30"
                       : "border-slate-200/90 bg-white hover:border-emerald-300 dark:border-slate-800 dark:bg-slate-900"
@@ -823,17 +823,17 @@ function QuizStatsModal({
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">Đã nộp bài</span>
-                    <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-black text-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-300">
+                    <span className="rounded-full bg-emerald-50 px-1.5 py-0.2 text-[10px] font-black text-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-300">
                       {summary.submissionRate}%
                     </span>
                   </div>
-                  <div className="mt-1.5 flex items-baseline gap-1.5">
-                    <span className="text-2xl font-black tabular-nums text-emerald-600 dark:text-emerald-400">
+                  <div className="mt-1 flex items-baseline gap-1.5">
+                    <span className="text-xl font-black tabular-nums text-emerald-600 dark:text-emerald-400">
                       {summary.submittedCount}
                     </span>
-                    <span className="text-xs font-bold text-slate-400">/ {summary.totalStudents} học viên</span>
+                    <span className="text-[11px] font-bold text-slate-400">/ {summary.totalStudents} HV</span>
                   </div>
-                  <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                  <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
                     <div
                       className="h-full rounded-full bg-emerald-500 transition-all"
                       style={{ width: `${Math.min(100, Math.max(0, Number(summary.submissionRate) || 0))}%` }}
@@ -844,49 +844,49 @@ function QuizStatsModal({
                 <button
                   type="button"
                   onClick={() => setTabFilter("not_started")}
-                  className={`rounded-2xl border p-3.5 text-left transition ${
+                  className={`rounded-xl border px-3 py-2.5 text-left transition ${
                     tabFilter === "not_started"
                       ? "border-rose-400 bg-rose-50/70 ring-1 ring-rose-500/20 dark:border-rose-600 dark:bg-rose-950/30"
                       : "border-slate-200/90 bg-white hover:border-rose-300 dark:border-slate-800 dark:bg-slate-900"
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">Chưa làm bài</span>
+                    <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">Chưa làm</span>
                     <FiAlertTriangle className="h-3.5 w-3.5 text-rose-500" />
                   </div>
-                  <div className="mt-1.5 flex items-baseline gap-1.5">
-                    <span className="text-2xl font-black tabular-nums text-rose-600 dark:text-rose-400">
+                  <div className="mt-1 flex items-baseline gap-1.5">
+                    <span className="text-xl font-black tabular-nums text-rose-600 dark:text-rose-400">
                       {summary.unsubmittedCount}
                     </span>
-                    <span className="text-xs font-semibold text-slate-400">học viên</span>
+                    <span className="text-[11px] font-semibold text-slate-400">học viên</span>
                   </div>
-                  <p className="mt-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                    {summary.unsubmittedCount > 0 ? "Bấm để xem danh sách cần nhắc" : "Tất cả đã tham gia"}
+                  <p className="mt-0.5 truncate text-[10px] font-medium text-slate-400">
+                    {summary.unsubmittedCount > 0 ? "Bấm lọc danh sách cần nhắc" : "Tất cả đã tham gia"}
                   </p>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setTabFilter("pending_grading")}
-                  className={`rounded-2xl border p-3.5 text-left transition ${
+                  className={`rounded-xl border px-3 py-2.5 text-left transition ${
                     tabFilter === "pending_grading"
                       ? "border-amber-400 bg-amber-50/70 ring-1 ring-amber-500/20 dark:border-amber-600 dark:bg-amber-950/30"
                       : "border-slate-200/90 bg-white hover:border-amber-300 dark:border-slate-800 dark:bg-slate-900"
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">Cần chấm tự luận</span>
+                    <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">Cần chấm TL</span>
                     <FiEdit3 className={`h-3.5 w-3.5 ${pendingEssayCount > 0 ? "text-amber-500" : "text-sky-500"}`} />
                   </div>
-                  <div className="mt-1.5 flex items-baseline gap-1.5">
-                    <span className={`text-2xl font-black tabular-nums ${
+                  <div className="mt-1 flex items-baseline gap-1.5">
+                    <span className={`text-xl font-black tabular-nums ${
                       pendingEssayCount > 0 ? "text-amber-600 dark:text-amber-400" : "text-sky-600 dark:text-sky-400"
                     }`}>
                       {pendingEssayCount}
                     </span>
-                    <span className="text-xs font-semibold text-slate-400">bài chờ</span>
+                    <span className="text-[11px] font-semibold text-slate-400">bài chờ</span>
                   </div>
-                  <p className="mt-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  <p className="mt-0.5 truncate text-[10px] font-medium text-slate-400">
                     {gradedEssayCount} bài tự luận đã chấm
                   </p>
                 </button>
@@ -894,67 +894,64 @@ function QuizStatsModal({
                 <button
                   type="button"
                   onClick={() => setTabFilter("all")}
-                  className={`rounded-2xl border p-3.5 text-left transition ${
+                  className={`rounded-xl border px-3 py-2.5 text-left transition ${
                     tabFilter === "all"
                       ? "border-sky-400 bg-sky-50/60 ring-1 ring-sky-500/20 dark:border-sky-600 dark:bg-sky-950/30"
                       : "border-slate-200/90 bg-white hover:border-sky-300 dark:border-slate-800 dark:bg-slate-900"
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">Điểm trung bình</span>
-                    <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-black text-indigo-700 dark:bg-indigo-950/80 dark:text-indigo-300">
+                    <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">Điểm TB</span>
+                    <span className="rounded-full bg-indigo-50 px-1.5 py-0.2 text-[10px] font-black text-indigo-700 dark:bg-indigo-950/80 dark:text-indigo-300">
                       Đạt: {passRate === null ? "—" : `${passRate}%`}
                     </span>
                   </div>
-                  <div className="mt-1.5 flex items-baseline gap-1.5">
-                    <span className="text-2xl font-black tabular-nums text-slate-950 dark:text-white">
+                  <div className="mt-1 flex items-baseline gap-1.5">
+                    <span className="text-xl font-black tabular-nums text-slate-950 dark:text-white">
                       {summary.avgScore !== null ? `${summary.avgScore}%` : "—"}
                     </span>
                     {summary.maxScore !== null && (
-                      <span className="text-xs font-semibold text-slate-400">cao nhất {summary.maxScore}%</span>
+                      <span className="text-[11px] font-semibold text-slate-400">max {summary.maxScore}%</span>
                     )}
                   </div>
-                  <p className="mt-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                    Chuẩn đạt ≥ {quiz.passingScore || 60}% ({summary.passedCount}/{gradedResultCount})
+                  <p className="mt-0.5 truncate text-[10px] font-medium text-slate-400">
+                    Đạt ≥ {quiz.passingScore || 60}% ({summary.passedCount}/{gradedResultCount})
                   </p>
                 </button>
               </div>
 
-              {/* Thanh phân bố phổ điểm ngang + thông số phụ gọn 1 dòng */}
-              <div className="rounded-2xl border border-slate-200/90 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900">
+              {/* Thanh phân bố phổ điểm ngang mỏng gọn 1 dòng */}
+              <div className="rounded-xl border border-slate-200/90 bg-white px-3.5 py-2 dark:border-slate-800 dark:bg-slate-900">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
-                    <span id="quiz-overview-title" className="font-black text-slate-800 dark:text-slate-200">
+                  <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[11px]">
+                    <span id="quiz-overview-title" className="font-black text-slate-700 dark:text-slate-200">
                       Phổ điểm:
                     </span>
                     {distributionItems.map((item) => (
-                      <span key={item.key} className="inline-flex items-center gap-1.5">
-                        <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ backgroundColor: item.color }} />
-                        <span className="font-semibold text-slate-600 dark:text-slate-300">
-                          {item.label} <span className="text-slate-400">({item.range})</span>
-                        </span>
+                      <span key={item.key} className="inline-flex items-center gap-1">
+                        <span className="h-2 w-2 rounded-full shrink-0" style={{ backgroundColor: item.color }} />
+                        <span className="font-semibold text-slate-600 dark:text-slate-300">{item.label}</span>
                         <b className="font-black tabular-nums text-slate-950 dark:text-white">{item.value}</b>
                       </span>
                     ))}
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                    <span className="rounded-lg bg-slate-100 px-2 py-0.5 dark:bg-slate-800">
+                  <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                    <span className="rounded-md bg-slate-100 px-1.5 py-0.5 dark:bg-slate-800">
                       TG TB: <b className="text-slate-800 dark:text-slate-200">{summary.averageDurationSeconds == null ? "—" : `${Math.round(summary.averageDurationSeconds / 60)}p`}</b>
                     </span>
-                    <span className="rounded-lg bg-slate-100 px-2 py-0.5 dark:bg-slate-800">
+                    <span className="rounded-md bg-slate-100 px-1.5 py-0.5 dark:bg-slate-800">
                       Tự nộp: <b className="text-slate-800 dark:text-slate-200">{summary.autoSubmittedCount || 0}</b>
                     </span>
-                    <span className="rounded-lg bg-slate-100 px-2 py-0.5 dark:bg-slate-800">
-                      Lấy điểm: <b className="text-slate-800 dark:text-slate-200">{scorePolicyLabel}</b>
+                    <span className="rounded-md bg-slate-100 px-1.5 py-0.5 dark:bg-slate-800">
+                      Điểm: <b className="text-slate-800 dark:text-slate-200">{scorePolicyLabel}</b>
                     </span>
                   </div>
                 </div>
 
-                {/* Horizontal stacked bar */}
-                <div className="mt-2.5 flex h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-                  {distributionTotal > 0 ? (
-                    distributionItems.map((item) => (
+                {distributionTotal > 0 && (
+                  <div className="mt-2 flex h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                    {distributionItems.map((item) => (
                       item.value > 0 ? (
                         <div
                           key={item.key}
@@ -965,32 +962,32 @@ function QuizStatsModal({
                           title={`${item.label} (${item.range}): ${item.value} học viên`}
                         />
                       ) : null
-                    ))
-                  ) : null}
-                </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </section>
 
             {/* Danh sách học viên và bộ lọc */}
-            <div className="space-y-3">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="space-y-2.5">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                 {/* Tabs lọc trạng thái */}
                 <div className="flex max-w-full gap-1 overflow-x-auto rounded-xl bg-slate-200/70 p-1 dark:bg-slate-800/80">
                   <button
                     type="button"
                     onClick={() => setTabFilter("pending_grading")}
-                    className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-black transition ${
+                    className={`shrink-0 rounded-lg px-2.5 py-1 text-xs font-black transition ${
                       tabFilter === "pending_grading"
                         ? "bg-white text-amber-700 shadow-sm dark:bg-slate-900 dark:text-amber-400"
                         : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
                     }`}
                   >
-                    Cần chấm tự luận ({pendingEssayCount})
+                    Cần chấm ({pendingEssayCount})
                   </button>
                   <button
                     type="button"
                     onClick={() => setTabFilter("all")}
-                    className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-black transition ${
+                    className={`shrink-0 rounded-lg px-2.5 py-1 text-xs font-black transition ${
                       tabFilter === "all"
                         ? "bg-white text-slate-900 shadow-sm dark:bg-slate-900 dark:text-white"
                         : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
@@ -1001,18 +998,18 @@ function QuizStatsModal({
                   <button
                     type="button"
                     onClick={() => setTabFilter("submitted")}
-                    className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-black transition ${
+                    className={`shrink-0 rounded-lg px-2.5 py-1 text-xs font-black transition ${
                       tabFilter === "submitted"
                         ? "bg-white text-emerald-700 shadow-sm dark:bg-slate-900 dark:text-emerald-400"
                         : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
                     }`}
                   >
-                    Đã nộp bài ({summary.submittedCount})
+                    Đã nộp ({summary.submittedCount})
                   </button>
                   <button
                     type="button"
                     onClick={() => setTabFilter("not_started")}
-                    className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-black transition ${
+                    className={`shrink-0 rounded-lg px-2.5 py-1 text-xs font-black transition ${
                       tabFilter === "not_started"
                         ? "bg-white text-rose-700 shadow-sm dark:bg-slate-900 dark:text-rose-400"
                         : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
@@ -1024,7 +1021,7 @@ function QuizStatsModal({
                     <button
                       type="button"
                       onClick={() => setTabFilter("in_progress")}
-                      className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-black transition ${
+                      className={`shrink-0 rounded-lg px-2.5 py-1 text-xs font-black transition ${
                         tabFilter === "in_progress"
                           ? "bg-white text-amber-700 shadow-sm dark:bg-slate-900 dark:text-amber-400"
                           : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
@@ -1036,38 +1033,35 @@ function QuizStatsModal({
                 </div>
 
                 {/* Tìm kiếm */}
-                <div className="relative w-full sm:w-72">
+                <div className="relative w-full sm:w-64">
                   <FiSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 h-3.5 w-3.5" />
                   <input
                     type="text"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Tìm tên, username hoặc email..."
-                    className="w-full rounded-xl border border-slate-200 bg-white pl-8 pr-3 py-2 text-xs font-medium outline-none focus:border-sky-500 dark:border-slate-800 dark:bg-slate-900 dark:text-white transition"
+                    placeholder="Tìm tên, username, email..."
+                    className="w-full rounded-xl border border-slate-200 bg-white pl-8 pr-3 py-1.5 text-xs font-medium outline-none focus:border-sky-500 dark:border-slate-800 dark:bg-slate-900 dark:text-white transition"
                   />
                 </div>
               </div>
 
-              {/* Bảng danh sách học viên */}
+              {/* Bảng danh sách học viên — rộng thoáng, không gãy chữ, cột Thao tác luôn hiện rõ */}
               {filteredStudents.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-10 text-center text-slate-400 dark:border-slate-800 dark:bg-slate-900">
+                <div className="rounded-xl border border-dashed border-slate-200 bg-white p-8 text-center text-slate-400 dark:border-slate-800 dark:bg-slate-900">
                   <p className="text-xs font-semibold">Không tìm thấy học viên nào phù hợp với bộ lọc.</p>
                 </div>
               ) : (
-                <div>
-                  <p className="mb-2 text-[10px] font-semibold text-slate-400 md:hidden">Vuốt ngang để xem đầy đủ thông tin và thao tác.</p>
-                  <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900 shadow-xs">
-                  <table className="w-full min-w-[860px] text-left text-xs border-collapse">
+                <div className="overflow-x-auto rounded-xl border border-slate-200/90 bg-white dark:border-slate-800 dark:bg-slate-900 shadow-2xs">
+                  <table className="w-full text-left text-xs border-collapse">
                     <thead>
-                      <tr className="border-b border-slate-100 bg-slate-50/80 text-[11px] font-black uppercase text-slate-500 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-400">
-                        <th className="py-3 px-3.5 text-center w-12">STT</th>
-                        <th className="py-3 px-3.5">Học viên</th>
-                        <th className="py-3 px-3.5 text-center">Trạng thái</th>
-                        <th className="py-3 px-3.5 text-center">Điểm số</th>
-                        <th className="py-3 px-3.5 text-center">Số lượt</th>
-                        <th className="py-3 px-3.5">Thời gian nộp</th>
-                        <th className="py-3 px-3.5 text-center">Đánh giá</th>
-                        <th className="py-3 px-3.5 text-center">Thao tác</th>
+                      <tr className="border-b border-slate-200/80 bg-slate-50/90 text-[10px] font-black uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-400">
+                        <th className="py-2.5 px-2.5 text-center w-10">#</th>
+                        <th className="py-2.5 px-3">Học viên</th>
+                        <th className="py-2.5 px-2.5 text-center whitespace-nowrap">Trạng thái</th>
+                        <th className="py-2.5 px-2.5 text-center whitespace-nowrap">Điểm / Lượt</th>
+                        <th className="py-2.5 px-2.5 whitespace-nowrap">Nộp lúc</th>
+                        <th className="py-2.5 px-2.5 text-center whitespace-nowrap">Đánh giá</th>
+                        <th className="py-2.5 px-3 text-right whitespace-nowrap">Thao tác</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
@@ -1075,8 +1069,8 @@ function QuizStatsModal({
                         const isSubmitted = student.status === "submitted";
                         const isInProgress = student.status === "in_progress";
                         const score = student.scorePercentage;
-                        let perfLevel = "Chưa làm bài";
-                        let perfColor = "text-slate-400 bg-slate-100 dark:bg-slate-800 dark:text-slate-400";
+                        let perfLevel = null;
+                        let perfColor = "";
                         if (isSubmitted && score !== null) {
                           if (score >= 80) {
                             perfLevel = "Xuất sắc";
@@ -1094,20 +1088,20 @@ function QuizStatsModal({
                         }
 
                         return (
-                          <tr key={student.userId || index} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition">
-                            <td className="py-3 px-3.5 text-center font-mono text-[11px] text-slate-400 font-bold">
+                          <tr key={student.userId || index} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/30 transition">
+                            <td className="py-2.5 px-2.5 text-center font-mono text-[11px] text-slate-400 font-bold">
                               {index + 1}
                             </td>
-                            <td className="py-3 px-3.5">
+                            <td className="py-2.5 px-3 min-w-[180px]">
                               <div className="flex items-center gap-2.5">
                                 {student.avatarUrl ? (
                                   <img
                                     src={student.avatarUrl}
                                     alt={student.fullName}
-                                    className="h-8 w-8 rounded-full object-cover shrink-0 border border-slate-200 dark:border-slate-700"
+                                    className="h-7 w-7 rounded-full object-cover shrink-0 border border-slate-200 dark:border-slate-700"
                                   />
                                 ) : (
-                                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-violet-100 font-black text-violet-700 dark:bg-violet-950 dark:text-violet-300 text-xs">
+                                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-violet-100 font-black text-violet-700 dark:bg-violet-950 dark:text-violet-300 text-[11px]">
                                     {(student.fullName || "H")[0]?.toUpperCase()}
                                   </div>
                                 )}
@@ -1115,31 +1109,32 @@ function QuizStatsModal({
                                   <div className="font-bold text-slate-900 dark:text-white truncate">
                                     {student.fullName}
                                   </div>
-                                  <div className="text-[11px] text-slate-400 truncate">
-                                    @{student.username} {student.email ? `· ${student.email}` : ""}
+                                  <div className="text-[11px] text-slate-400 truncate" title={student.email || student.username}>
+                                    @{student.username}
+                                    {student.email ? <span className="hidden 2xl:inline"> · {student.email}</span> : null}
                                   </div>
                                 </div>
                               </div>
                             </td>
-                            <td className="py-3 px-3.5 text-center">
+                            <td className="py-2.5 px-2.5 text-center whitespace-nowrap">
                               {isSubmitted ? (
-                                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-black text-emerald-700 dark:text-emerald-300">
-                                  <FiCheckCircle className="h-3 w-3" /> Đã nộp bài
+                                <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-black text-emerald-700 dark:text-emerald-300">
+                                  <FiCheckCircle className="h-3 w-3 shrink-0" /> Đã nộp
                                 </span>
                               ) : isInProgress ? (
-                                <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[10px] font-black text-amber-700 dark:text-amber-300">
-                                  <FiClock className="h-3 w-3" /> Đang làm
+                                <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-black text-amber-700 dark:text-amber-300">
+                                  <FiClock className="h-3 w-3 shrink-0" /> Đang làm
                                 </span>
                               ) : (
-                                <span className="inline-flex items-center gap-1 rounded-full border border-rose-500/30 bg-rose-500/10 px-2.5 py-0.5 text-[10px] font-black text-rose-700 dark:text-rose-300">
-                                  <FiAlertTriangle className="h-3 w-3" /> Chưa làm
+                                <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 text-[10px] font-black text-rose-700 dark:text-rose-300">
+                                  <FiAlertTriangle className="h-3 w-3 shrink-0" /> Chưa làm
                                 </span>
                               )}
                             </td>
-                            <td className="py-3 px-3.5 text-center">
+                            <td className="py-2.5 px-2.5 text-center whitespace-nowrap">
                               {isSubmitted && score !== null ? (
-                                <div className="inline-flex flex-col items-center">
-                                  <span className="font-black font-mono text-sm text-slate-950 dark:text-white">
+                                <div className="inline-flex items-baseline gap-1">
+                                  <span className="font-black font-mono text-[13px] text-slate-950 dark:text-white">
                                     {score}%
                                   </span>
                                   {student.score !== null && student.maxScore !== null && (
@@ -1147,52 +1142,58 @@ function QuizStatsModal({
                                       ({student.score}/{student.maxScore}đ)
                                     </span>
                                   )}
+                                  <span className="text-[10px] font-bold text-slate-400">
+                                    · {student.totalAttempts || 1}L
+                                  </span>
                                 </div>
                               ) : (
-                                <span className="text-slate-400">—</span>
+                                <span className="text-slate-300 dark:text-slate-600">—</span>
                               )}
                             </td>
-                            <td className="py-3 px-3.5 text-center font-mono font-bold text-slate-600 dark:text-slate-300">
-                              {student.totalAttempts || (isSubmitted ? 1 : 0)}
-                            </td>
-                            <td className="py-3 px-3.5 text-[11px] text-slate-500 dark:text-slate-400">
+                            <td className="py-2.5 px-2.5 text-[11px] text-slate-500 dark:text-slate-400 whitespace-nowrap">
                               {student.submittedAt
                                 ? new Date(student.submittedAt).toLocaleString("vi-VN", {
-                                    dateStyle: "short",
-                                    timeStyle: "short",
+                                    day: "2-digit",
+                                    month: "2-digit",
+                                    hour: "2-digit",
+                                    minute: "2-digit",
                                   })
                                 : isSubmitted
                                   ? "Đã nộp"
-                                  : "Chưa nộp bài"}
+                                  : <span className="text-slate-300 dark:text-slate-600">—</span>}
                             </td>
-                            <td className="py-3 px-3.5 text-center">
-                              <span className={`inline-block rounded-lg px-2 py-0.5 text-[10px] font-black border ${perfColor}`}>
-                                {perfLevel}
-                              </span>
+                            <td className="py-2.5 px-2.5 text-center whitespace-nowrap">
+                              {perfLevel ? (
+                                <span className={`inline-block whitespace-nowrap rounded-md px-2 py-0.5 text-[10px] font-black border ${perfColor}`}>
+                                  {perfLevel}
+                                </span>
+                              ) : (
+                                <span className="text-slate-300 dark:text-slate-600">—</span>
+                              )}
                             </td>
-                            <td className="py-3 px-3.5 text-center">
+                            <td className="py-2.5 px-3 text-right whitespace-nowrap">
                               {isSubmitted && student.attemptId ? (
                                 <button
                                   type="button"
                                   onClick={() => setSelectedAttemptForGrading(student)}
-                                  className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1 text-[11px] font-bold shadow-xs transition ${
+                                  className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-bold shadow-2xs transition ${
                                     student.hasEssay && !student.essayGrade
                                       ? "bg-amber-600 text-white hover:bg-amber-500 animate-pulse"
                                       : student.essayGrade
                                       ? "bg-emerald-600 text-white hover:bg-emerald-500"
-                                      : "bg-violet-600 text-white hover:bg-violet-500"
+                                      : "bg-sky-600 text-white hover:bg-sky-500"
                                   }`}
                                   title="Xem chi tiết bài làm & chấm điểm tự luận"
                                 >
-                                  <FiEdit3 className="h-3 w-3" />
+                                  <FiEdit3 className="h-3 w-3 shrink-0" />
                                   {student.hasEssay
                                     ? student.essayGrade
-                                      ? `Tự luận: +${student.essayGrade.score}đ`
+                                      ? `TL: +${student.essayGrade.score}đ`
                                       : "Chấm tự luận"
-                                    : "Xem bài làm"}
+                                    : "Xem bài"}
                                 </button>
                               ) : (
-                                <span className="text-slate-400">—</span>
+                                <span className="text-slate-300 dark:text-slate-600">—</span>
                               )}
                             </td>
                           </tr>
@@ -1200,7 +1201,6 @@ function QuizStatsModal({
                       })}
                     </tbody>
                   </table>
-                  </div>
                 </div>
               )}
             </div>
@@ -1208,25 +1208,27 @@ function QuizStatsModal({
         )}
       </div>
 
-      {/* Footer */}
-      <div className="flex shrink-0 items-center justify-between border-t border-slate-200 bg-slate-50/80 px-4 py-3 dark:border-slate-800 dark:bg-slate-950/70 sm:px-6">
-        <span className="text-xs text-slate-500 dark:text-slate-400">
-          {activeReportTab === "questions" ? (
-            <>Tổng cộng: <b>{sortedQuestionAnalytics.length}</b> câu hỏi trong đề</>
-          ) : (
-            <>Hiển thị: <b>{filteredStudents.length}</b> / {summary.totalStudents} học viên</>
+      {/* Footer — chỉ hiện ở chế độ mở overlay toàn màn hình, ẩn khi embedded để tối đa chiều cao xem học viên */}
+      {!seamless && (
+        <div className="flex shrink-0 items-center justify-between border-t border-slate-200 bg-slate-50/80 px-4 py-2.5 dark:border-slate-800 dark:bg-slate-950/70 sm:px-6">
+          <span className="text-xs text-slate-500 dark:text-slate-400">
+            {activeReportTab === "questions" ? (
+              <>Tổng cộng: <b>{sortedQuestionAnalytics.length}</b> câu hỏi trong đề</>
+            ) : (
+              <>Hiển thị: <b>{filteredStudents.length}</b> / {summary.totalStudents} học viên</>
+            )}
+          </span>
+          {!embeddedFullScreen && onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-xl bg-slate-200 px-4 py-1.5 text-xs font-black text-slate-800 hover:bg-slate-300 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 transition"
+            >
+              Đóng toàn màn hình
+            </button>
           )}
-        </span>
-        {!embeddedFullScreen && onClose && (
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-xl bg-slate-200 px-4 py-2 text-xs font-black text-slate-800 hover:bg-slate-300 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 transition"
-          >
-            Đóng toàn màn hình
-          </button>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* TEACHER ESSAY & QUIZ ATTEMPT GRADING MODAL */}
       {selectedAttemptForGrading && (
@@ -2389,7 +2391,7 @@ export default function TeacherQuizPage({ embedded = false } = {}) {
       embedded
         ? "w-full min-w-0 overflow-x-clip font-sans text-slate-900 dark:text-slate-100"
         : activeTab === "grading"
-          ? "min-h-screen w-full overflow-x-clip bg-transparent px-2 py-2.5 pb-4 font-sans text-slate-900 dark:text-slate-100 sm:px-3.5"
+          ? "min-h-screen w-full overflow-x-clip bg-transparent px-1.5 py-1.5 pb-2 font-sans text-slate-900 dark:text-slate-100 sm:px-2.5"
           : "min-h-screen w-full overflow-x-clip bg-transparent px-3 py-4 pb-20 font-sans text-slate-900 dark:text-slate-100 sm:px-5 lg:px-6"
     }>
       <div className={
@@ -2527,9 +2529,9 @@ export default function TeacherQuizPage({ embedded = false } = {}) {
 
         {/* TAB CHẤM & CHECK BÀI KIỂM TRA — HỢP NHẤT LIỀN KHỐI DUY NHẤT (UNIFIED SPLIT WORKSPACE) */}
         {activeTab === "grading" && (
-          <section className="flex flex-col overflow-hidden rounded-2xl border border-slate-200/95 bg-white shadow-[0_12px_36px_rgba(15,23,42,0.08)] dark:border-slate-800 dark:bg-slate-900 xl:h-[calc(100dvh-92px)] animate-in fade-in duration-200">
+          <section className="flex flex-col overflow-hidden rounded-2xl border border-slate-200/95 bg-white shadow-[0_12px_36px_rgba(15,23,42,0.08)] dark:border-slate-800 dark:bg-slate-900 xl:h-[calc(100dvh-72px)] animate-in fade-in duration-200">
             {/* TOP BAR HỢP NHẤT: Live vs Record + Điều hướng nhanh trong 1 thanh duy nhất */}
-            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-slate-200/90 bg-slate-50/90 px-3.5 py-2.5 dark:border-slate-800 dark:bg-slate-950/80 sm:px-5">
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-200/90 bg-slate-50/90 px-3 py-2 dark:border-slate-800 dark:bg-slate-950/80 sm:px-4">
               <div className="flex flex-wrap items-center gap-2.5 min-w-0">
                 {!embedded && (
                   <h1 className="text-sm sm:text-base font-black tracking-tight text-[#102f63] dark:text-white shrink-0">
@@ -2614,7 +2616,7 @@ export default function TeacherQuizPage({ embedded = false } = {}) {
             <div className="flex min-h-0 flex-1 flex-col xl:flex-row xl:divide-x xl:divide-slate-200/90 dark:xl:divide-slate-800">
               {/* CỘT TRÁI: DANH SÁCH ĐỀ KIỂM TRA (CÓ THỂ ẨN/HIỆN) */}
               {gradingSidebarOpen && (
-                <aside className="flex w-full shrink-0 flex-col border-b border-slate-200/90 bg-slate-50/75 dark:border-slate-800 dark:bg-slate-950/50 xl:w-[296px] xl:border-b-0">
+                <aside className="flex w-full shrink-0 flex-col border-b border-slate-200/90 bg-slate-50/75 dark:border-slate-800 dark:bg-slate-950/50 xl:w-[244px] 2xl:w-[264px] xl:border-b-0">
                   <div className="space-y-2 border-b border-slate-200/80 p-3 dark:border-slate-800">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
