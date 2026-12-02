@@ -411,3 +411,39 @@ test("notifyCourseAccessGranted sends Live class link when admin adds learner di
   assert.equal(sent[0].classUrl, "https://www.molycourse.online/lms/courses/10/classes/33");
   assert.equal(sent[0].grantSource, "admin_direct");
 });
+
+test("Record enrollment emails use learner-facing wording for both course types", async () => {
+  const previousKey = process.env.BREVO_API_KEY;
+  const previousFetch = globalThis.fetch;
+  const messages = [];
+  process.env.BREVO_API_KEY = "test-api-key-long-enough";
+  globalThis.fetch = async (_url, options) => {
+    messages.push(JSON.parse(options.body));
+    return { ok: true, json: async () => ({ messageId: "test-message" }) };
+  };
+  try {
+    for (const isIndependentRecord of [true, false]) {
+      await sendClassEnrollmentApprovedEmail({
+        email: "student@example.com",
+        username: "Học viên",
+        className: isIndependentRecord ? "Toán - độc lập" : "Toán - kế thừa",
+        courseName: "Toán CSCA (Mirror)",
+        classUrl: "https://example.com/course",
+        learningMode: "recording",
+        isIndependentRecord,
+      });
+    }
+    for (const message of messages) {
+      for (const content of [message.subject, message.htmlContent, message.textContent]) {
+        assert.doesNotMatch(content, /độc\s+lập|kế\s+thừa|\b(?:independent|inherited|mirror|internal)\b/i);
+        assert.match(content, /Toán/);
+      }
+      assert.match(message.htmlContent, /Học qua bản ghi \(Record\)/);
+      assert.match(message.textContent, /Học qua bản ghi \(Record\)/);
+    }
+  } finally {
+    if (previousKey === undefined) delete process.env.BREVO_API_KEY;
+    else process.env.BREVO_API_KEY = previousKey;
+    globalThis.fetch = previousFetch;
+  }
+});

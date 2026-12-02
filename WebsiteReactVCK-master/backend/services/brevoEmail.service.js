@@ -527,9 +527,19 @@ export const sendClassEnrollmentApprovedEmail = async ({
   classUrl,
   learningMode = "live",
   isIndependentRecord = false,
-  grantSource = "internal_approval",
   isTest = false,
 }) => {
+  // The Record classification is an internal detail, including when it appears
+  // in names synced from Management.
+  const publicName = (value) => String(value || "")
+    .replace(/\b(?:independent|inherited|mirror)\b/gi, "")
+    .replace(/độc\s+lập|kế\s+thừa/gi, "")
+    .replace(/\(\s*\)|\[\s*\]/g, "")
+    .replace(/\s*[-–—]\s*$/g, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  className = publicName(className);
+  courseName = publicName(courseName);
   const safeUsername = escapeEmailHtml(username || "học viên");
   const isRecording = String(learningMode).toLowerCase() === "recording";
   const isStandaloneRecord = isRecording && Boolean(isIndependentRecord);
@@ -540,11 +550,7 @@ export const sendClassEnrollmentApprovedEmail = async ({
   const safeCourseName = escapeEmailHtml(courseName || "Moly Course");
   const safeInstructorName = escapeEmailHtml(instructorName || "Đang cập nhật");
   const safeClassUrl = classUrl ? escapeEmailHtml(classUrl) : "";
-  const learningModeLabel = isStandaloneRecord
-    ? "Khóa học Record độc lập (Tự học qua video)"
-    : isRecording
-      ? "Học qua bản ghi"
-      : "Học trực tiếp";
+  const learningModeLabel = isRecording ? "Học qua bản ghi (Record)" : "Học trực tiếp";
   const actionLabel = isStandaloneRecord
     ? "Bắt Đầu Học Khóa Record →"
     : isRecording
@@ -555,13 +561,7 @@ export const sendClassEnrollmentApprovedEmail = async ({
     : isStandaloneRecord
       ? "Chúc Mừng Bạn Đã Được Mở Khóa Học Record!"
       : "Chúc Mừng Bạn Đã Được Thêm Vào Lớp!";
-  const introLine = isStandaloneRecord
-    ? grantSource === "moly_purchase"
-      ? `Chúc mừng bạn! Quyền truy cập khóa học Record <strong>${safeClassName}</strong> đã được kích hoạt thành công trên Moly Course.`
-      : `Chúc mừng bạn! Bạn đã được thêm thành công vào khóa học Record <strong>${safeClassName}</strong> trên Moly Course.`
-    : grantSource === "admin_direct"
-      ? `Chúc mừng bạn! Quản trị viên đã thêm bạn thành công vào lớp <strong>${safeClassName}</strong> trên Moly Course.`
-      : `Chúc mừng bạn! Yêu cầu ghi danh từ hệ thống Internal đã được Moly Course xác nhận và bạn đã được thêm thành công vào lớp <strong>${safeClassName}</strong>.`;
+  const introLine = `Chúc mừng bạn! Bạn đã được thêm vào lớp học <strong>${safeClassName}</strong> trên Moly Course.`;
   const cardHeading = isStandaloneRecord ? "Thông tin khóa học Record" : "Thông tin lớp học";
   const showCourseRow = !isStandaloneRecord || (courseName && className && courseName !== className);
   const showInstructorRow = Boolean(instructorName) || !isStandaloneRecord;
@@ -597,9 +597,7 @@ export const sendClassEnrollmentApprovedEmail = async ({
     </p>
   `;
 
-  const subjectTarget = isStandaloneRecord
-    ? `Chúc mừng bạn đã được mở khóa học Record: ${displayTargetName}`
-    : `Chúc mừng bạn đã được thêm vào lớp ${className || ""}`;
+  const subjectTarget = `Chúc mừng bạn đã được thêm vào lớp học: ${displayTargetName}`;
 
   return sendBrevoEmail({
     to: email,
@@ -607,20 +605,17 @@ export const sendClassEnrollmentApprovedEmail = async ({
     subject: `[Moly Course] ${isTest ? "[KIỂM TRA] " : ""}${subjectTarget}`,
     htmlContent: createBaseEmailHtml({
       title,
-      preheader: isStandaloneRecord
-        ? `Quyền truy cập khóa học Record ${displayTargetName} trên Moly Course đã sẵn sàng.`
-        : `Bạn đã được thêm vào lớp ${className || "trên Moly Course"}.`,
+      preheader: `Bạn đã được thêm vào lớp học ${displayTargetName} trên Moly Course.`,
       bodyContent,
       showSecurityNote: false,
     }),
     textContent: [
       isTest ? "ĐÂY LÀ EMAIL KIỂM TRA - Không có dữ liệu ghi danh nào được thay đổi." : null,
       `Xin chào ${username || "học viên"},`,
-      isStandaloneRecord
-        ? `Chúc mừng bạn đã được mở quyền học khóa học Record: ${displayTargetName}.`
-        : `Chúc mừng bạn đã được thêm vào lớp ${className || "trên Moly Course"}.`,
+      `Chúc mừng bạn đã được thêm vào lớp học ${displayTargetName} trên Moly Course.`,
       showCourseRow && courseName ? `Khóa học: ${courseName}.` : null,
       instructorName ? `Giảng viên: ${instructorName}.` : null,
+      `Hình thức: ${learningModeLabel}.`,
       classUrl ? `${isRecording ? "Mở khóa học Record" : "Mở lớp học"}: ${classUrl}` : null,
     ].filter(Boolean).join("\n"),
   });

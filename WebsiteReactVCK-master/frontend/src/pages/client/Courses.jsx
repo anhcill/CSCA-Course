@@ -2,6 +2,7 @@
 import { useEffect, useState, useCallback, useMemo } from 'react';
 import toast from 'react-hot-toast';
 import { Link } from 'react-router-dom';
+import { motion, useReducedMotion } from 'framer-motion';
 import {
   GraduationCap,
   BookOpen,
@@ -111,6 +112,7 @@ const COURSES_STRUCTURED_DATA = {
 
 const Courses = () => {
   const { t } = useTranslation();
+  const prefersReducedMotion = useReducedMotion();
   const { courses, loading, error: coursesError } = useGetCourse();
   const { progress } = useGetProgress();
   const { authUser } = useAuthContext();
@@ -506,54 +508,104 @@ const Courses = () => {
           className="min-h-[60vh] py-16"
         />
       ) : (
-        <div className="container mx-auto max-w-7xl space-y-8 px-4 pb-20 pt-6">
-          {/* Header Banner - Academic Navy */}
-          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0f294a] via-[#163a6b] to-[#1e40af] px-6 py-10 text-white shadow-md dark:from-slate-900 dark:via-[#0f2240] dark:to-blue-950 sm:px-10 sm:py-12">
-            <div className="pointer-events-none absolute -right-16 -top-16 h-72 w-72 rounded-full bg-blue-400/15 blur-3xl" />
-            <div className="pointer-events-none absolute -bottom-20 left-1/3 h-64 w-64 rounded-full bg-sky-300/10 blur-3xl" />
+        <div className="container mx-auto max-w-7xl space-y-5 px-4 pb-20 pt-4 sm:pt-5">
+          {/* Compact Animated Header Banner - Academic Navy */}
+          <motion.section
+            initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
+            className="relative overflow-hidden rounded-2xl border border-blue-400/20 bg-gradient-to-br from-[#0d2240] via-[#143563] to-[#1d4ed8] px-5 py-5 text-white shadow-[0_12px_32px_rgba(15,41,74,0.18)] dark:border-slate-800 dark:from-slate-900 dark:via-[#0f2240] dark:to-blue-950 sm:rounded-3xl sm:px-7 sm:py-6"
+          >
+            {/* Subtle top glass specular edge */}
+            <div className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-sky-300/45 to-transparent" />
 
-            <div className="relative z-10 max-w-3xl">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-xs font-semibold text-blue-100 backdrop-blur-sm">
-                <Video className="h-3.5 w-3.5" />
-                <span>Khóa học Video</span>
-              </span>
+            {/* Soft slow-drifting ambient glow orbs */}
+            <motion.div
+              aria-hidden="true"
+              animate={
+                prefersReducedMotion
+                  ? undefined
+                  : { x: [0, 18, 0], y: [0, -10, 0], opacity: [0.22, 0.36, 0.22] }
+              }
+              transition={{ duration: 9, repeat: Infinity, ease: 'easeInOut' }}
+              className="pointer-events-none absolute -right-12 -top-14 h-48 w-48 rounded-full bg-sky-400/25 blur-3xl"
+            />
+            <motion.div
+              aria-hidden="true"
+              animate={
+                prefersReducedMotion
+                  ? undefined
+                  : { x: [0, -14, 0], y: [0, 8, 0], opacity: [0.14, 0.26, 0.14] }
+              }
+              transition={{ duration: 11, repeat: Infinity, ease: 'easeInOut' }}
+              className="pointer-events-none absolute -bottom-16 left-1/3 h-40 w-56 rounded-full bg-indigo-400/20 blur-3xl"
+            />
 
-              <h1 className="mt-4 text-2xl font-extrabold tracking-tight text-white sm:text-4xl">
-                Kho Khóa Học &amp; Nội Dung Học Tập
-              </h1>
+            <div className="relative z-10 flex flex-col gap-3.5 md:flex-row md:items-center md:justify-between">
+              <div className="min-w-0 max-w-2xl">
+                <motion.div
+                  initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.35, delay: 0.05 }}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 text-[11px] font-bold text-sky-100 backdrop-blur-md"
+                >
+                  <span className="h-1.5 w-1.5 rounded-full bg-sky-300 animate-pulse" />
+                  <Video className="h-3 w-3" />
+                  <span>Khóa học Video</span>
+                </motion.div>
 
-              <p className="mt-3 max-w-2xl text-sm leading-relaxed text-blue-100/90 sm:text-base">
-                Chọn lộ trình phù hợp mục tiêu của bạn: Luyện thi CSCA dự bị &amp; chuẩn đầu vào, hoặc Tiếng Trung chuẩn quốc tế HSK 1–6 và HSKK.
-              </p>
+                <motion.h1
+                  initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.4, delay: 0.1 }}
+                  className="mt-2 text-xl font-black tracking-tight text-white sm:text-2xl md:text-[26px] leading-tight"
+                >
+                  Kho Khóa Học &amp; Nội Dung Học Tập
+                </motion.h1>
 
-              {/* Subtle Stats Strip */}
-              <div className="mt-6 flex flex-wrap items-center gap-3 text-xs font-medium text-blue-100">
-                <div className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/10 px-3.5 py-2 backdrop-blur-sm">
+                <motion.p
+                  initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.4, delay: 0.15 }}
+                  className="mt-1 text-xs leading-relaxed text-blue-100/85 sm:text-[13px]"
+                >
+                  Lộ trình chuẩn luyện thi CSCA dự bị &amp; Tiếng Trung HSK 1–6, HSKK.
+                </motion.p>
+              </div>
+
+              {/* Compact Right-aligned Stat Pills */}
+              <motion.div
+                initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.4, delay: 0.18 }}
+                className="flex flex-wrap items-center gap-2 shrink-0 text-xs font-semibold text-blue-50"
+              >
+                <div className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3 py-1.5 backdrop-blur-md transition duration-200 hover:-translate-y-0.5 hover:bg-white/15">
                   {videoOfferings.length > 0 ? (
-                    <BookOpen className="h-4 w-4 text-blue-200" />
+                    <BookOpen className="h-3.5 w-3.5 text-sky-300" />
                   ) : (
-                    <Lock className="h-4 w-4 text-blue-200" />
+                    <Lock className="h-3.5 w-3.5 text-sky-300" />
                   )}
                   <span>
                     {visibleVideoCourses.length > 0
-                      ? `${visibleVideoCourses.length} khóa học đang mở`
-                      : 'Đang cập nhật khóa học'}
+                      ? `${visibleVideoCourses.length} khóa đang mở`
+                      : 'Đang cập nhật'}
                   </span>
                 </div>
 
-                <div className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/10 px-3.5 py-2 backdrop-blur-sm">
-                  <GraduationCap className="h-4 w-4 text-blue-200" />
-                  <span>Học theo lộ trình chuẩn</span>
+                <div className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3 py-1.5 backdrop-blur-md transition duration-200 hover:-translate-y-0.5 hover:bg-white/15">
+                  <GraduationCap className="h-3.5 w-3.5 text-sky-300" />
+                  <span>Lộ trình chuẩn</span>
                 </div>
-              </div>
-
-              {(coursesError || videoCatalogError) && (
-                <div className="mt-5 rounded-xl border border-red-300/30 bg-red-500/20 px-4 py-2.5 text-xs font-semibold text-white backdrop-blur-sm">
-                  {coursesError || videoCatalogError}
-                </div>
-              )}
+              </motion.div>
             </div>
-          </div>
+
+            {(coursesError || videoCatalogError) && (
+              <div className="relative z-10 mt-3 rounded-xl border border-red-300/30 bg-red-500/20 px-3.5 py-2 text-xs font-semibold text-white backdrop-blur-sm">
+                {coursesError || videoCatalogError}
+              </div>
+            )}
+          </motion.section>
 
           {/* Toolbar: Category Tabs + Search Input */}
           <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white p-2.5 shadow-sm dark:border-slate-800 dark:bg-slate-900 lg:flex-row lg:items-center lg:justify-between">
