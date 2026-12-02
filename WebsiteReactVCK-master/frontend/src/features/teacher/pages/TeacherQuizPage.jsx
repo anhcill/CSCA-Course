@@ -27,6 +27,7 @@ import {
   FiRefreshCw,
   FiSearch,
   FiSend,
+  FiSidebar,
   FiTrash2,
   FiUserCheck,
   FiUserX,
@@ -267,7 +268,15 @@ const isRecordQuiz = (quiz) => {
   return !(quiz.liveClassId ?? quiz.classId ?? quiz.live_class_id);
 };
 
-function QuizStatsModal({ quiz, onClose, embeddedFullScreen = false, onExpandFullScreen = null }) {
+function QuizStatsModal({
+  quiz,
+  onClose,
+  embeddedFullScreen = false,
+  seamless = false,
+  onExpandFullScreen = null,
+  sidebarOpen = true,
+  onToggleSidebar = null,
+}) {
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState(null);
   const [loadError, setLoadError] = useState("");
@@ -496,6 +505,11 @@ function QuizStatsModal({ quiz, onClose, embeddedFullScreen = false, onExpandFul
   };
 
   const quizIsRecord = isRecordQuiz(quiz);
+  const scorePolicyLabel = data?.quiz?.attemptScorePolicy === "latest"
+    ? "Mới nhất"
+    : data?.quiz?.attemptScorePolicy === "first"
+      ? "Đầu tiên"
+      : "Cao nhất";
 
   const shellContent = (
     <div
@@ -503,83 +517,95 @@ function QuizStatsModal({ quiz, onClose, embeddedFullScreen = false, onExpandFul
       aria-modal={embeddedFullScreen ? undefined : "true"}
       aria-labelledby="quiz-report-title"
       className={
-        embeddedFullScreen
-          ? "flex h-full min-h-[calc(100dvh-165px)] w-full flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900"
-          : "flex h-[100dvh] w-screen flex-col overflow-hidden bg-white dark:bg-slate-900"
+        seamless
+          ? "flex h-full w-full flex-col overflow-hidden bg-white dark:bg-slate-900"
+          : embeddedFullScreen
+            ? "flex h-full min-h-[calc(100dvh-165px)] w-full flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900"
+            : "flex h-[100dvh] w-screen flex-col overflow-hidden bg-white dark:bg-slate-900"
       }
     >
-      {/* Header Full-Screen Workspace */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3.5 dark:border-slate-800 dark:bg-slate-900 sm:px-6">
-        <div className="flex min-w-0 items-center gap-3">
-          <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-white shadow-md ${
-            quizIsRecord ? "bg-violet-600 shadow-violet-600/20" : "bg-sky-600 shadow-sky-600/20"
+      {/* Header gọn 1 dòng, rõ ràng */}
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900 sm:px-5">
+        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+          {embeddedFullScreen && onToggleSidebar && (
+            <button
+              type="button"
+              onClick={onToggleSidebar}
+              className="hidden xl:inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:text-white transition"
+              title={sidebarOpen ? "Ẩn danh sách đề để mở rộng báo cáo" : "Hiện danh sách đề"}
+            >
+              <FiSidebar className="h-4 w-4" />
+            </button>
+          )}
+          <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white shadow-xs ${
+            quizIsRecord ? "bg-violet-600" : "bg-sky-600"
           }`}>
-            <FiBarChart2 className="h-5 w-5" />
+            <FiBarChart2 className="h-4 w-4" />
           </span>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 id="quiz-report-title" className="truncate text-base font-black text-slate-950 dark:text-white sm:text-lg">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <h2 id="quiz-report-title" className="truncate text-sm font-black text-slate-950 dark:text-white sm:text-base">
                 {quiz.title}
               </h2>
-              <span className={`rounded-full border px-2 py-0.5 text-[10px] font-black uppercase ${
+              <span className={`rounded-md px-1.5 py-0.5 text-[10px] font-black uppercase ${
                 quizIsRecord
-                  ? "border-violet-500/30 bg-violet-500/10 text-violet-700 dark:text-violet-300"
-                  : "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                  ? "bg-violet-100 text-violet-700 dark:bg-violet-950/70 dark:text-violet-300"
+                  : "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300"
               }`}>
-                {quizIsRecord ? "LỚP RECORD" : "LỚP LIVE"}
+                {quizIsRecord ? "Record" : "Live"}
               </span>
-              <span className={`rounded-full border px-2 py-0.5 font-mono text-[10px] font-bold ${
+              <span className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
                 quiz.status === "PUBLISHED"
-                  ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                  : "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                  ? "bg-sky-100 text-sky-700 dark:bg-sky-950/70 dark:text-sky-300"
+                  : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
               }`}>
-                {quiz.status === "PUBLISHED" ? "ĐANG CÔNG BỐ" : quiz.status === "ARCHIVED" ? "ĐÃ LƯU TRỮ" : "BẢN NHÁP"}
+                {quiz.status === "PUBLISHED" ? "Đang công bố" : quiz.status === "ARCHIVED" ? "Đã lưu trữ" : "Bản nháp"}
               </span>
-              {data && (
-                <span className={`rounded-full border px-2 py-0.5 text-[10px] font-black ${
+              {data && reportMeta.status && (
+                <span className={`hidden sm:inline-flex rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
                   reportMeta.status === "provisional"
-                    ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                    ? "bg-amber-100 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300"
                     : reportMeta.status === "live"
-                      ? "border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300"
-                    : "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                      ? "bg-sky-50 text-sky-700 dark:bg-sky-950/50 dark:text-sky-300"
+                      : "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
                 }`}>
-                  {reportMeta.status === "provisional" ? "BÁO CÁO TẠM THỜI" : reportMeta.status === "live" ? "ĐANG CẬP NHẬT" : "BÁO CÁO HOÀN TẤT"}
+                  {reportMeta.status === "provisional" ? "Tạm thời" : reportMeta.status === "live" ? "Đang cập nhật" : "Hoàn tất"}
                 </span>
               )}
             </div>
-            <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
-              {quiz.courseTitle} · {quiz.classTitle} {quiz.sessionTitle ? `· ${quiz.sessionTitle}` : ""}
+            <p className="mt-0.5 truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              {quiz.courseTitle} · {quiz.classTitle}{quiz.sessionTitle ? ` · ${quiz.sessionTitle}` : ""}
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
           {embeddedFullScreen && onExpandFullScreen && (
             <button
               type="button"
               onClick={onExpandFullScreen}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-black text-sky-700 hover:bg-sky-100 dark:border-sky-800 dark:bg-sky-950/50 dark:text-sky-300 dark:hover:bg-sky-900/50 transition"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-xs font-bold text-sky-700 hover:bg-sky-100 dark:border-sky-800 dark:bg-sky-950/50 dark:text-sky-300 dark:hover:bg-sky-900/50 transition"
               title="Mở toàn màn hình 100%"
             >
               <FiMaximize2 className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Toàn màn hình</span>
+              <span className="hidden md:inline">Toàn màn hình</span>
             </button>
           )}
           <button
             type="button"
             onClick={handleExportCSV}
             disabled={loading || !students.length}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 transition"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 transition"
             title="Xuất file Excel/CSV danh sách điểm"
           >
             <FiDownload className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
-            <span className="hidden sm:inline">Xuất Excel</span>
+            <span className="hidden md:inline">Xuất Excel</span>
           </button>
           <button
             type="button"
             onClick={loadReport}
             disabled={loading}
-            className="rounded-xl border border-slate-300 p-2 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800 transition"
+            className="rounded-xl border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800 transition"
             title="Làm mới dữ liệu"
           >
             <FiRefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
@@ -588,7 +614,7 @@ function QuizStatsModal({ quiz, onClose, embeddedFullScreen = false, onExpandFul
             <button
               type="button"
               onClick={onClose}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-100 px-3 py-2 text-xs font-black text-slate-700 hover:bg-slate-200 hover:text-slate-950 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 transition"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-100 px-3 py-1.5 text-xs font-black text-slate-700 hover:bg-slate-200 hover:text-slate-950 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 transition"
               aria-label="Đóng"
             >
               <FiX className="h-4 w-4" />
@@ -598,16 +624,16 @@ function QuizStatsModal({ quiz, onClose, embeddedFullScreen = false, onExpandFul
         </div>
       </div>
 
-      {/* Sub-navigation Tabs: Báo cáo học viên (MẶC ĐỊNH) | Phân tích từng câu */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/90 px-4 py-2.5 dark:border-slate-800 dark:bg-slate-950/70 sm:px-6">
-        <div className="inline-flex items-center gap-1.5 rounded-xl bg-slate-200/75 p-1 dark:bg-slate-800/90">
+      {/* Thanh Tab gạch chân gọn gàng: Báo cáo học viên (MẶC ĐỊNH) | Phân tích từng câu */}
+      <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200/80 bg-white px-4 dark:border-slate-800 dark:bg-slate-900 sm:px-5">
+        <div className="flex items-center gap-1 -mb-px">
           <button
             type="button"
             onClick={() => setActiveReportTab("students")}
-            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-black transition ${
+            className={`inline-flex items-center gap-2 border-b-2 px-3.5 py-2.5 text-xs font-black transition ${
               activeReportTab === "students"
-                ? "bg-white text-sky-700 shadow-xs dark:bg-slate-900 dark:text-sky-300"
-                : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+                ? "border-sky-600 text-sky-700 dark:border-sky-400 dark:text-sky-300"
+                : "border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
             }`}
           >
             <FiUsers className="h-3.5 w-3.5" />
@@ -615,7 +641,7 @@ function QuizStatsModal({ quiz, onClose, embeddedFullScreen = false, onExpandFul
             <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
               activeReportTab === "students"
                 ? "bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300"
-                : "bg-slate-300/70 text-slate-700 dark:bg-slate-700 dark:text-slate-300"
+                : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
             }`}>
               {summary.submittedCount}/{summary.totalStudents}
             </span>
@@ -629,10 +655,10 @@ function QuizStatsModal({ quiz, onClose, embeddedFullScreen = false, onExpandFul
           <button
             type="button"
             onClick={() => setActiveReportTab("questions")}
-            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-black transition ${
+            className={`inline-flex items-center gap-2 border-b-2 px-3.5 py-2.5 text-xs font-black transition ${
               activeReportTab === "questions"
-                ? "bg-white text-violet-700 shadow-xs dark:bg-slate-900 dark:text-violet-300"
-                : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+                ? "border-violet-600 text-violet-700 dark:border-violet-400 dark:text-violet-300"
+                : "border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
             }`}
           >
             <FiBarChart2 className="h-3.5 w-3.5" />
@@ -640,34 +666,37 @@ function QuizStatsModal({ quiz, onClose, embeddedFullScreen = false, onExpandFul
             <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
               activeReportTab === "questions"
                 ? "bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300"
-                : "bg-slate-300/70 text-slate-700 dark:bg-slate-700 dark:text-slate-300"
+                : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
             }`}>
               {questionAnalytics.length} câu
             </span>
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 text-xs font-semibold text-slate-500 dark:text-slate-400">
-          <span>
-            Đã nộp: <b className="text-emerald-600 dark:text-emerald-400">{summary.submittedCount}</b>/{summary.totalStudents} ({summary.submissionRate}%)
-          </span>
-          <span>
-            Điểm TB: <b className="text-slate-900 dark:text-white">{summary.avgScore !== null ? `${summary.avgScore}%` : "—"}</b>
-          </span>
+        <div className="hidden md:flex items-center gap-2 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
           {summary.inProgressCount > 0 && (
-            <span className="inline-flex items-center gap-1 font-bold text-amber-700 dark:text-amber-300">
-              <FiClock className="h-3.5 w-3.5" /> {summary.inProgressCount} đang làm
+            <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 font-bold text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
+              <FiClock className="h-3 w-3" /> {summary.inProgressCount} đang làm
+            </span>
+          )}
+          {reportMeta.emailDelivery && (
+            <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-bold ${
+              reportMeta.emailDelivery.failedCount > 0
+                ? "bg-rose-50 text-rose-600 dark:bg-rose-950/50 dark:text-rose-400"
+                : "bg-sky-50 text-sky-700 dark:bg-sky-950/50 dark:text-sky-300"
+            }`}>
+              <FiSend className="h-3 w-3" /> Email {reportMeta.emailDelivery.sentCount}/{reportMeta.emailDelivery.recipientCount}
             </span>
           )}
         </div>
       </div>
 
       {/* Content Body */}
-      <div className="min-h-0 flex-1 overflow-y-auto bg-slate-50/40 p-4 dark:bg-slate-950/30 sm:p-6 space-y-6">
+      <div className="min-h-0 flex-1 overflow-y-auto bg-slate-50/50 p-4 dark:bg-slate-950/30 sm:p-5 space-y-4">
         {loading ? (
           <Loading loading text="Đang tải dữ liệu thống kê kết quả học viên..." fullScreen={false} className="py-20" />
         ) : loadError ? (
-          <div className="flex min-h-[360px] flex-col items-center justify-center rounded-3xl border border-dashed border-rose-200 bg-rose-50/70 px-6 text-center dark:border-rose-900/60 dark:bg-rose-950/20">
+          <div className="flex min-h-[360px] flex-col items-center justify-center rounded-2xl border border-dashed border-rose-200 bg-rose-50/70 px-6 text-center dark:border-rose-900/60 dark:bg-rose-950/20">
             <FiAlertCircle className="h-10 w-10 text-rose-500" />
             <h3 className="mt-3 text-sm font-black text-slate-900 dark:text-white">Không tải được dữ liệu chấm bài</h3>
             <p className="mt-1 max-w-lg text-xs leading-5 text-slate-600 dark:text-slate-300">{loadError}</p>
@@ -677,8 +706,8 @@ function QuizStatsModal({ quiz, onClose, embeddedFullScreen = false, onExpandFul
           </div>
         ) : activeReportTab === "questions" ? (
           /* TAB 2: PHÂN TÍCH TỪNG CÂU (TÁCH RIÊNG + RENDER CÔNG THỨC KATEX) */
-          <section aria-labelledby="question-analysis-title" className="space-y-4">
-            <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900 sm:flex-row sm:items-center sm:justify-between">
+          <section aria-labelledby="question-analysis-title" className="space-y-3.5">
+            <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <h3 id="question-analysis-title" className="text-sm font-black text-slate-950 dark:text-white">
                   Phân tích chi tiết từng câu hỏi ({questionAnalytics.length} câu)
@@ -733,7 +762,7 @@ function QuizStatsModal({ quiz, onClose, embeddedFullScreen = false, onExpandFul
                 <p className="text-xs font-semibold">Đề kiểm tra này chưa có dữ liệu phân tích câu hỏi.</p>
               </div>
             ) : (
-              <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+              <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-2xs dark:border-slate-800 dark:bg-slate-900">
                 <table className="min-w-full divide-y divide-slate-200 text-xs dark:divide-slate-800">
                   <thead className="bg-slate-50 text-left text-[11px] font-black uppercase tracking-wider text-slate-500 dark:bg-slate-950/60">
                     <tr>
@@ -778,83 +807,166 @@ function QuizStatsModal({ quiz, onClose, embeddedFullScreen = false, onExpandFul
             )}
           </section>
         ) : (
-          /* TAB 1 (MẶC ĐỊNH): BÁO CÁO HỌC VIÊN & TỔNG QUAN KẾT QUẢ */
+          /* TAB 1 (MẶC ĐỊNH): BÁO CÁO HỌC VIÊN — THOÁNG MẮT, KHÔNG VỠ CHỮ */
           <>
-            {/* Tổng quan gọn: điểm trung bình là tâm của biểu đồ phân bố. */}
-            <section aria-labelledby="quiz-overview-title" className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900 sm:p-5">
-              <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
-                <div>
-                  <h3 id="quiz-overview-title" className="text-sm font-black text-slate-950 dark:text-white">Tổng quan kết quả học viên</h3>
-                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                    Cập nhật từ {summary.submittedCount} bài đã nộp trên tổng {summary.totalStudents} học viên
+            <section aria-labelledby="quiz-overview-title" className="space-y-3">
+              {/* 4 Thẻ KPI chính rộng rãi, rõ nét, bấm trực tiếp để lọc bảng học viên */}
+              <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+                <button
+                  type="button"
+                  onClick={() => setTabFilter("submitted")}
+                  className={`rounded-2xl border p-3.5 text-left transition ${
+                    tabFilter === "submitted"
+                      ? "border-emerald-400 bg-emerald-50/70 ring-1 ring-emerald-500/20 dark:border-emerald-600 dark:bg-emerald-950/30"
+                      : "border-slate-200/90 bg-white hover:border-emerald-300 dark:border-slate-800 dark:bg-slate-900"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">Đã nộp bài</span>
+                    <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-black text-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-300">
+                      {summary.submissionRate}%
+                    </span>
+                  </div>
+                  <div className="mt-1.5 flex items-baseline gap-1.5">
+                    <span className="text-2xl font-black tabular-nums text-emerald-600 dark:text-emerald-400">
+                      {summary.submittedCount}
+                    </span>
+                    <span className="text-xs font-bold text-slate-400">/ {summary.totalStudents} học viên</span>
+                  </div>
+                  <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                    <div
+                      className="h-full rounded-full bg-emerald-500 transition-all"
+                      style={{ width: `${Math.min(100, Math.max(0, Number(summary.submissionRate) || 0))}%` }}
+                    />
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setTabFilter("not_started")}
+                  className={`rounded-2xl border p-3.5 text-left transition ${
+                    tabFilter === "not_started"
+                      ? "border-rose-400 bg-rose-50/70 ring-1 ring-rose-500/20 dark:border-rose-600 dark:bg-rose-950/30"
+                      : "border-slate-200/90 bg-white hover:border-rose-300 dark:border-slate-800 dark:bg-slate-900"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">Chưa làm bài</span>
+                    <FiAlertTriangle className="h-3.5 w-3.5 text-rose-500" />
+                  </div>
+                  <div className="mt-1.5 flex items-baseline gap-1.5">
+                    <span className="text-2xl font-black tabular-nums text-rose-600 dark:text-rose-400">
+                      {summary.unsubmittedCount}
+                    </span>
+                    <span className="text-xs font-semibold text-slate-400">học viên</span>
+                  </div>
+                  <p className="mt-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    {summary.unsubmittedCount > 0 ? "Bấm để xem danh sách cần nhắc" : "Tất cả đã tham gia"}
                   </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-3">
-                  {summary.inProgressCount > 0 && (
-                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-700 dark:text-amber-300">
-                      <FiClock className="h-3.5 w-3.5" /> {summary.inProgressCount} học viên đang làm bài
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setTabFilter("pending_grading")}
+                  className={`rounded-2xl border p-3.5 text-left transition ${
+                    tabFilter === "pending_grading"
+                      ? "border-amber-400 bg-amber-50/70 ring-1 ring-amber-500/20 dark:border-amber-600 dark:bg-amber-950/30"
+                      : "border-slate-200/90 bg-white hover:border-amber-300 dark:border-slate-800 dark:bg-slate-900"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">Cần chấm tự luận</span>
+                    <FiEdit3 className={`h-3.5 w-3.5 ${pendingEssayCount > 0 ? "text-amber-500" : "text-sky-500"}`} />
+                  </div>
+                  <div className="mt-1.5 flex items-baseline gap-1.5">
+                    <span className={`text-2xl font-black tabular-nums ${
+                      pendingEssayCount > 0 ? "text-amber-600 dark:text-amber-400" : "text-sky-600 dark:text-sky-400"
+                    }`}>
+                      {pendingEssayCount}
                     </span>
-                  )}
-                  {reportMeta.emailDelivery && (
-                    <span className={`inline-flex items-center gap-1.5 text-xs font-bold ${reportMeta.emailDelivery.failedCount > 0 ? "text-rose-600 dark:text-rose-400" : "text-sky-700 dark:text-sky-300"}`}>
-                      <FiSend className="h-3.5 w-3.5" /> Email {reportMeta.emailDelivery.sentCount}/{reportMeta.emailDelivery.recipientCount}
+                    <span className="text-xs font-semibold text-slate-400">bài chờ</span>
+                  </div>
+                  <p className="mt-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    {gradedEssayCount} bài tự luận đã chấm
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setTabFilter("all")}
+                  className={`rounded-2xl border p-3.5 text-left transition ${
+                    tabFilter === "all"
+                      ? "border-sky-400 bg-sky-50/60 ring-1 ring-sky-500/20 dark:border-sky-600 dark:bg-sky-950/30"
+                      : "border-slate-200/90 bg-white hover:border-sky-300 dark:border-slate-800 dark:bg-slate-900"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">Điểm trung bình</span>
+                    <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-black text-indigo-700 dark:bg-indigo-950/80 dark:text-indigo-300">
+                      Đạt: {passRate === null ? "—" : `${passRate}%`}
                     </span>
-                  )}
-                </div>
+                  </div>
+                  <div className="mt-1.5 flex items-baseline gap-1.5">
+                    <span className="text-2xl font-black tabular-nums text-slate-950 dark:text-white">
+                      {summary.avgScore !== null ? `${summary.avgScore}%` : "—"}
+                    </span>
+                    {summary.maxScore !== null && (
+                      <span className="text-xs font-semibold text-slate-400">cao nhất {summary.maxScore}%</span>
+                    )}
+                  </div>
+                  <p className="mt-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    Chuẩn đạt ≥ {quiz.passingScore || 60}% ({summary.passedCount}/{gradedResultCount})
+                  </p>
+                </button>
               </div>
 
-              <div className="grid gap-6 lg:grid-cols-[minmax(0,1.25fr)_minmax(300px,0.75fr)] lg:items-center">
-                <div className="grid grid-cols-2 border-y border-slate-200 dark:border-slate-800 sm:grid-cols-4">
-                  {[
-                    { label: "Học viên", value: summary.totalStudents, detail: "Sĩ số lớp", color: "text-slate-950 dark:text-white" },
-                    { label: "Đã nộp", value: summary.submittedCount, detail: `${summary.submissionRate}% hoàn thành`, color: "text-emerald-600 dark:text-emerald-400" },
-                    { label: "Cần chấm", value: pendingEssayCount, detail: `${gradedEssayCount} bài tự luận đã chấm`, color: pendingEssayCount > 0 ? "text-amber-600 dark:text-amber-400" : "text-sky-600 dark:text-sky-400" },
-                    { label: "Chưa làm", value: summary.unsubmittedCount, detail: "Cần nhắc nhở", color: "text-rose-600 dark:text-rose-400" },
-                    { label: "Đạt chuẩn", value: passRate === null ? "—" : `${passRate}%`, detail: `${summary.passedCount}/${gradedResultCount} bài đã chấm ≥ ${quiz.passingScore || 60}%`, color: "text-amber-600 dark:text-amber-400" },
-                    { label: "Tự nộp", value: summary.autoSubmittedCount || 0, detail: "Hết giờ hệ thống nộp", color: "text-violet-600 dark:text-violet-400" },
-                    { label: "TG trung bình", value: summary.averageDurationSeconds == null ? "—" : `${Math.round(summary.averageDurationSeconds / 60)}p`, detail: "Thời gian làm bài", color: "text-cyan-600 dark:text-cyan-400" },
-                    { label: "Chọn điểm", value: data?.quiz?.attemptScorePolicy === "latest" ? "Mới nhất" : data?.quiz?.attemptScorePolicy === "first" ? "Đầu tiên" : "Cao nhất", detail: "Khi có nhiều lượt", color: "text-indigo-600 dark:text-indigo-400" },
-                  ].map((metric, index) => (
-                    <div
-                      key={metric.label}
-                      className={`py-3 ${index % 2 === 0 ? "pr-3" : "border-l border-slate-200 pl-3 dark:border-slate-800"} ${index > 1 ? "border-t border-slate-200 dark:border-slate-800 sm:border-t-0" : ""} sm:px-4 sm:first:pl-0 sm:last:pr-0 sm:[&:not(:first-child)]:border-l sm:[&:not(:first-child)]:border-slate-200 sm:dark:[&:not(:first-child)]:border-slate-800`}
-                    >
-                      <p className="text-[10px] font-black uppercase tracking-[0.12em] text-slate-500">{metric.label}</p>
-                      <p className={`mt-1 text-2xl font-black tabular-nums ${metric.color}`}>{metric.value}</p>
-                      <p className="mt-0.5 truncate text-[10px] font-medium text-slate-500 dark:text-slate-400" title={metric.detail}>{metric.detail}</p>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="flex items-center justify-center gap-5 sm:gap-8">
-                  <div
-                    className="relative h-32 w-32 shrink-0 rounded-full sm:h-36 sm:w-36"
-                    style={{ background: donutBackground }}
-                    role="img"
-                    aria-label={`Điểm trung bình ${summary.avgScore !== null ? `${summary.avgScore}%` : "chưa có"}; phân bố ${distributionItems.map((item) => `${item.label} ${item.value}`).join(", ")}`}
-                  >
-                    <div className="absolute inset-[15px] flex flex-col items-center justify-center rounded-full bg-white shadow-inner dark:bg-slate-900">
-                      <span className="text-2xl font-black tabular-nums text-slate-950 dark:text-white">
-                        {summary.avgScore !== null ? `${summary.avgScore}%` : "—"}
-                      </span>
-                      <span className="mt-0.5 text-[9px] font-black uppercase tracking-wider text-slate-500">Điểm TB</span>
-                      {summary.maxScore !== null && (
-                        <span className="mt-1 text-[9px] font-semibold text-slate-400">Cao nhất {summary.maxScore}%</span>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="min-w-0 flex-1 space-y-2">
+              {/* Thanh phân bố phổ điểm ngang + thông số phụ gọn 1 dòng */}
+              <div className="rounded-2xl border border-slate-200/90 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
+                    <span id="quiz-overview-title" className="font-black text-slate-800 dark:text-slate-200">
+                      Phổ điểm:
+                    </span>
                     {distributionItems.map((item) => (
-                      <div key={item.key} className="flex items-center gap-2 text-xs">
-                        <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: item.color }} />
-                        <span className="min-w-0 flex-1 truncate font-semibold text-slate-700 dark:text-slate-300">
-                          {item.label} <span className="font-medium text-slate-400">{item.range}</span>
+                      <span key={item.key} className="inline-flex items-center gap-1.5">
+                        <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ backgroundColor: item.color }} />
+                        <span className="font-semibold text-slate-600 dark:text-slate-300">
+                          {item.label} <span className="text-slate-400">({item.range})</span>
                         </span>
                         <b className="font-black tabular-nums text-slate-950 dark:text-white">{item.value}</b>
-                      </div>
+                      </span>
                     ))}
                   </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                    <span className="rounded-lg bg-slate-100 px-2 py-0.5 dark:bg-slate-800">
+                      TG TB: <b className="text-slate-800 dark:text-slate-200">{summary.averageDurationSeconds == null ? "—" : `${Math.round(summary.averageDurationSeconds / 60)}p`}</b>
+                    </span>
+                    <span className="rounded-lg bg-slate-100 px-2 py-0.5 dark:bg-slate-800">
+                      Tự nộp: <b className="text-slate-800 dark:text-slate-200">{summary.autoSubmittedCount || 0}</b>
+                    </span>
+                    <span className="rounded-lg bg-slate-100 px-2 py-0.5 dark:bg-slate-800">
+                      Lấy điểm: <b className="text-slate-800 dark:text-slate-200">{scorePolicyLabel}</b>
+                    </span>
+                  </div>
+                </div>
+
+                {/* Horizontal stacked bar */}
+                <div className="mt-2.5 flex h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                  {distributionTotal > 0 ? (
+                    distributionItems.map((item) => (
+                      item.value > 0 ? (
+                        <div
+                          key={item.key}
+                          style={{
+                            width: `${(item.value / distributionTotal) * 100}%`,
+                            backgroundColor: item.color,
+                          }}
+                          title={`${item.label} (${item.range}): ${item.value} học viên`}
+                        />
+                      ) : null
+                    ))
+                  ) : null}
                 </div>
               </div>
             </section>
@@ -1185,6 +1297,7 @@ export default function TeacherQuizPage({ embedded = false } = {}) {
   const [recordCourseFilter, setRecordCourseFilter] = useState("all");
   const [selectedGradingQuizId, setSelectedGradingQuizId] = useState(null);
   const [gradingSearchQuery, setGradingSearchQuery] = useState("");
+  const [gradingSidebarOpen, setGradingSidebarOpen] = useState(true);
 
   useEffect(() => {
     if (embedded) return;
@@ -2276,20 +2389,21 @@ export default function TeacherQuizPage({ embedded = false } = {}) {
       embedded
         ? "w-full min-w-0 overflow-x-clip font-sans text-slate-900 dark:text-slate-100"
         : activeTab === "grading"
-          ? "min-h-screen w-full overflow-x-clip bg-transparent px-2.5 py-3 pb-6 font-sans text-slate-900 dark:text-slate-100 sm:px-4"
+          ? "min-h-screen w-full overflow-x-clip bg-transparent px-2 py-2.5 pb-4 font-sans text-slate-900 dark:text-slate-100 sm:px-3.5"
           : "min-h-screen w-full overflow-x-clip bg-transparent px-3 py-4 pb-20 font-sans text-slate-900 dark:text-slate-100 sm:px-5 lg:px-6"
     }>
       <div className={
         embedded || activeTab === "grading"
-          ? "w-full max-w-none space-y-3.5 min-w-0"
+          ? "w-full max-w-none space-y-3 min-w-0"
           : "mx-auto max-w-[1440px] min-w-0 space-y-4"
       }>
-        {/* Compact Action Bar — Clean & Focused */}
+        {/* Compact Action Bar — chỉ hiện riêng khi không ở chế độ grading hợp nhất */}
+        {activeTab !== "grading" && (
         <header className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between rounded-2xl border border-white/85 bg-white/92 px-3.5 py-3 shadow-xs backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/90">
           <div className="flex flex-wrap items-center gap-2 min-w-0">
             {!embedded && (
               <h1 className="text-base sm:text-lg font-black tracking-tight text-[#102f63] dark:text-white">
-                {activeTab === "grading" ? "Chấm & Check bài kiểm tra" : "Kiểm tra & Chấm bài"}
+                Kiểm tra & Chấm bài
               </h1>
             )}
             <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
@@ -2323,11 +2437,7 @@ export default function TeacherQuizPage({ embedded = false } = {}) {
             <button
               type="button"
               onClick={() => switchMainTab("grading")}
-              className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-                activeTab === "grading"
-                  ? "bg-sky-600 text-white shadow-xs"
-                  : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
-              }`}
+              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white transition"
             >
               <FiBarChart2 className="h-3.5 w-3.5" />
               <span>Chấm & Check bài KT</span>
@@ -2355,9 +2465,10 @@ export default function TeacherQuizPage({ embedded = false } = {}) {
             )}
           </div>
         </header>
+        )}
 
-        {/* TÁCH RIÊNG RÕ RÀNG: LỚP LIVE ĐANG PHỤ TRÁCH (MẶC ĐỊNH ƯU TIÊN) vs KHÓA / LỚP RECORD (TAB CON RIÊNG) */}
-        {activeTab !== "create" && (
+        {/* TÁCH RIÊNG RÕ RÀNG: LỚP LIVE ĐANG PHỤ TRÁCH vs KHÓA / LỚP RECORD (cho tab Đăng đề & Tạo Quiz) */}
+        {activeTab === "assigned" && (
           <div className="flex flex-col gap-2.5 rounded-2xl border border-white/85 bg-white/92 p-2.5 shadow-xs backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/90 sm:flex-row sm:items-center sm:justify-between">
             <div className="inline-flex w-full sm:w-auto items-center gap-1.5 rounded-xl bg-slate-100/95 p-1 dark:bg-slate-950/90">
               <button
@@ -2414,143 +2525,235 @@ export default function TeacherQuizPage({ embedded = false } = {}) {
           </div>
         )}
 
-        {/* TAB CHẤM & CHECK BÀI KIỂM TRA (FULL-SCREEN WORKSPACE) */}
+        {/* TAB CHẤM & CHECK BÀI KIỂM TRA — HỢP NHẤT LIỀN KHỐI DUY NHẤT (UNIFIED SPLIT WORKSPACE) */}
         {activeTab === "grading" && (
-          <section className="grid grid-cols-1 gap-3.5 xl:grid-cols-[21rem_minmax(0,1fr)] items-start animate-in fade-in duration-200">
-            {/* CỘT TRÁI: CHỌN ĐỀ KIỂM TRA */}
-            <aside className="flex flex-col rounded-2xl border border-slate-200/90 bg-white/95 p-3 shadow-xs dark:border-slate-800 dark:bg-slate-900/95 xl:sticky xl:top-3 xl:max-h-[calc(100dvh-165px)]">
-              <div className="space-y-2 pb-3 border-b border-slate-100 dark:border-slate-800">
-                <div className="flex items-center justify-between gap-2">
-                  <h2 className="text-xs font-black uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                    {deliveryTab === "live" ? "Đề KT Lớp Live" : "Đề KT Khóa Record"} ({gradingQuizzes.length})
-                  </h2>
-                  {selectedGradingQuiz && (
-                    <button
-                      type="button"
-                      onClick={() => setSelectedQuizForStats(selectedGradingQuiz)}
-                      className="inline-flex items-center gap-1 rounded-lg bg-sky-50 px-2 py-1 text-[11px] font-black text-sky-700 hover:bg-sky-100 dark:bg-sky-950/60 dark:text-sky-300"
-                      title="Phóng to toàn màn hình 100%"
-                    >
-                      <FiMaximize2 className="h-3 w-3" /> Full
-                    </button>
-                  )}
-                </div>
-
-                <div className="relative">
-                  <FiSearch className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
-                  <input
-                    type="search"
-                    value={gradingSearchQuery}
-                    onChange={(e) => setGradingSearchQuery(e.target.value)}
-                    placeholder={deliveryTab === "live" ? "Tìm tên đề, lớp Live..." : "Tìm tên đề, khóa Record..."}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 pl-8 pr-3 py-1.5 text-xs font-medium outline-none focus:border-sky-500 focus:bg-white dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-                  />
-                </div>
-
-                {deliveryTab === "live" && quizClasses.length > 1 && (
-                  <select
-                    aria-label="Lọc đề kiểm tra theo lớp Live"
-                    value={quizClassFilter}
-                    onChange={(e) => setQuizClassFilter(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 outline-none focus:border-sky-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
-                  >
-                    <option value="all">Tất cả lớp Live ({quizClasses.length})</option>
-                    {quizClasses.map((cls) => (
-                      <option key={cls.id} value={cls.id}>{cls.title}</option>
-                    ))}
-                  </select>
+          <section className="flex flex-col overflow-hidden rounded-2xl border border-slate-200/95 bg-white shadow-[0_12px_36px_rgba(15,23,42,0.08)] dark:border-slate-800 dark:bg-slate-900 xl:h-[calc(100dvh-92px)] animate-in fade-in duration-200">
+            {/* TOP BAR HỢP NHẤT: Live vs Record + Điều hướng nhanh trong 1 thanh duy nhất */}
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-slate-200/90 bg-slate-50/90 px-3.5 py-2.5 dark:border-slate-800 dark:bg-slate-950/80 sm:px-5">
+              <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+                {!embedded && (
+                  <h1 className="text-sm sm:text-base font-black tracking-tight text-[#102f63] dark:text-white shrink-0">
+                    Chấm & Check bài KT
+                  </h1>
                 )}
 
-                {deliveryTab === "record" && recordCourses.length > 1 && (
-                  <select
-                    aria-label="Lọc đề kiểm tra theo khóa Record"
-                    value={recordCourseFilter}
-                    onChange={(e) => setRecordCourseFilter(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 outline-none focus:border-violet-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+                {/* Nút tách Lớp Live đang phụ trách (ưu tiên mặc định) vs Khóa / Lớp Record */}
+                <div className="inline-flex items-center gap-1 rounded-xl border border-slate-200/90 bg-white p-0.5 dark:border-slate-800 dark:bg-slate-900">
+                  <button
+                    type="button"
+                    onClick={() => setDeliveryTab("live")}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-black transition ${
+                      deliveryTab === "live"
+                        ? "bg-emerald-600 text-white shadow-2xs"
+                        : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+                    }`}
                   >
-                    <option value="all">Tất cả khóa Record ({recordCourses.length})</option>
-                    {recordCourses.map((course) => (
-                      <option key={course.id} value={course.id}>{course.title}</option>
-                    ))}
-                  </select>
-                )}
+                    <span className={`h-2 w-2 rounded-full shrink-0 ${deliveryTab === "live" ? "bg-white" : "bg-emerald-500"}`} />
+                    <span>Lớp Live đang phụ trách</span>
+                    <span className={`rounded-full px-1.5 py-0.2 text-[10px] font-black ${
+                      deliveryTab === "live"
+                        ? "bg-white/20 text-white"
+                        : "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
+                    }`}>
+                      {liveQuizzes.length}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setDeliveryTab("record")}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-black transition ${
+                      deliveryTab === "record"
+                        ? "bg-violet-600 text-white shadow-2xs"
+                        : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+                    }`}
+                  >
+                    <FiPlayCircle className="h-3.5 w-3.5 shrink-0" />
+                    <span>Khóa / Lớp Record</span>
+                    <span className={`rounded-full px-1.5 py-0.2 text-[10px] font-black ${
+                      deliveryTab === "record"
+                        ? "bg-white/20 text-white"
+                        : "bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300"
+                    }`}>
+                      {recordQuizzes.length}
+                    </span>
+                  </button>
+                </div>
               </div>
 
-              <div className="mt-2.5 flex-1 space-y-1.5 overflow-y-auto pr-0.5 max-h-[38vh] xl:max-h-none">
-                {loading ? (
-                  <Loading loading text="Đang tải danh sách đề..." fullScreen={false} className="py-10" />
-                ) : gradingQuizzes.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-6 text-center text-xs font-semibold text-slate-500 dark:border-slate-800 dark:bg-slate-950/40 dark:text-slate-400">
-                    {deliveryTab === "live"
-                      ? "Chưa có đề kiểm tra nào đã công bố cho lớp Live trong bộ lọc này."
-                      : "Chưa có đề kiểm tra nào đã công bố cho khóa Record trong bộ lọc này."}
-                  </div>
-                ) : (
-                  gradingQuizzes.map((quiz) => {
-                    const active = selectedGradingQuiz && String(selectedGradingQuiz.id) === String(quiz.id);
-                    const expired = isQuizExpired(quiz);
-                    return (
-                      <button
-                        key={quiz.id}
-                        type="button"
-                        onClick={() => setSelectedGradingQuizId(quiz.id)}
-                        className={`w-full rounded-xl border p-2.5 text-left transition ${
-                          active
-                            ? deliveryTab === "record"
-                              ? "border-violet-500 bg-violet-50/80 ring-1 ring-violet-500/30 dark:border-violet-500 dark:bg-violet-950/40"
-                              : "border-sky-500 bg-sky-50/85 ring-1 ring-sky-500/30 dark:border-sky-500 dark:bg-sky-950/40"
-                            : "border-slate-200/80 bg-white hover:border-sky-300 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-700"
-                        }`}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => switchMainTab("assigned")}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 transition"
+                >
+                  <FiClipboard className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+                  <span>Đăng đề & Tạo Quiz</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={openNewQuizEditor}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-3 py-1.5 text-xs font-black text-white hover:bg-sky-700 shadow-2xs transition"
+                >
+                  <FiPlus className="h-3.5 w-3.5" />
+                  <span>Tạo đề mới</span>
+                </button>
+                {!embedded && (
+                  <button
+                    type="button"
+                    onClick={() => navigate("/lms/teacher/assignments/review")}
+                    className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-indigo-600 hover:bg-indigo-50 dark:border-slate-700 dark:bg-slate-800 dark:text-sky-400 dark:hover:bg-slate-700 transition"
+                  >
+                    Bài tập nộp →
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* THÂN WORKSPACE HỢP NHẤT LIỀN KHỐI: CỘT DANH SÁCH ĐỀ + CỘT BÁO CÁO (CHIA BẰNG ĐƯỜNG KẺ MẢNH) */}
+            <div className="flex min-h-0 flex-1 flex-col xl:flex-row xl:divide-x xl:divide-slate-200/90 dark:xl:divide-slate-800">
+              {/* CỘT TRÁI: DANH SÁCH ĐỀ KIỂM TRA (CÓ THỂ ẨN/HIỆN) */}
+              {gradingSidebarOpen && (
+                <aside className="flex w-full shrink-0 flex-col border-b border-slate-200/90 bg-slate-50/75 dark:border-slate-800 dark:bg-slate-950/50 xl:w-[296px] xl:border-b-0">
+                  <div className="space-y-2 border-b border-slate-200/80 p-3 dark:border-slate-800">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                        {deliveryTab === "live" ? "Đề KT Lớp Live" : "Đề KT Khóa Record"} ({gradingQuizzes.length})
+                      </span>
+                    </div>
+
+                    <div className="relative">
+                      <FiSearch className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+                      <input
+                        type="search"
+                        value={gradingSearchQuery}
+                        onChange={(e) => setGradingSearchQuery(e.target.value)}
+                        placeholder={deliveryTab === "live" ? "Tìm tên đề, lớp Live..." : "Tìm tên đề, khóa Record..."}
+                        className="w-full rounded-xl border border-slate-200/90 bg-white pl-8 pr-3 py-1.5 text-xs font-medium outline-none focus:border-sky-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                      />
+                    </div>
+
+                    {deliveryTab === "live" && quizClasses.length > 1 && (
+                      <select
+                        aria-label="Lọc đề kiểm tra theo lớp Live"
+                        value={quizClassFilter}
+                        onChange={(e) => setQuizClassFilter(e.target.value)}
+                        className="w-full rounded-xl border border-slate-200/90 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 outline-none focus:border-sky-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                       >
-                        <div className="flex items-start justify-between gap-2">
-                          <p className="line-clamp-2 text-xs font-black text-slate-900 dark:text-white">
-                            {quiz.title}
-                          </p>
-                          <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-black ${
-                            expired
-                              ? "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
-                              : "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
-                          }`}>
-                            {quiz.attemptsCount || 0} nộp
-                          </span>
-                        </div>
-                        <p className="mt-1 truncate text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                          {deliveryTab === "record" ? (quiz.courseTitle || quiz.classTitle) : quiz.classTitle}
-                        </p>
-                        <div className="mt-1.5 flex items-center justify-between text-[10px] font-bold text-slate-400">
-                          <span>{quiz.questionCount || 0} câu · {quiz.timeLimitMinutes || 0}p</span>
-                          <span className="text-emerald-600 dark:text-emerald-400">
-                            TB: {quiz.avgScore !== null && quiz.avgScore !== undefined ? `${quiz.avgScore}%` : "—"}
-                          </span>
-                        </div>
-                      </button>
-                    );
-                  })
+                        <option value="all">Tất cả lớp Live ({quizClasses.length})</option>
+                        {quizClasses.map((cls) => (
+                          <option key={cls.id} value={cls.id}>{cls.title}</option>
+                        ))}
+                      </select>
+                    )}
+
+                    {deliveryTab === "record" && recordCourses.length > 1 && (
+                      <select
+                        aria-label="Lọc đề kiểm tra theo khóa Record"
+                        value={recordCourseFilter}
+                        onChange={(e) => setRecordCourseFilter(e.target.value)}
+                        className="w-full rounded-xl border border-slate-200/90 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 outline-none focus:border-violet-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                      >
+                        <option value="all">Tất cả khóa Record ({recordCourses.length})</option>
+                        {recordCourses.map((course) => (
+                          <option key={course.id} value={course.id}>{course.title}</option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+
+                  <div className="min-h-0 flex-1 divide-y divide-slate-200/70 overflow-y-auto max-h-[34vh] xl:max-h-none dark:divide-slate-800/80">
+                    {loading ? (
+                      <Loading loading text="Đang tải danh sách đề..." fullScreen={false} className="py-10" />
+                    ) : gradingQuizzes.length === 0 ? (
+                      <div className="p-6 text-center text-xs font-semibold text-slate-500 dark:text-slate-400">
+                        {deliveryTab === "live"
+                          ? "Chưa có đề kiểm tra nào đã công bố cho lớp Live trong bộ lọc này."
+                          : "Chưa có đề kiểm tra nào đã công bố cho khóa Record trong bộ lọc này."}
+                      </div>
+                    ) : (
+                      gradingQuizzes.map((quiz) => {
+                        const active = selectedGradingQuiz && String(selectedGradingQuiz.id) === String(quiz.id);
+                        const expired = isQuizExpired(quiz);
+                        return (
+                          <button
+                            key={quiz.id}
+                            type="button"
+                            onClick={() => setSelectedGradingQuizId(quiz.id)}
+                            className={`relative w-full px-3.5 py-3 text-left transition ${
+                              active
+                                ? deliveryTab === "record"
+                                  ? "bg-white dark:bg-slate-900 shadow-2xs"
+                                  : "bg-white dark:bg-slate-900 shadow-2xs"
+                                : "hover:bg-white/75 dark:hover:bg-slate-900/50"
+                            }`}
+                          >
+                            {active && (
+                              <span
+                                className={`absolute inset-y-0 left-0 w-1 ${
+                                  deliveryTab === "record" ? "bg-violet-600" : "bg-sky-600"
+                                }`}
+                              />
+                            )}
+                            <div className="flex items-start justify-between gap-2">
+                              <p className={`line-clamp-2 text-xs leading-snug ${
+                                active
+                                  ? "font-black text-sky-900 dark:text-white"
+                                  : "font-bold text-slate-800 dark:text-slate-200"
+                              }`}>
+                                {quiz.title}
+                              </p>
+                              <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-black ${
+                                Number(quiz.attemptsCount || 0) > 0
+                                  ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-300"
+                                  : expired
+                                    ? "bg-slate-200/80 text-slate-600 dark:bg-slate-800 dark:text-slate-400"
+                                    : "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400"
+                              }`}>
+                                {quiz.attemptsCount || 0} nộp
+                              </span>
+                            </div>
+                            <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                              <span className="truncate font-medium">
+                                {deliveryTab === "record" ? (quiz.courseTitle || quiz.classTitle) : quiz.classTitle}
+                              </span>
+                              <span className="shrink-0 font-bold text-slate-400">
+                                {quiz.questionCount || 0}c · {quiz.timeLimitMinutes || 0}p
+                              </span>
+                            </div>
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                </aside>
+              )}
+
+              {/* CỘT PHẢI: BÁO CÁO HỌC VIÊN (MẶC ĐỊNH) + PHÂN TÍCH TỪNG CÂU — LIỀN KHỐI HOÀN TOÀN */}
+              <div className="min-w-0 min-h-0 flex-1 flex flex-col">
+                {selectedGradingQuiz ? (
+                  <QuizStatsModal
+                    quiz={selectedGradingQuiz}
+                    embeddedFullScreen
+                    seamless
+                    sidebarOpen={gradingSidebarOpen}
+                    onToggleSidebar={() => setGradingSidebarOpen((prev) => !prev)}
+                    onExpandFullScreen={() => setSelectedQuizForStats(selectedGradingQuiz)}
+                  />
+                ) : (
+                  <div className="flex flex-1 min-h-[55vh] flex-col items-center justify-center p-10 text-center">
+                    <FiBarChart2 className="h-10 w-10 text-slate-300 dark:text-slate-700" />
+                    <h3 className="mt-3 text-sm font-black text-slate-800 dark:text-white">
+                      Chưa có đề kiểm tra để hiển thị báo cáo
+                    </h3>
+                    <p className="mt-1 max-w-md text-xs text-slate-500 dark:text-slate-400">
+                      {deliveryTab === "live"
+                        ? "Hãy chọn đề kiểm tra từ lớp Live hoặc chuyển sang tab Khóa / Lớp Record nếu bạn muốn kiểm tra đề tự học."
+                        : "Chưa có đề kiểm tra đã xuất bản trong nhóm Khóa / Lớp Record."}
+                    </p>
+                  </div>
                 )}
               </div>
-            </aside>
-
-            {/* CỘT PHẢI: BÁO CÁO HỌC VIÊN (MẶC ĐỊNH) + PHÂN TÍCH TỪNG CÂU FULL CHIỀU NGANG */}
-            <div className="min-w-0">
-              {selectedGradingQuiz ? (
-                <QuizStatsModal
-                  quiz={selectedGradingQuiz}
-                  embeddedFullScreen
-                  onExpandFullScreen={() => setSelectedQuizForStats(selectedGradingQuiz)}
-                />
-              ) : (
-                <div className="flex min-h-[55vh] flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-white/90 p-10 text-center dark:border-slate-800 dark:bg-slate-900/90">
-                  <FiBarChart2 className="h-10 w-10 text-slate-300 dark:text-slate-700" />
-                  <h3 className="mt-3 text-sm font-black text-slate-800 dark:text-white">
-                    Chưa có đề kiểm tra để hiển thị báo cáo
-                  </h3>
-                  <p className="mt-1 max-w-md text-xs text-slate-500 dark:text-slate-400">
-                    {deliveryTab === "live"
-                      ? "Hãy chọn đề kiểm tra từ lớp Live hoặc chuyển sang tab Khóa / Lớp Record nếu bạn muốn kiểm tra đề tự học."
-                      : "Chưa có đề kiểm tra đã xuất bản trong nhóm Khóa / Lớp Record."}
-                  </p>
-                </div>
-              )}
             </div>
           </section>
         )}
