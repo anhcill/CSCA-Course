@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useParams, Link, useLocation, useNavigate } from "react-router-dom";
+import { AnimatePresence, motion } from "framer-motion";
 import toast from "react-hot-toast";
 import {
   BookOpen,
@@ -848,76 +849,86 @@ export default function VideoCourseWorkspacePage() {
                 />
 
                 <div className="min-h-[340px]">
-                  {activeTab === "theory" && (
-                    <TheoryTabPanel
-                      activeUnit={activeUnit}
-                      courseTitle={course?.title}
-                      slideFiles={slideFiles}
-                      showInlineSlidePreview={showInlineSlidePreview}
-                      onToggleInlineSlidePreview={() => setShowInlineSlidePreview((s) => !s)}
-                      onOpenFileUrl={openFileUrl}
-                      onPreviewFile={setPreviewFile}
-                    />
-                  )}
+                  <AnimatePresence mode="wait" initial={false}>
+                    <motion.div
+                      key={`${activeUnitId || "unit"}-${activeTab}`}
+                      initial={{ opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -4 }}
+                      transition={{ duration: 0.16, ease: "easeOut" }}
+                    >
+                      {activeTab === "theory" && (
+                        <TheoryTabPanel
+                          activeUnit={activeUnit}
+                          courseTitle={course?.title}
+                          slideFiles={slideFiles}
+                          showInlineSlidePreview={showInlineSlidePreview}
+                          onToggleInlineSlidePreview={() => setShowInlineSlidePreview((s) => !s)}
+                          onOpenFileUrl={openFileUrl}
+                          onPreviewFile={setPreviewFile}
+                        />
+                      )}
 
-                  {activeTab === "files" && (
-                    <FilesTabPanel
-                      files={activeUnit?.files || []}
-                      allowFileDownload={Boolean(capabilities.allowFileDownload)}
-                      onPreviewFile={setPreviewFile}
-                      onOpenFileUrl={openFileUrl}
-                    />
-                  )}
+                      {activeTab === "files" && (
+                        <FilesTabPanel
+                          files={activeUnit?.files || []}
+                          allowFileDownload={Boolean(capabilities.allowFileDownload)}
+                          onPreviewFile={setPreviewFile}
+                          onOpenFileUrl={openFileUrl}
+                        />
+                      )}
 
-                  {activeTab === "exercises" && (
-                    <ExercisesTabPanel
-                      quizzes={activeUnit?.quizzes || []}
-                      assignments={activeUnit?.assignments || []}
-                      canSubmitAssignments={capabilities.canSubmitAssignments !== false}
-                      onStartQuiz={handleStartQuiz}
-                      onStartAssignment={handleStartAssignment}
-                    />
-                  )}
+                      {activeTab === "exercises" && (
+                        <ExercisesTabPanel
+                          quizzes={activeUnit?.quizzes || []}
+                          assignments={activeUnit?.assignments || []}
+                          canSubmitAssignments={capabilities.canSubmitAssignments !== false}
+                          onStartQuiz={handleStartQuiz}
+                          onStartAssignment={handleStartAssignment}
+                        />
+                      )}
 
-                  {activeTab === "vocabulary" && (
-                    <VocabularyTabPanel
-                      filteredVocabulary={filteredVocabulary}
-                      vocabSearch={vocabSearch}
-                      onVocabSearchChange={setVocabSearch}
-                      vocabFlashcardMode={vocabFlashcardMode}
-                      onToggleFlashcardMode={() => {
-                        setVocabFlashcardMode((m) => !m);
-                        setFlashcardIndex(0);
-                        setFlashcardFlipped(false);
-                      }}
-                      flashcardIndex={flashcardIndex}
-                      onFlashcardIndexChange={setFlashcardIndex}
-                      flashcardFlipped={flashcardFlipped}
-                      onToggleFlashcardFlipped={() => setFlashcardFlipped((f) => !f)}
-                      onResetFlashcardFlipped={() => setFlashcardFlipped(false)}
-                    />
-                  )}
+                      {activeTab === "vocabulary" && (
+                        <VocabularyTabPanel
+                          filteredVocabulary={filteredVocabulary}
+                          vocabSearch={vocabSearch}
+                          onVocabSearchChange={setVocabSearch}
+                          vocabFlashcardMode={vocabFlashcardMode}
+                          onToggleFlashcardMode={() => {
+                            setVocabFlashcardMode((m) => !m);
+                            setFlashcardIndex(0);
+                            setFlashcardFlipped(false);
+                          }}
+                          flashcardIndex={flashcardIndex}
+                          onFlashcardIndexChange={setFlashcardIndex}
+                          flashcardFlipped={flashcardFlipped}
+                          onToggleFlashcardFlipped={() => setFlashcardFlipped((f) => !f)}
+                          onResetFlashcardFlipped={() => setFlashcardFlipped(false)}
+                        />
+                      )}
 
-                  {activeTab === "formulas" && (
-                    <FormulasTabPanel
-                      filteredFormulas={filteredFormulas}
-                      formulaSubjectFilter={formulaSubjectFilter}
-                      onSubjectFilterChange={setFormulaSubjectFilter}
-                    />
-                  )}
+                      {activeTab === "formulas" && (
+                        <FormulasTabPanel
+                          filteredFormulas={filteredFormulas}
+                          formulaSubjectFilter={formulaSubjectFilter}
+                          onSubjectFilterChange={setFormulaSubjectFilter}
+                        />
+                      )}
 
-                  {activeTab === "notes" && (
-                    <NotesTabPanel
-                      notes={notes}
-                      newNoteText={newNoteText}
-                      noteSubmitting={noteSubmitting}
-                      currentProgressSeconds={currentProgressSeconds}
-                      onNewNoteTextChange={setNewNoteText}
-                      onAddNote={handleAddNote}
-                      onDeleteNote={handleDeleteNote}
-                      onJumpToTimestamp={handleJumpToTimestamp}
-                    />
-                  )}
+                      {activeTab === "notes" && (
+                        <NotesTabPanel
+                          notes={notes}
+                          newNoteText={newNoteText}
+                          noteSubmitting={noteSubmitting}
+                          currentProgressSeconds={currentProgressSeconds}
+                          onNewNoteTextChange={setNewNoteText}
+                          onAddNote={handleAddNote}
+                          onDeleteNote={handleDeleteNote}
+                          onJumpToTimestamp={handleJumpToTimestamp}
+                        />
+                      )}
+                    </motion.div>
+                  </AnimatePresence>
                 </div>
               </div>
             )}

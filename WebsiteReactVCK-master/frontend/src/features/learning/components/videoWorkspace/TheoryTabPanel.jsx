@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   BookOpen,
   Check,
@@ -127,43 +128,54 @@ export default function TheoryTabPanel({
       )}
 
       {/* Embedded Slide / Document Preview */}
-      {currentSlide && showInlineSlidePreview && (
-        <div className="space-y-3 border-t border-slate-100 pt-4 dark:border-slate-800">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h4 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-              <Layers className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
-              <span className="truncate">Slide &amp; Giáo trình: {currentSlide.fileName}</span>
-            </h4>
-            {slideFiles.length > 1 && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                {slideFiles.map((file, idx) => (
-                  <button
-                    key={file.id || idx}
-                    type="button"
-                    onClick={() => setSelectedSlideIndex(idx)}
-                    className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
-                      safeSlideIndex === idx
-                        ? "bg-blue-700 text-white dark:bg-blue-600"
-                        : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
-                    }`}
-                  >
-                    Slide {idx + 1}
-                  </button>
-                ))}
+      <AnimatePresence initial={false}>
+        {currentSlide && showInlineSlidePreview && (
+          <motion.div
+            key={currentSlide.id || safeSlideIndex}
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+            className="overflow-hidden"
+          >
+            <div className="space-y-3 border-t border-slate-100 pt-4 dark:border-slate-800">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                  <Layers className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                  <span className="truncate">Slide &amp; Giáo trình: {currentSlide.fileName}</span>
+                </h4>
+                {slideFiles.length > 1 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {slideFiles.map((file, idx) => (
+                      <button
+                        key={file.id || idx}
+                        type="button"
+                        onClick={() => setSelectedSlideIndex(idx)}
+                        className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                          safeSlideIndex === idx
+                            ? "bg-blue-700 text-white dark:bg-blue-600"
+                            : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+                        }`}
+                      >
+                        Slide {idx + 1}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
-            )}
-          </div>
 
-          <DocumentPreviewModal
-            file={currentSlide}
-            courseTitle={courseTitle}
-            unitTitle={activeUnit?.title}
-            onDownload={currentSlide.downloadUrl ? () => onOpenFileUrl?.(currentSlide.downloadUrl, currentSlide.fileName) : undefined}
-            onOpenFullscreen={() => onPreviewFile?.(currentSlide)}
-            inline
-          />
-        </div>
-      )}
+              <DocumentPreviewModal
+                file={currentSlide}
+                courseTitle={courseTitle}
+                unitTitle={activeUnit?.title}
+                onDownload={currentSlide.downloadUrl ? () => onOpenFileUrl?.(currentSlide.downloadUrl, currentSlide.fileName) : undefined}
+                onOpenFullscreen={() => onPreviewFile?.(currentSlide)}
+                inline
+              />
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

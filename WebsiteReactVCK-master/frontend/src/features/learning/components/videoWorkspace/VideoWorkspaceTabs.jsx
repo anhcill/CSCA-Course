@@ -1,6 +1,10 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { motion } from "framer-motion";
 import {
   BookOpen,
   Calculator,
+  ChevronLeft,
+  ChevronRight,
   FileCheck2,
   FolderOpen,
   Languages,
@@ -18,6 +22,10 @@ export default function VideoWorkspaceTabs({
   formulasCount = 0,
   notesCount = 0,
 }) {
+  const navRef = useRef(null);
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(false);
+
   const tabs = [
     {
       id: "theory",
@@ -64,10 +72,56 @@ export default function VideoWorkspaceTabs({
     },
   ];
 
+  const updateScrollIndicators = useCallback(() => {
+    const el = navRef.current;
+    if (!el) return;
+    setCanScrollLeft(el.scrollLeft > 4);
+    setCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+  }, []);
+
+  useEffect(() => {
+    updateScrollIndicators();
+    const el = navRef.current;
+    if (!el) return undefined;
+    const ro = new ResizeObserver(updateScrollIndicators);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [updateScrollIndicators, filesCount, exercisesCount, vocabularyCount, formulasCount, notesCount]);
+
+  useEffect(() => {
+    const el = navRef.current;
+    if (!el) return;
+    const activeBtn = el.querySelector('[aria-selected="true"]');
+    if (activeBtn && typeof activeBtn.scrollIntoView === "function") {
+      activeBtn.scrollIntoView({ behavior: "smooth", inline: "nearest", block: "nearest" });
+    }
+  }, [activeTab]);
+
+  const scrollTabs = (direction) => {
+    const el = navRef.current;
+    if (!el) return;
+    el.scrollBy({ left: direction * 200, behavior: "smooth" });
+  };
+
   return (
-    <div className="border-b border-slate-200/80 bg-white px-2 dark:border-slate-800 dark:bg-slate-900 sm:px-4">
+    <div className="relative border-b border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900">
+      {canScrollLeft && (
+        <button
+          type="button"
+          onClick={() => scrollTabs(-1)}
+          aria-label="Cuộn sang trái"
+          className="absolute inset-y-0 left-0 z-10 flex items-center bg-gradient-to-r from-white via-white/95 to-transparent pl-1.5 pr-3 text-slate-500 transition hover:text-blue-700 dark:from-slate-900 dark:via-slate-900/95 dark:text-slate-400 dark:hover:text-blue-300"
+        >
+          <span className="flex h-6 w-6 items-center justify-center rounded-full border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
+            <ChevronLeft className="h-3.5 w-3.5" />
+          </span>
+        </button>
+      )}
+
       <nav
-        className="flex items-center gap-1 overflow-x-auto no-scrollbar sm:gap-2"
+        ref={navRef}
+        onScroll={updateScrollIndicators}
+        className="thin-scrollbar-x flex items-center gap-1 overflow-x-auto px-2 pb-1 sm:gap-1.5 sm:px-4"
         aria-label="Nội dung bài học"
         role="tablist"
       >
@@ -80,10 +134,10 @@ export default function VideoWorkspaceTabs({
               role="tab"
               aria-selected={isActive}
               onClick={() => onSelectTab(id)}
-              className={`relative inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-3 text-xs transition sm:px-3.5 ${
+              className={`relative inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap px-2.5 py-2.5 text-xs transition sm:px-3 ${
                 isActive
-                  ? "border-blue-700 font-bold text-blue-700 dark:border-blue-400 dark:text-blue-300"
-                  : "border-transparent font-medium text-slate-600 hover:border-slate-300 hover:text-slate-900 dark:text-slate-400 dark:hover:border-slate-700 dark:hover:text-slate-200"
+                  ? "font-bold text-blue-700 dark:text-blue-300"
+                  : "font-medium text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
               } ${!isActive && isEmpty ? "opacity-60 hover:opacity-90" : ""}`}
             >
               <Icon className="h-3.5 w-3.5 shrink-0" />
@@ -105,10 +159,30 @@ export default function VideoWorkspaceTabs({
                   title="Có bài trắc nghiệm chưa hoàn thành"
                 />
               )}
+              {isActive && (
+                <motion.span
+                  layoutId="video-workspace-active-tab"
+                  transition={{ type: "spring", stiffness: 450, damping: 36 }}
+                  className="absolute inset-x-1 bottom-0 h-0.5 rounded-full bg-blue-700 dark:bg-blue-400"
+                />
+              )}
             </button>
           );
         })}
       </nav>
+
+      {canScrollRight && (
+        <button
+          type="button"
+          onClick={() => scrollTabs(1)}
+          aria-label="Cuộn sang phải"
+          className="absolute inset-y-0 right-0 z-10 flex items-center bg-gradient-to-l from-white via-white/95 to-transparent pl-3 pr-1.5 text-slate-500 transition hover:text-blue-700 dark:from-slate-900 dark:via-slate-900/95 dark:text-slate-400 dark:hover:text-blue-300"
+        >
+          <span className="flex h-6 w-6 items-center justify-center rounded-full border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-800">
+            <ChevronRight className="h-3.5 w-3.5" />
+          </span>
+        </button>
+      )}
     </div>
   );
 }

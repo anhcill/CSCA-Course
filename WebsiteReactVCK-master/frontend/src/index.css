@@ -139,6 +139,40 @@ a {
   display: none;
 }
 
+.thin-scrollbar-x {
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
+}
+
+.dark .thin-scrollbar-x {
+  scrollbar-color: #334155 transparent;
+}
+
+.thin-scrollbar-x::-webkit-scrollbar {
+  height: 5px;
+}
+
+.thin-scrollbar-x::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.thin-scrollbar-x::-webkit-scrollbar-thumb {
+  background-color: #cbd5e1;
+  border-radius: 9999px;
+}
+
+.thin-scrollbar-x::-webkit-scrollbar-thumb:hover {
+  background-color: #94a3b8;
+}
+
+.dark .thin-scrollbar-x::-webkit-scrollbar-thumb {
+  background-color: #334155;
+}
+
+.dark .thin-scrollbar-x::-webkit-scrollbar-thumb:hover {
+  background-color: #475569;
+}
+
 .feedback-marquee-mask::before,
 .feedback-marquee-mask::after {
   content: '';

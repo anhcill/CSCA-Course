@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import toast from "react-hot-toast";
 import { Calculator, Copy } from "lucide-react";
 import { renderKaTeX } from "./workspaceUtils";
@@ -8,6 +9,70 @@ const SUBJECT_FILTERS = [
   { id: "PHYSICS", label: "Vật lý" },
   { id: "CHEMISTRY", label: "Hóa học" },
 ];
+
+function AutoFitFormulaBox({ renderedLatex }) {
+  const containerRef = useRef(null);
+  const contentRef = useRef(null);
+  const scaleRef = useRef(1);
+  const [scale, setScale] = useState(1);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    const content = contentRef.current;
+    if (!container || !content || !renderedLatex) {
+      scaleRef.current = 1;
+      setScale(1);
+      return undefined;
+    }
+
+    const fit = () => {
+      const available = Math.max(120, container.clientWidth - 28);
+      const currentScale = scaleRef.current || 1;
+      const naturalWidth = content.scrollWidth / currentScale;
+      const nextScale = naturalWidth > available && available > 0
+        ? Math.max(0.72, Math.min(1, Number((available / naturalWidth).toFixed(3))))
+        : 1;
+      if (Math.abs(nextScale - currentScale) > 0.015) {
+        scaleRef.current = nextScale;
+        setScale(nextScale);
+      }
+    };
+
+    scaleRef.current = 1;
+    setScale(1);
+    const rafId = requestAnimationFrame(fit);
+    const ro = new ResizeObserver(fit);
+    ro.observe(container);
+    return () => {
+      cancelAnimationFrame(rafId);
+      ro.disconnect();
+    };
+  }, [renderedLatex]);
+
+  if (!renderedLatex) {
+    return (
+      <div className="flex min-h-[60px] items-center justify-center rounded-xl border border-slate-200/90 bg-slate-50 px-3.5 py-3 text-slate-400 dark:border-slate-800 dark:bg-slate-950">
+        <span className="text-xs italic">Chưa có biểu thức</span>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      ref={containerRef}
+      className="thin-scrollbar-x w-full overflow-x-auto rounded-xl border border-slate-200/90 bg-slate-50 px-3.5 py-3 text-slate-900 dark:border-slate-800 dark:bg-slate-950 dark:text-sky-200"
+    >
+      <div className="mx-auto flex min-h-[40px] w-fit items-center justify-start py-0.5">
+        <div
+          ref={contentRef}
+          className="katex-formula-rendered origin-left whitespace-nowrap text-base transition-[font-size] duration-150 [&_.katex-display]:my-0 [&_.katex-display]:text-left"
+          style={{ fontSize: `${scale}rem` }}
+          dangerouslySetInnerHTML={{ __html: renderedLatex }}
+        />
+      </div>
+    </div>
+  );
+}
 
 export default function FormulasTabPanel({
   filteredFormulas = [],
@@ -53,7 +118,7 @@ export default function FormulasTabPanel({
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
           {filteredFormulas.map((fm) => {
             const latexText = fm.latexExpression || fm.latex || "";
             const renderedLatex = renderKaTeX(latexText, true);
@@ -61,9 +126,9 @@ export default function FormulasTabPanel({
             return (
               <div
                 key={fm.id}
-                className="group flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm transition hover:border-blue-300 hover:shadow-md dark:border-slate-800 dark:bg-slate-900/90 dark:hover:border-blue-500/40 sm:p-5"
+                className="group flex min-w-0 flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm transition hover:border-blue-300 hover:shadow-md dark:border-slate-800 dark:bg-slate-900/90 dark:hover:border-blue-500/40 sm:p-5"
               >
-                <div className="space-y-3">
+                <div className="min-w-0 space-y-3">
                   {/* Card Header */}
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
@@ -101,21 +166,12 @@ export default function FormulasTabPanel({
                     </button>
                   </div>
 
-                  {/* Crisp KaTeX Display Box (Readable in BOTH Light & Dark Mode) */}
-                  <div className="flex min-h-[60px] items-center justify-center overflow-x-auto rounded-xl border border-slate-200/90 bg-slate-50 p-3.5 text-center text-slate-900 dark:border-slate-800 dark:bg-slate-950 dark:text-sky-200">
-                    {renderedLatex ? (
-                      <div
-                        className="katex-formula-rendered text-base sm:text-lg"
-                        dangerouslySetInnerHTML={{ __html: renderedLatex }}
-                      />
-                    ) : (
-                      <span className="text-xs italic text-slate-400">Chưa có biểu thức</span>
-                    )}
-                  </div>
+                  {/* Auto-fitting KaTeX Box: never clips left side on small screens */}
+                  <AutoFitFormulaBox renderedLatex={renderedLatex} />
 
                   {/* Description */}
                   {fm.description && (
-                    <p className="line-clamp-3 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                    <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
                       {fm.description}
                     </p>
                   )}

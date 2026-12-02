@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   BookOpen,
   Check,
   CheckCircle2,
-  ChevronDown,
   ChevronRight,
   Clock,
   FileCheck2,
@@ -156,7 +156,7 @@ function CurriculumContent({
   onSelectUnit,
   listMaxHeightClass = "max-h-[calc(100vh-16rem)]",
 }) {
-  const [collapsedSections, setCollapsedSections] = useState({});
+  const [expandedSections, setExpandedSections] = useState({});
 
   const groupedSections = useMemo(() => {
     const groups = [];
@@ -179,22 +179,40 @@ function CurriculumContent({
 
   const useChapterGrouping = groupedSections.length > 1;
 
-  // Ensure the active unit's chapter stays expanded when activeUnitId changes
+  // By default keep ALL chapters collapsed except the active unit's chapter
+  // so the sidebar stays compact and lets users expand other chapters on demand.
   useEffect(() => {
-    if (!useChapterGrouping || !activeUnitId) return;
-    const activeGroup = groupedSections.find((g) =>
-      g.items.some(({ unit }) => String(unit.id) === String(activeUnitId)),
-    );
+    if (!useChapterGrouping) return;
+    const activeGroup = activeUnitId
+      ? groupedSections.find((g) =>
+          g.items.some(({ unit }) => String(unit.id) === String(activeUnitId)),
+        )
+      : groupedSections[0];
     if (activeGroup) {
-      setCollapsedSections((prev) => {
-        if (!prev[activeGroup.key]) return prev;
-        return { ...prev, [activeGroup.key]: false };
-      });
+      setExpandedSections({ [activeGroup.key]: true });
     }
   }, [activeUnitId, groupedSections, useChapterGrouping]);
 
   const toggleSection = (key) => {
-    setCollapsedSections((prev) => ({ ...prev, [key]: !prev[key] }));
+    setExpandedSections((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const expandedCount = useMemo(
+    () => groupedSections.filter((g) => Boolean(expandedSections[g.key])).length,
+    [expandedSections, groupedSections],
+  );
+  const allExpanded = useChapterGrouping && expandedCount === groupedSections.length;
+
+  const handleToggleAllSections = () => {
+    if (allExpanded) {
+      setExpandedSections({});
+    } else {
+      const next = {};
+      groupedSections.forEach((g) => {
+        next[g.key] = true;
+      });
+      setExpandedSections(next);
+    }
   };
 
   return (
@@ -205,9 +223,21 @@ function CurriculumContent({
           <BookOpen className="h-4 w-4 text-blue-700 dark:text-blue-400" />
           <span>Lộ trình bài giảng</span>
         </h3>
-        <span className="rounded-full border border-blue-200/80 bg-blue-50 px-2.5 py-0.5 font-mono text-[11px] font-bold text-blue-700 dark:border-blue-500/30 dark:bg-blue-500/15 dark:text-blue-300">
-          {completedUnits}/{totalUnits} hoàn thành
-        </span>
+        <div className="flex items-center gap-1.5">
+          {useChapterGrouping && !searchTerm.trim() && (
+            <button
+              type="button"
+              onClick={handleToggleAllSections}
+              className="rounded-lg px-2 py-0.5 text-[10px] font-semibold text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+              title={allExpanded ? "Thu gọn tất cả chương" : "Mở tất cả chương"}
+            >
+              {allExpanded ? "Thu gọn" : "Mở hết"}
+            </button>
+          )}
+          <span className="rounded-full border border-blue-200/80 bg-blue-50 px-2.5 py-0.5 font-mono text-[11px] font-bold text-blue-700 dark:border-blue-500/30 dark:bg-blue-500/15 dark:text-blue-300">
+            {completedUnits}/{totalUnits}
+          </span>
+        </div>
       </div>
 
       {/* 1-Line Compact Search */}
@@ -250,22 +280,28 @@ function CurriculumContent({
           </div>
         ) : useChapterGrouping ? (
           groupedSections.map((group) => {
-            const isCollapsed = Boolean(collapsedSections[group.key]) && !searchTerm.trim();
+            const isExpanded = Boolean(expandedSections[group.key]) || Boolean(searchTerm.trim());
             const groupDone = group.items.filter(({ unit }) => unit.isCompleted).length;
+            const hasActiveInGroup = group.items.some(({ unit }) => String(unit.id) === String(activeUnitId));
             return (
-              <div key={group.key} className="space-y-1.5">
+              <div key={group.key} className="space-y-1">
                 <button
                   type="button"
                   onClick={() => toggleSection(group.key)}
-                  className="flex w-full items-center justify-between gap-2 rounded-lg bg-slate-100/80 px-2.5 py-1.5 text-left transition hover:bg-slate-200/70 dark:bg-slate-800/70 dark:hover:bg-slate-800"
+                  aria-expanded={isExpanded}
+                  className={`flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition active:scale-[0.99] ${
+                    hasActiveInGroup
+                      ? "bg-blue-50/80 text-blue-900 hover:bg-blue-100/70 dark:bg-blue-950/35 dark:text-blue-200 dark:hover:bg-blue-950/50"
+                      : "bg-slate-100/80 text-slate-700 hover:bg-slate-200/70 dark:bg-slate-800/70 dark:text-slate-200 dark:hover:bg-slate-800"
+                  }`}
                 >
                   <div className="flex min-w-0 items-center gap-1.5">
-                    {isCollapsed ? (
-                      <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-500" />
-                    ) : (
-                      <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-500" />
-                    )}
-                    <span className="truncate text-[11px] font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                    <ChevronRight
+                      className={`h-3.5 w-3.5 shrink-0 text-slate-500 transition-transform duration-200 dark:text-slate-400 ${
+                        isExpanded ? "rotate-90 text-blue-600 dark:text-blue-400" : ""
+                      }`}
+                    />
+                    <span className="truncate text-[11px] font-bold uppercase tracking-wider">
                       {group.title}
                     </span>
                   </div>
@@ -274,19 +310,29 @@ function CurriculumContent({
                   </span>
                 </button>
 
-                {!isCollapsed && (
-                  <div className="space-y-1.5 pl-0.5">
-                    {group.items.map(({ unit, index }) => (
-                      <CurriculumUnitRow
-                        key={unit.id}
-                        unit={unit}
-                        index={index}
-                        isCurrent={String(unit.id) === String(activeUnitId)}
-                        onSelectUnit={onSelectUnit}
-                      />
-                    ))}
-                  </div>
-                )}
+                <AnimatePresence initial={false}>
+                  {isExpanded && (
+                    <motion.div
+                      initial={{ height: 0, opacity: 0 }}
+                      animate={{ height: "auto", opacity: 1 }}
+                      exit={{ height: 0, opacity: 0 }}
+                      transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                      className="overflow-hidden"
+                    >
+                      <div className="space-y-1.5 pb-1 pl-0.5 pt-0.5">
+                        {group.items.map(({ unit, index }) => (
+                          <CurriculumUnitRow
+                            key={unit.id}
+                            unit={unit}
+                            index={index}
+                            isCurrent={String(unit.id) === String(activeUnitId)}
+                            onSelectUnit={onSelectUnit}
+                          />
+                        ))}
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </div>
             );
           })
