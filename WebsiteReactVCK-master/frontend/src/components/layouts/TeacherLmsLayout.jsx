@@ -40,7 +40,17 @@ import { fetchMyLmsPermissions } from '../../features/api/lmsClient';
 const TEACHER_NAV = [
   { label: 'Tổng quan', path: '/lms/teach', icon: Presentation, end: true, permission: 'lms.student.view' },
   { label: 'Lịch dạy', path: '/lms/teach/calendar', icon: CalendarDays, permission: 'lms.schedule.manage' },
-  { label: 'Đăng đề & Quiz', path: '/lms/teacher/quizzes', icon: FileQuestion, end: true, permission: 'lms.quiz.manage' },
+  {
+    label: 'Kiểm tra & Chấm bài',
+    path: '/lms/teacher/quizzes?tab=manage',
+    icon: ClipboardCheck,
+    permission: 'lms.quiz.manage',
+    children: [
+      { label: 'Đăng đề & Tạo Quiz', path: '/lms/teacher/quizzes?tab=manage', icon: FileQuestion },
+      { label: 'Chấm & Check bài KT', path: '/lms/teacher/quizzes?tab=grading', icon: ClipboardCheck },
+      { label: 'Bài tập nộp', path: '/lms/teacher/assignments/review', icon: BookOpen },
+    ],
+  },
   {
     label: 'Điểm & chuyên cần',
     path: '/lms/teach/student-progress',
@@ -144,9 +154,15 @@ function TeacherNavItem({ item, onNavigate, collapsed = false }) {
   const location = useLocation();
   const hasChildren = Array.isArray(item.children) && item.children.length > 0;
 
+  const [itemBasePath] = item.path.split('?');
   const isParentActive =
-    (item.end ? location.pathname === item.path : location.pathname.startsWith(item.path)) ||
-    (item.path === '/lms/teach/student-progress' && location.pathname.startsWith('/lms/teach/attendance'));
+    (item.end ? location.pathname === itemBasePath : location.pathname.startsWith(itemBasePath)) ||
+    (itemBasePath === '/lms/teacher/quizzes' && (
+      location.pathname.startsWith('/lms/teacher/quizzes') ||
+      location.pathname.startsWith('/lms/teach/quizzes') ||
+      location.pathname.startsWith('/lms/teacher/assignments/review')
+    )) ||
+    (itemBasePath === '/lms/teach/student-progress' && location.pathname.startsWith('/lms/teach/attendance'));
 
   const [isOpen, setIsOpen] = useState(isParentActive);
 
@@ -228,7 +244,9 @@ function TeacherNavItem({ item, onNavigate, collapsed = false }) {
             const currentTab = new URLSearchParams(location.search).get('tab');
             const targetTab = subQuery ? new URLSearchParams(subQuery).get('tab') : null;
             const isSubActive = location.pathname === subPath && (
-              targetTab ? currentTab === targetTab : (!currentTab || currentTab === 'overview')
+              targetTab
+                ? (currentTab === targetTab || (targetTab === 'manage' && !currentTab && subPath === '/lms/teacher/quizzes'))
+                : (!currentTab || currentTab === 'overview')
             );
             const SubIcon = sub.icon;
 

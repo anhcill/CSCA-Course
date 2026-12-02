@@ -831,10 +831,14 @@ router.get("/teacher/quizzes", protectRoute, requireTeacher, requirePermission("
         (SELECT 1 FROM class_teachers ct WHERE ct.live_class_id=q.live_class_id AND ct.teacher_id=$1 AND ct.status='active')))`;
     const params = req.user.role === "admin" ? [] : [req.user.id];
     const result = await query(
-      `SELECT q.id, q.title, q.description, q.paper_file_id, q.solution_file_id, q.live_class_id, q.class_session_id, q.activity_scope, q.due_date, q.duration_minutes, q.passing_score,
+      `SELECT q.id, q.title, q.description, q.paper_file_id, q.solution_file_id, q.course_id, q.live_class_id, q.class_session_id, q.activity_scope, q.due_date, q.duration_minutes, q.passing_score,
               q.attempt_limit, q.attempt_score_policy, q.available_from, q.available_until, q.review_policy,
               q.status, q.shuffle_questions, q.created_at,
               COALESCE(c.title, c.name) AS course_title,
+              EXISTS (
+                SELECT 1 FROM video_course_profiles vcp
+                WHERE vcp.course_id = q.course_id AND vcp.deleted_at IS NULL AND vcp.status = 'active'
+              ) AS has_video_course_profile,
               lc.title AS class_title, cs.title AS session_title, cs.start_time AS session_start, cs.end_time AS session_end,
               (SELECT COUNT(*)::int FROM quiz_questions qq WHERE qq.quiz_id = q.id) AS question_count,
               (SELECT COUNT(DISTINCT qa.id)::int
@@ -859,11 +863,17 @@ router.get("/teacher/quizzes", protectRoute, requireTeacher, requirePermission("
     );
     return res.json({ success: true, data: result.rows.map((row) => {
       const descriptionFields = parseQuizDescriptionMetadata(row.description);
+      const isRecord = !row.live_class_id;
       return {
         id: String(row.id), title: row.title, description: descriptionFields.description, essayConfig: descriptionFields.essayConfig,
+        courseId: row.course_id ? String(row.course_id) : null,
         courseTitle: row.course_title || "Chưa gắn khóa học", questionCount: Number(row.question_count || 0),
         classId: row.live_class_id ? String(row.live_class_id) : null,
-        classTitle: row.class_title || "Chưa gắn lớp", sessionId: row.class_session_id ? String(row.class_session_id) : null,
+        classTitle: row.class_title || (isRecord ? (row.course_title || "Khóa Record") : "Chưa gắn lớp"),
+        isRecord,
+        deliveryType: isRecord ? "record" : "live",
+        hasVideoCourseProfile: Boolean(row.has_video_course_profile),
+        sessionId: row.class_session_id ? String(row.class_session_id) : null,
         sessionTitle: row.session_title || "Chưa gắn buổi học", sessionStart: row.session_start || null, sessionEnd: row.session_end || null,
         activityScope: row.activity_scope || "session", dueDate: row.due_date || null,
         availableFrom: row.available_from || null, availableUntil: row.available_until || null,
@@ -1970,6 +1980,9 @@ router.get("/:assignmentId/submissions", protectRoute, requireTeacher, requirePe
     const classId = parseOptionalId(req.query.classId);
     const sessionId = parseOptionalId(req.query.sessionId);
     const videoCourseProfileId = parseOptionalId(req.query.videoCourseProfileId);
+    const deliveryScope = ["all", "live", "record"].includes(String(req.query.deliveryScope || ""))
+      ? String(req.query.deliveryScope)
+      : null;
     if (req.query.classId !== undefined && !classId) return validationError(res, "classId không hợp lệ");
     if (req.query.sessionId !== undefined && !sessionId) return validationError(res, "sessionId không hợp lệ");
     if (req.query.videoCourseProfileId !== undefined && !videoCourseProfileId) return validationError(res, "videoCourseProfileId không hợp lệ");
@@ -2002,15 +2015,23 @@ router.get("/:assignmentId/submissions", protectRoute, requireTeacher, requirePe
       values.push(sessionId);
       filters.push(`a.class_session_id = $${values.length}`);
     }
-    values.push(videoCourseProfileId);
-    filters.push(`s.video_course_profile_id IS NOT DISTINCT FROM $${values.length}::bigint`);
+    if (videoCourseProfileId !== null || deliveryScope === null) {
+      values.push(videoCourseProfileId);
+      filters.push(`s.video_course_profile_id IS NOT DISTINCT FROM $${values.length}::bigint`);
+    } else if (deliveryScope === "live") {
+      filters.push("s.video_course_profile_id IS NULL AND a.live_class_id IS NOT NULL");
+    } else if (deliveryScope === "record") {
+      filters.push("(s.video_course_profile_id IS NOT NULL OR a.live_class_id IS NULL)");
+    }
     if (req.user.role !== "admin") filters.push("COALESCE(u.is_internal_test_account, FALSE) = FALSE");
     const whereClause = filters.length > 0 ? `WHERE ${filters.join(" AND ")}` : "";
     const result = await query(
       `SELECT s.id, s.assignment_id, s.user_id, s.content_text, s.status, s.submitted_at,
               s.revision, s.return_requested, s.return_reason, s.resubmit_until, s.video_course_profile_id, sg.annotations,
               s.file_asset_id, s.file_asset_ids, s.audio_asset_id, a.title AS assignment_title, a.assignment_type, a.max_score, a.due_date,
-              a.live_class_id, a.class_session_id, lc.title AS class_title,
+              a.course_id AS assignment_course_id, a.live_class_id, a.class_session_id, lc.title AS class_title,
+              COALESCE(a.course_id, lc.course_id, vcp.course_id) AS resolved_course_id,
+              COALESCE(c_vcp.title, c_vcp.name, c_a.title, c_a.name, c_lc.title, c_lc.name) AS course_title,
               class_session.title AS session_title, class_session.start_time AS session_start,
               u.username AS student_username, u.username AS student_name, u.email AS student_email, u.avatar_url AS student_avatar,
               fa.original_filename AS file_name, aa.original_filename AS audio_name,
@@ -2022,6 +2043,10 @@ router.get("/:assignmentId/submissions", protectRoute, requireTeacher, requirePe
        JOIN assignments a ON a.id = s.assignment_id
        JOIN users u ON u.id = s.user_id
        LEFT JOIN live_classes lc ON lc.id = a.live_class_id
+       LEFT JOIN video_course_profiles vcp ON vcp.id = s.video_course_profile_id
+       LEFT JOIN courses c_vcp ON c_vcp.id = vcp.course_id
+       LEFT JOIN courses c_a ON c_a.id = a.course_id
+       LEFT JOIN courses c_lc ON c_lc.id = lc.course_id
        LEFT JOIN class_sessions class_session ON class_session.id = a.class_session_id
        LEFT JOIN submission_assets fa ON fa.id = s.file_asset_id
        LEFT JOIN submission_assets aa ON aa.id = s.audio_asset_id
@@ -2070,6 +2095,10 @@ router.get("/:assignmentId/submissions", protectRoute, requireTeacher, requirePe
       maxScore: Number(row.max_score),
       dueDate: row.video_course_profile_id ? null : row.due_date,
       videoCourseProfileId: row.video_course_profile_id ? String(row.video_course_profile_id) : null,
+      courseId: row.resolved_course_id ? String(row.resolved_course_id) : null,
+      courseTitle: row.course_title || null,
+      isRecord: Boolean(row.video_course_profile_id || !row.live_class_id),
+      deliveryType: (row.video_course_profile_id || !row.live_class_id) ? "record" : "live",
       classId: row.live_class_id ? String(row.live_class_id) : null,
       classTitle: row.class_title || null,
       sessionId: row.class_session_id ? String(row.class_session_id) : null,

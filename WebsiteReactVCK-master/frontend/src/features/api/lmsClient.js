@@ -661,11 +661,12 @@ export const submitAssignment = async ({ assignmentId, contentText, fileAssetId,
   })
 );
 
-export const fetchSubmissions = async (assignmentId = "all", { classId, sessionId, videoCourseProfileId } = {}) => {
+export const fetchSubmissions = async (assignmentId = "all", { classId, sessionId, videoCourseProfileId, deliveryScope } = {}) => {
   const params = new URLSearchParams();
   if (classId) params.set("classId", classId);
   if (sessionId) params.set("sessionId", sessionId);
   if (videoCourseProfileId) params.set("videoCourseProfileId", videoCourseProfileId);
+  if (deliveryScope) params.set("deliveryScope", deliveryScope);
   const suffix = params.size > 0 ? `?${params.toString()}` : "";
   return request(`/assignments/${encodeURIComponent(assignmentId)}/submissions${suffix}`);
 };

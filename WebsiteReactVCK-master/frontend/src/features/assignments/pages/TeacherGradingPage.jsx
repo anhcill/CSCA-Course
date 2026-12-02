@@ -16,6 +16,7 @@ import {
   FileQuestion,
   FileText,
   Mic,
+  PlayCircle,
   Search,
   Sparkles,
   User,
@@ -26,6 +27,10 @@ import GradingWorkflowPanel from "../components/GradingWorkflowPanel";
 import SubmissionAnnotations from "../components/SubmissionAnnotations";
 
 const TeacherQuizPage = lazy(() => import("../../teacher/pages/TeacherQuizPage.jsx"));
+
+const isRecordSubmission = (sub) => Boolean(
+  sub?.isRecord || sub?.deliveryType === "record" || sub?.videoCourseProfileId || !sub?.classId
+);
 
 /* ── Mẫu nhận xét nhanh phong cách Á Đông & Chuyên nghiệp ───────── */
 const QUICK_FEEDBACK = [
@@ -256,6 +261,7 @@ export default function TeacherGradingPage() {
   const [changeReason, setChangeReason] = useState("");
 
   // Filters & Sorting
+  const [deliveryTab, setDeliveryTab] = useState("live"); // "live" (Lớp Live đang phụ trách - mặc định ưu tiên) | "record" (Khóa / Lớp Record - tab riêng)
   const [filterStatus, setFilterStatus] = useState("pending"); // all | pending | late | graded
   const [filterClass, setFilterClass] = useState(() => requestedClassId || "all");
   const [filterType, setFilterType] = useState("all");
@@ -297,40 +303,54 @@ export default function TeacherGradingPage() {
 
   const currentFile = subFiles[activeFileIndex] || subFiles[0] || null;
 
+  const applySelectedSubmissionState = useCallback((sub) => {
+    setSelectedSub(sub || null);
+    setActiveGradingFileIndex(0);
+    setAnnotations(sub?.annotations || []);
+    setChangeReason("");
+    setScore(sub?.score !== null && sub?.score !== undefined ? sub.score : 8.5);
+    setFeedback(sub?.feedbackText || "");
+    setRubricScores((sub?.rubric || []).map((criterion) => {
+      const saved = (sub?.rubricScores || []).find((item) => item.criterionId === criterion.id);
+      return { criterionId: criterion.id, score: saved?.score ?? 0, feedback: saved?.feedback || "" };
+    }));
+  }, []);
+
   const loadSubmissions = useCallback(async () => {
     setLoading(true);
     try {
       const res = await fetchSubmissions(requestedAssignmentId, {
         classId: requestedClassId || undefined,
         sessionId: requestedSessionId || undefined,
+        deliveryScope: "all",
       });
       const rows = res.success && Array.isArray(res.data) ? res.data : [];
-      const firstPending = rows.find((row) => !row.returnRequested && ["submitted", "late"].includes(row.status));
-      const initialSubmission = requestedSubmissionId
-        ? rows.find((row) => String(row.id) === String(requestedSubmissionId)) || firstPending || rows[0]
-        : firstPending || rows[0];
-      if (!firstPending && rows.length > 0 && !requestedSubmissionId) {
+      const requestedRow = requestedSubmissionId
+        ? rows.find((row) => String(row.id) === String(requestedSubmissionId)) || null
+        : null;
+
+      // Mặc định ưu tiên hiển thị Lớp Live đang phụ trách trước; chỉ chuyển sang Record nếu link trỏ thẳng tới bài nộp Record
+      const initialDelivery = requestedRow && isRecordSubmission(requestedRow) ? "record" : "live";
+      setDeliveryTab(initialDelivery);
+
+      const scopedRows = rows.filter((row) => (initialDelivery === "record" ? isRecordSubmission(row) : !isRecordSubmission(row)));
+      const firstPending = scopedRows.find((row) => !row.returnRequested && ["submitted", "late"].includes(row.status));
+      const initialSubmission = requestedRow || firstPending || scopedRows[0] || null;
+
+      if (!firstPending && scopedRows.length > 0 && !requestedSubmissionId) {
         setFilterStatus("all");
       }
       setSubmissions(rows);
-      setSelectedSub(initialSubmission || null);
-      setScore(initialSubmission?.score !== null && initialSubmission?.score !== undefined ? initialSubmission.score : 8.5);
-      setFeedback(initialSubmission?.feedbackText || "");
-      setAnnotations(initialSubmission?.annotations || []);
-      setChangeReason("");
-      setRubricScores(initialSubmission?.rubric?.map((criterion) => {
-        const saved = (initialSubmission?.rubricScores || []).find((item) => item.criterionId === criterion.id);
-        return { criterionId: criterion.id, score: saved?.score ?? 0, feedback: saved?.feedback || "" };
-      }) || []);
+      applySelectedSubmissionState(initialSubmission);
     } catch (err) {
       console.error("Error loading submissions:", err);
       setSubmissions([]);
-      setSelectedSub(null);
+      applySelectedSubmissionState(null);
       toast.error(err.message || "Không thể tải hàng chờ chấm bài");
     } finally {
       setLoading(false);
     }
-  }, [requestedAssignmentId, requestedClassId, requestedSessionId, requestedSubmissionId]);
+  }, [requestedAssignmentId, requestedClassId, requestedSessionId, requestedSubmissionId, applySelectedSubmissionState]);
 
   useEffect(() => {
     loadSubmissions();
@@ -338,29 +358,79 @@ export default function TeacherGradingPage() {
 
   // Handle selecting a submission from queue
   const handleSelectSub = useCallback((sub, { openMobileDetail = true } = {}) => {
-    setSelectedSub(sub);
+    applySelectedSubmissionState(sub);
     if (openMobileDetail) setMobileShowDetail(true);
-    setActiveGradingFileIndex(0);
-    setAnnotations(sub.annotations || []);
-    setChangeReason("");
-    setScore(sub.score !== null && sub.score !== undefined ? sub.score : 8.5);
-    setFeedback(sub.feedbackText || "");
-    setRubricScores((sub.rubric || []).map((criterion) => {
-      const saved = (sub.rubricScores || []).find((item) => item.criterionId === criterion.id);
-      return { criterionId: criterion.id, score: saved?.score ?? 0, feedback: saved?.feedback || "" };
-    }));
-  }, []);
+  }, [applySelectedSubmissionState]);
 
-  // Filtered and sorted submissions
+  // Tách riêng hoàn toàn Lớp Live đang phụ trách vs Khóa / Lớp Record
+  const liveSubmissions = useMemo(
+    () => submissions.filter((s) => !isRecordSubmission(s)),
+    [submissions]
+  );
+  const recordSubmissions = useMemo(
+    () => submissions.filter((s) => isRecordSubmission(s)),
+    [submissions]
+  );
+  const livePendingCount = useMemo(
+    () => liveSubmissions.filter((s) => !s.returnRequested && ["submitted", "late"].includes(s.status)).length,
+    [liveSubmissions]
+  );
+  const recordPendingCount = useMemo(
+    () => recordSubmissions.filter((s) => !s.returnRequested && ["submitted", "late"].includes(s.status)).length,
+    [recordSubmissions]
+  );
+  const activeScopeSubmissions = useMemo(
+    () => (deliveryTab === "record" ? recordSubmissions : liveSubmissions),
+    [deliveryTab, liveSubmissions, recordSubmissions]
+  );
+
+  const classFilterOptions = useMemo(() => {
+    const map = new Map();
+    for (const sub of activeScopeSubmissions) {
+      if (deliveryTab === "record") {
+        const key = String(sub.courseId || sub.videoCourseProfileId || sub.courseTitle || "record");
+        if (!map.has(key)) {
+          map.set(key, sub.courseTitle || sub.classTitle || "Khóa Record");
+        }
+      } else if (sub.classId) {
+        const key = String(sub.classId);
+        if (!map.has(key)) {
+          map.set(key, sub.classTitle || `Lớp #${key}`);
+        }
+      }
+    }
+    return [...map.entries()].map(([id, title]) => ({ id, title }));
+  }, [activeScopeSubmissions, deliveryTab]);
+
+  const handleSwitchDeliveryTab = useCallback((nextDelivery) => {
+    if (nextDelivery === deliveryTab) return;
+    setDeliveryTab(nextDelivery);
+    setFilterClass("all");
+    setMobileShowDetail(false);
+    const nextRows = nextDelivery === "record" ? recordSubmissions : liveSubmissions;
+    const nextPending = nextRows.find((row) => !row.returnRequested && ["submitted", "late"].includes(row.status));
+    if (!nextPending && nextRows.length > 0) {
+      setFilterStatus("all");
+    } else if (nextPending) {
+      setFilterStatus("pending");
+    }
+    applySelectedSubmissionState(nextPending || nextRows[0] || null);
+  }, [deliveryTab, recordSubmissions, liveSubmissions, applySelectedSubmissionState]);
+
+  // Filtered and sorted submissions (CHỈ trong phạm vi deliveryTab hiện tại)
   const filteredSubs = useMemo(() => {
-    let list = [...submissions];
+    let list = [...activeScopeSubmissions];
 
     if (filterStatus === "pending") list = list.filter((s) => !s.returnRequested && ["submitted", "late"].includes(s.status));
     if (filterStatus === "late") list = list.filter((s) => s.status === "late");
     if (filterStatus === "graded") list = list.filter((s) => s.status === "graded");
 
     if (filterClass !== "all") {
-      list = list.filter((s) => String(s.classId) === String(filterClass));
+      if (deliveryTab === "record") {
+        list = list.filter((s) => String(s.courseId || s.videoCourseProfileId || s.courseTitle || "record") === String(filterClass));
+      } else {
+        list = list.filter((s) => String(s.classId) === String(filterClass));
+      }
     }
 
     if (filterType !== "all") {
@@ -374,6 +444,7 @@ export default function TeacherGradingPage() {
           (s.studentName || "").toLowerCase().includes(q) ||
           (s.assignmentTitle || "").toLowerCase().includes(q) ||
           (s.classTitle || "").toLowerCase().includes(q) ||
+          (s.courseTitle || "").toLowerCase().includes(q) ||
           (s.sessionTitle || "").toLowerCase().includes(q)
       );
     }
@@ -386,7 +457,7 @@ export default function TeacherGradingPage() {
     });
 
     return list;
-  }, [submissions, filterStatus, filterClass, filterType, searchQuery, sortByDeadline]);
+  }, [activeScopeSubmissions, deliveryTab, filterStatus, filterClass, filterType, searchQuery, sortByDeadline]);
 
   const currentQueueIndex = useMemo(
     () => (selectedSub ? filteredSubs.findIndex((s) => s.id === selectedSub.id) : -1),
@@ -493,32 +564,32 @@ export default function TeacherGradingPage() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [handleGradeSubmit, prevQueueSub, nextQueueSub, handleSelectSub]);
 
-  // Overall metrics
+  // Overall metrics (tách riêng theo tab Lớp Live vs Khóa / Lớp Record)
   const stats = useMemo(
     () => ({
-      total: submissions.length,
-      pending: submissions.filter((s) => !s.returnRequested && ["submitted", "late"].includes(s.status)).length,
-      late: submissions.filter((s) => s.status === "late").length,
-      graded: submissions.filter((s) => s.status === "graded").length,
+      total: activeScopeSubmissions.length,
+      pending: activeScopeSubmissions.filter((s) => !s.returnRequested && ["submitted", "late"].includes(s.status)).length,
+      late: activeScopeSubmissions.filter((s) => s.status === "late").length,
+      graded: activeScopeSubmissions.filter((s) => s.status === "graded").length,
       avgScore: (() => {
-        const scored = submissions.filter((s) => s.score !== null && s.score !== undefined);
+        const scored = activeScopeSubmissions.filter((s) => s.score !== null && s.score !== undefined);
         return scored.length > 0
           ? (scored.reduce((a, s) => a + Number(s.score), 0) / scored.length).toFixed(1)
           : "—";
       })(),
     }),
-    [submissions]
+    [activeScopeSubmissions]
   );
 
   return (
     <div className="min-h-full w-full overflow-x-clip p-3 sm:p-4 lg:p-5 text-slate-900 dark:text-slate-100 transition-colors">
       <div className="mx-auto max-w-[1440px] min-w-0 space-y-3.5">
 
-        {/* ================= 1. COMPACT UNIFIED TOP BAR (Chấm bài + Đăng đề & Quiz) ================= */}
+        {/* ================= 1. COMPACT UNIFIED TOP BAR (Bài tập nộp + Kiểm tra & Chấm bài) ================= */}
         <header className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between rounded-2xl border border-white/85 bg-white/92 px-3.5 py-3 shadow-xs backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/90">
           <div className="flex flex-wrap items-center gap-2 min-w-0">
             <h1 className="text-base sm:text-lg font-black tracking-tight text-[#102f63] dark:text-white">
-              Chấm bài & Đề thi
+              Bài tập nộp & Chấm điểm
             </h1>
             <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
               {stats.pending} chờ chấm
@@ -539,7 +610,7 @@ export default function TeacherGradingPage() {
               }`}
             >
               <ClipboardList className="h-3.5 w-3.5 shrink-0" />
-              <span>Chấm bài ({stats.pending})</span>
+              <span>Bài tập nộp ({livePendingCount + recordPendingCount})</span>
             </button>
             <button
               type="button"
@@ -551,23 +622,82 @@ export default function TeacherGradingPage() {
               }`}
             >
               <FileQuestion className="h-3.5 w-3.5 shrink-0" />
-              <span>Đăng đề & Quiz</span>
+              <span>Kiểm tra & Chấm bài</span>
             </button>
           </div>
         </header>
 
-        {/* ================= TAB 2: ĐĂNG ĐỀ & QUIZ (Check bài tập, quiz & tự luận Quiz) ================= */}
+        {/* ================= TAB 2: KIỂM TRA & CHẤM BÀI (Đăng đề & Check bài KT) ================= */}
         {hubTab === "quizzes" ? (
           <Suspense
             fallback={
-              <Loading loading={true} text="Đang mở Đăng đề & Quiz..." fullScreen={false} className="py-16" />
+              <Loading loading={true} text="Đang mở Kiểm tra & Chấm bài..." fullScreen={false} className="py-16" />
             }
           >
             <TeacherQuizPage embedded={true} />
           </Suspense>
         ) : (
-        /* ================= TAB 1: CHẤM BÀI TỰ LUẬN & FILE (Gọn, rõ ràng, không thừa thãi) ================= */
-        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[18.5rem_minmax(0,1fr)] min-w-0">
+        /* ================= TAB 1: BÀI TẬP NỘP (TÁCH RÕ LỚP LIVE ĐANG PHỤ TRÁCH vs LỚP RECORD) ================= */
+        <div className="space-y-3.5 min-w-0">
+          {/* Thanh chuyển đổi riêng biệt: Lớp Live đang phụ trách (ưu tiên trước) vs Khóa / Lớp Record (tab con tách riêng) */}
+          <div className="flex flex-col gap-2.5 rounded-2xl border border-white/85 bg-white/92 p-2.5 shadow-xs backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/90 sm:flex-row sm:items-center sm:justify-between">
+            <div className="inline-flex w-full sm:w-auto items-center gap-1.5 rounded-xl bg-slate-100/95 p-1 dark:bg-slate-950/90">
+              <button
+                type="button"
+                onClick={() => handleSwitchDeliveryTab("live")}
+                className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-xs font-black transition ${
+                  deliveryTab === "live"
+                    ? "bg-emerald-600 text-white shadow-sm"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+                }`}
+              >
+                <span className="relative flex h-2 w-2 shrink-0">
+                  {deliveryTab === "live" && (
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-75" />
+                  )}
+                  <span className={`relative inline-flex rounded-full h-2 w-2 ${deliveryTab === "live" ? "bg-white" : "bg-emerald-500"}`} />
+                </span>
+                <span>Lớp Live đang phụ trách</span>
+                <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
+                  deliveryTab === "live"
+                    ? "bg-white/20 text-white"
+                    : "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-300"
+                }`}>
+                  {livePendingCount > 0 ? `${livePendingCount} chờ · ` : ""}{liveSubmissions.length}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleSwitchDeliveryTab("record")}
+                className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-xs font-black transition ${
+                  deliveryTab === "record"
+                    ? "bg-violet-600 text-white shadow-sm"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+                }`}
+              >
+                <PlayCircle className="h-3.5 w-3.5 shrink-0" />
+                <span>Khóa / Lớp Record</span>
+                <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
+                  deliveryTab === "record"
+                    ? "bg-white/20 text-white"
+                    : "bg-violet-100 text-violet-700 dark:bg-violet-950/80 dark:text-violet-300"
+                }`}>
+                  {recordPendingCount > 0 ? `${recordPendingCount} chờ · ` : ""}{recordSubmissions.length}
+                </span>
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 px-1 text-xs font-semibold text-slate-500 dark:text-slate-400">
+              {deliveryTab === "live" ? (
+                <span>Đang ưu tiên hiển thị bài nộp của <b>Lớp Live đang phụ trách</b> (không trộn lớp Record).</span>
+              ) : (
+                <span>Đang xem khu vực riêng cho bài nộp thuộc <b>Khóa / Lớp Record</b>.</span>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[19.5rem_minmax(0,1fr)] min-w-0">
 
           {/* CỘT TRÁI: DANH SÁCH BÀI NỘP */}
           <aside
@@ -576,8 +706,8 @@ export default function TeacherGradingPage() {
           >
             <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-slate-800">
               <h2 className="text-xs font-black uppercase tracking-wider text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
-                <FileText className="h-3.5 w-3.5 text-blue-600" />
-                Bài nộp ({filteredSubs.length})
+                <FileText className={`h-3.5 w-3.5 ${deliveryTab === "record" ? "text-violet-600" : "text-emerald-600"}`} />
+                {deliveryTab === "record" ? "Bài nộp Record" : "Bài nộp Live"} ({filteredSubs.length})
               </h2>
               <button
                 type="button"
@@ -620,21 +750,23 @@ export default function TeacherGradingPage() {
                 type="search"
                 value={searchQuery}
                 onChange={(event) => setSearchQuery(event.target.value)}
-                placeholder="Tìm học viên, bài tập..."
+                placeholder={deliveryTab === "record" ? "Tìm học viên, khóa Record..." : "Tìm học viên, bài tập, lớp Live..."}
                 className="w-full rounded-xl border border-slate-200/90 bg-white pl-8 pr-3 py-1.5 text-xs font-semibold text-slate-800 outline-none placeholder:text-slate-400 focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
               />
             </div>
 
             <div className="mt-2 grid grid-cols-2 gap-1.5">
               <select
-                aria-label="Chọn lớp"
+                aria-label={deliveryTab === "record" ? "Chọn khóa Record" : "Chọn lớp Live"}
                 value={filterClass}
                 onChange={(event) => setFilterClass(event.target.value)}
                 className="min-w-0 w-full rounded-xl border border-slate-200/90 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
               >
-                <option value="all">Tất cả lớp</option>
-                {[...new Map(submissions.filter((sub) => sub.classId).map((sub) => [sub.classId, sub.classTitle || "Lớp học"]))].map(([classId, classTitle]) => (
-                  <option key={classId} value={classId}>{classTitle}</option>
+                <option value="all">
+                  {deliveryTab === "record" ? `Tất cả khóa Record (${classFilterOptions.length})` : `Tất cả lớp Live (${classFilterOptions.length})`}
+                </option>
+                {classFilterOptions.map((item) => (
+                  <option key={item.id} value={item.id}>{item.title}</option>
                 ))}
               </select>
 
@@ -653,24 +785,31 @@ export default function TeacherGradingPage() {
             </div>
 
             {/* Danh sách thẻ bài nộp */}
-            <div className="mt-3 max-h-[60dvh] space-y-2 overflow-y-auto pr-0.5 lg:max-h-[calc(100vh-290px)]">
+            <div className="mt-3 max-h-[60dvh] space-y-2 overflow-y-auto pr-0.5 lg:max-h-[calc(100vh-340px)]">
               {loading ? (
                 <Loading loading={true} text="Đang tải bài nộp..." fullScreen={false} className="py-10" />
               ) : filteredSubs.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/60 p-6 text-center text-xs font-semibold text-slate-500 dark:border-slate-800 dark:bg-slate-800/40 dark:text-slate-400 space-y-2">
-                  <p>Không có bài tự luận nào trong bộ lọc này.</p>
+                  <p>
+                    {deliveryTab === "live"
+                      ? "Không có bài tập nộp nào của Lớp Live trong bộ lọc này."
+                      : "Không có bài tập nộp nào của Khóa / Lớp Record trong bộ lọc này."}
+                  </p>
                   <button
                     type="button"
                     onClick={() => switchHubTab("quizzes")}
                     className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-blue-700"
                   >
-                    <FileQuestion className="h-3.5 w-3.5" /> Mở Đăng đề & Quiz
+                    <FileQuestion className="h-3.5 w-3.5" /> Mở Kiểm tra & Chấm bài
                   </button>
                 </div>
               ) : (
                 filteredSubs.map((sub) => {
                   const selected = selectedSub?.id === sub.id;
                   const typeBadge = getTypeBadge(sub.assignmentType);
+                  const scopeLabel = deliveryTab === "record"
+                    ? (sub.courseTitle || sub.classTitle || "Khóa Record")
+                    : (sub.classTitle || "Lớp Live");
                   return (
                     <button
                       key={sub.id}
@@ -678,7 +817,9 @@ export default function TeacherGradingPage() {
                       onClick={() => handleSelectSub(sub, { openMobileDetail: true })}
                       className={`w-full rounded-xl border p-2.5 text-left transition ${
                         selected
-                          ? "border-blue-400 bg-blue-50/80 ring-1 ring-blue-500/30 dark:border-blue-600 dark:bg-blue-950/40"
+                          ? deliveryTab === "record"
+                            ? "border-violet-400 bg-violet-50/80 ring-1 ring-violet-500/30 dark:border-violet-600 dark:bg-violet-950/40"
+                            : "border-blue-400 bg-blue-50/80 ring-1 ring-blue-500/30 dark:border-blue-600 dark:bg-blue-950/40"
                           : "border-slate-200/70 bg-white hover:border-blue-200 dark:border-slate-800 dark:bg-slate-800/50 dark:hover:bg-slate-800"
                       }`}
                     >
@@ -707,6 +848,11 @@ export default function TeacherGradingPage() {
                           </div>
                           <p className="mt-0.5 truncate text-[11px] font-semibold text-slate-600 dark:text-slate-300">
                             {sub.assignmentTitle}
+                          </p>
+                          <p className={`mt-0.5 truncate text-[10px] font-bold ${
+                            deliveryTab === "record" ? "text-violet-600 dark:text-violet-300" : "text-emerald-700 dark:text-emerald-400"
+                          }`}>
+                            {scopeLabel}
                           </p>
                           <div className="mt-1 flex items-center justify-between text-[10px] text-slate-400">
                             <span className={`px-1.5 py-0.2 rounded border font-semibold ${typeBadge.cls}`}>
@@ -1263,6 +1409,7 @@ export default function TeacherGradingPage() {
               </>
             )}
           </section>
+          </div>
         </div>
         )}
       </div>
