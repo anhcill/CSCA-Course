@@ -903,3 +903,198 @@ test("internal full payroll edit updates session overrides, class rates, visibil
   });
   assert.equal(afterReset.summary.accruedSalary, 1250000); // 650k + 600k
 });
+
+test("per-class salary settlements stay 100% isolated between finished paid class and new unpaid class", async (t) => {
+  const db = new PGlite();
+  t.after(() => db.close());
+
+  await db.exec(`
+    CREATE TABLE users (
+      id BIGSERIAL PRIMARY KEY,
+      username VARCHAR(100) NOT NULL,
+      email VARCHAR(255) NOT NULL,
+      avatar_url TEXT,
+      role VARCHAR(30) NOT NULL DEFAULT 'creator',
+      hourly_rate NUMERIC(12, 2) NOT NULL DEFAULT 0,
+      salary_visible_to_teacher BOOLEAN NOT NULL DEFAULT FALSE,
+      salary_visibility_updated_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE student_profiles (user_id BIGINT PRIMARY KEY, full_name VARCHAR(255));
+    CREATE TABLE courses (id BIGSERIAL PRIMARY KEY, title VARCHAR(255), name VARCHAR(255));
+    CREATE TABLE live_classes (
+      id BIGSERIAL PRIMARY KEY,
+      course_id BIGINT REFERENCES courses(id),
+      title VARCHAR(255) NOT NULL,
+      instructor_id BIGINT REFERENCES users(id),
+      status VARCHAR(50) NOT NULL DEFAULT 'active',
+      hourly_rate_override NUMERIC(12, 2),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE class_teachers (
+      id BIGSERIAL PRIMARY KEY,
+      live_class_id BIGINT NOT NULL REFERENCES live_classes(id),
+      teacher_id BIGINT NOT NULL REFERENCES users(id),
+      teaching_role VARCHAR(30) NOT NULL DEFAULT 'lead',
+      status VARCHAR(30) NOT NULL DEFAULT 'active',
+      hourly_rate_override NUMERIC(12, 2),
+      UNIQUE (live_class_id, teacher_id)
+    );
+    CREATE TABLE class_sessions (
+      id BIGSERIAL PRIMARY KEY,
+      live_class_id BIGINT NOT NULL REFERENCES live_classes(id),
+      title VARCHAR(255) NOT NULL,
+      start_time TIMESTAMPTZ NOT NULL,
+      end_time TIMESTAMPTZ NOT NULL,
+      status VARCHAR(50) NOT NULL DEFAULT 'ended',
+      duration_hours NUMERIC(4, 2),
+      is_payable BOOLEAN NOT NULL DEFAULT TRUE
+    );
+    CREATE TABLE teacher_salary_settlements (
+      id BIGSERIAL PRIMARY KEY,
+      teacher_id BIGINT NOT NULL REFERENCES users(id),
+      live_class_id BIGINT REFERENCES live_classes(id) ON DELETE CASCADE,
+      period VARCHAR(40) NOT NULL DEFAULT 'all',
+      bonus_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+      deduction_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+      paid_amount NUMERIC(14, 2) NOT NULL DEFAULT 0,
+      advance_applied_amount NUMERIC(14, 2) NOT NULL DEFAULT 0,
+      remaining_amount NUMERIC(14, 2) NOT NULL DEFAULT 0,
+      payment_status VARCHAR(50) NOT NULL DEFAULT 'pending',
+      notes TEXT NOT NULL DEFAULT '',
+      paid_at TIMESTAMPTZ,
+      proof_url TEXT,
+      proof_file_name VARCHAR(300),
+      last_payment_reference VARCHAR(120),
+      source_system VARCHAR(50),
+      source_updated_at TIMESTAMPTZ,
+      settled_by BIGINT,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE (teacher_id, period)
+    );
+    CREATE TABLE teacher_salary_payments (
+      id BIGSERIAL PRIMARY KEY,
+      teacher_id BIGINT NOT NULL REFERENCES users(id),
+      live_class_id BIGINT REFERENCES live_classes(id) ON DELETE SET NULL,
+      external_payment_id VARCHAR(80),
+      period VARCHAR(40) NOT NULL DEFAULT 'all',
+      cash_amount NUMERIC(14, 2) NOT NULL DEFAULT 0,
+      advance_applied_amount NUMERIC(14, 2) NOT NULL DEFAULT 0,
+      total_settled_amount NUMERIC(14, 2) NOT NULL DEFAULT 0,
+      bonus_amount NUMERIC(14, 2) NOT NULL DEFAULT 0,
+      deduction_amount NUMERIC(14, 2) NOT NULL DEFAULT 0,
+      remaining_after NUMERIC(14, 2) NOT NULL DEFAULT 0,
+      payment_status VARCHAR(50) NOT NULL DEFAULT 'paid',
+      payment_method VARCHAR(50),
+      transfer_reference VARCHAR(120),
+      receipt_code VARCHAR(50),
+      notes TEXT,
+      proof_url TEXT,
+      proof_file_name VARCHAR(300),
+      paid_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE audit_events (
+      id BIGSERIAL PRIMARY KEY,
+      actor_id BIGINT,
+      action VARCHAR(100),
+      entity_type VARCHAR(100),
+      entity_id BIGINT,
+      before_state JSONB,
+      after_state JSONB,
+      metadata JSONB,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+  `);
+
+  const { rows: [teacher] } = await db.query(
+    "INSERT INTO users (username, email, role, hourly_rate) VALUES ('quangsang', 'quangsang@csca.vn', 'creator', 200000) RETURNING id",
+  );
+  await db.query("INSERT INTO student_profiles (user_id, full_name) VALUES ($1, 'Lê Bá Quang Sang')", [teacher.id]);
+  const { rows: [course] } = await db.query("INSERT INTO courses (title, name) VALUES ('CSCA Live', 'CSCA Live') RETURNING id");
+
+  const { rows: [decClass] } = await db.query(
+    "INSERT INTO live_classes (course_id, title, instructor_id, status) VALUES ($1, 'Lớp Tháng 12', $2, 'completed') RETURNING id",
+    [course.id, teacher.id],
+  );
+  const { rows: [janClass] } = await db.query(
+    "INSERT INTO live_classes (course_id, title, instructor_id, status) VALUES ($1, 'Lớp Tháng 1 (Mới)', $2, 'active') RETURNING id",
+    [course.id, teacher.id],
+  );
+
+  // Lớp Tháng 12: 2 buổi x 2h x 200k = 800k
+  await db.query(
+    `INSERT INTO class_sessions (live_class_id, title, start_time, end_time, status, duration_hours) VALUES
+       ($1, 'Buổi 1 T12', '2026-12-01T12:00:00Z', '2026-12-01T14:00:00Z', 'ended', 2),
+       ($1, 'Buổi 2 T12', '2026-12-03T12:00:00Z', '2026-12-03T14:00:00Z', 'ended', 2)`,
+    [decClass.id],
+  );
+  // Lớp Tháng 1: 1 buổi đã dạy x 2h x 200k = 400k + 1 buổi sắp tới
+  await db.query(
+    `INSERT INTO class_sessions (live_class_id, title, start_time, end_time, status, duration_hours) VALUES
+       ($1, 'Buổi 1 T1', '2026-12-02T12:00:00Z', '2026-12-02T14:00:00Z', 'ended', 2),
+       ($1, 'Buổi 2 T1', '2099-01-10T12:00:00Z', '2099-01-10T14:00:00Z', 'scheduled', 2)`,
+    [janClass.id],
+  );
+
+  // Pay Lớp Tháng 12 completely (800k + 100k bonus = 900k)
+  await updateTeacherSalarySettlement({
+    teacherId: teacher.id,
+    classId: decClass.id,
+    bonusAmount: 100000,
+    deductionAmount: 0,
+    recordPaymentAmount: 900000,
+    transferReference: "VCB-T12-FULL",
+    notes: "Tất toán xong Lớp Tháng 12",
+    db,
+  });
+
+  const detail = await getTeacherSalaryDetail(teacher.id, db);
+  assert.equal(detail.classes.length, 2);
+
+  const decDetail = detail.classes.find((c) => Number(c.classId) === Number(decClass.id));
+  const janDetail = detail.classes.find((c) => Number(c.classId) === Number(janClass.id));
+
+  // Dec class is PAID & cleared
+  assert.equal(decDetail.accruedSalary, 800000);
+  assert.equal(decDetail.bonusAmount, 100000);
+  assert.equal(decDetail.netAccruedSalary, 900000);
+  assert.equal(decDetail.paidAmount, 900000);
+  assert.equal(decDetail.remainingAmount, 0);
+  assert.equal(decDetail.paymentStatus, "paid");
+  assert.equal(decDetail.paymentHistory.length, 1);
+  assert.equal(decDetail.paymentHistory[0].transferReference, "VCB-T12-FULL");
+
+  // Jan class is completely untouched & unpaid
+  assert.equal(janDetail.accruedSalary, 400000);
+  assert.equal(janDetail.bonusAmount, 0);
+  assert.equal(janDetail.netAccruedSalary, 400000);
+  assert.equal(janDetail.paidAmount, 0);
+  assert.equal(janDetail.remainingAmount, 400000);
+  assert.equal(janDetail.paymentStatus, "pending");
+  assert.equal(janDetail.paymentHistory.length, 0);
+
+  // Teacher summary separates paid vs unpaid classes clearly
+  assert.equal(detail.summary.paidClassesCount, 1);
+  assert.equal(detail.summary.unpaidClassesCount, 1);
+  assert.equal(detail.summary.paidClassesTotalAmount, 900000);
+  assert.equal(detail.summary.unpaidClassesRemainingAmount, 400000);
+
+  // Admin overview exposes flat classPayrolls & separated classKpis
+  const overview = await getAllTeachersSalaryOverview(db, {});
+  assert.equal(overview.classPayrolls.length, 2);
+  assert.equal(overview.classKpis.paidClassesCount, 1);
+  assert.equal(overview.classKpis.unpaidClassesCount, 1);
+  assert.equal(overview.classKpis.totalPaidClassesAmount, 900000);
+  assert.equal(overview.classKpis.totalUnpaidRemainingDebt, 400000);
+  assert.equal(overview.teachers[0].classes.length, 2);
+  assert.equal(overview.teachers[0].unpaidClassesRemainingAmount, 400000);
+  assert.equal(overview.teachers[0].paidClassesTotalAmount, 900000);
+
+  // Single-class export filters strictly to Jan class
+  const janExport = await getTeacherAttendancePayrollExportData({ teacherId: teacher.id, classId: janClass.id }, db);
+  assert.equal(janExport.classSummaries.length, 1);
+  assert.equal(janExport.classSummaries[0].classId, Number(janClass.id));
+  assert.equal(janExport.classSummaries[0].remainingAmount, 400000);
+  assert.equal(janExport.sessions.length, 2);
+});

@@ -174,6 +174,54 @@ export const bulkUpdateTeacherSalaryVisibility = async ({
 
 const VALID_SETTLEMENT_STATUSES = ["pending", "processing", "partial", "paid", "hold"];
 
+export const parseClassIdFromPeriod = (period) => {
+  if (typeof period !== "string") return null;
+  const match = /^class:(\d+)$/.exec(period.trim());
+  if (!match) return null;
+  const num = Number(match[1]);
+  return Number.isSafeInteger(num) && num > 0 ? num : null;
+};
+
+export const buildClassSettlementPeriod = (classId) => `class:${Number(classId)}`;
+
+export const resolveSettlementScope = ({ classId = null, liveClassId = null, period = "all", sourceSystem = null } = {}) => {
+  const rawClassId = classId ?? liveClassId ?? null;
+  if (rawClassId !== null && rawClassId !== undefined && rawClassId !== "") {
+    const parsed = Number(rawClassId);
+    if (!Number.isSafeInteger(parsed) || parsed <= 0) {
+      throw new Error("INVALID_CLASS_ID");
+    }
+    return {
+      liveClassId: parsed,
+      targetPeriod: buildClassSettlementPeriod(parsed),
+    };
+  }
+  const fromPeriod = parseClassIdFromPeriod(period);
+  if (fromPeriod) {
+    return {
+      liveClassId: fromPeriod,
+      targetPeriod: buildClassSettlementPeriod(fromPeriod),
+    };
+  }
+  return {
+    liveClassId: null,
+    targetPeriod: sourceSystem === "internal_management" ? "all" : (period || "all"),
+  };
+};
+
+const hasSettlementHasMeaningfulData = (row) => {
+  if (!row) return false;
+  return (
+    Number(row.bonus_amount || 0) > 0
+    || Number(row.deduction_amount || 0) > 0
+    || Number(row.paid_amount || 0) > 0
+    || Number(row.advance_applied_amount || 0) > 0
+    || (row.payment_status && row.payment_status !== "pending")
+    || Boolean(String(row.notes || "").trim())
+    || Boolean(row.proof_url)
+  );
+};
+
 const computeEffectiveSettlement = ({
   accruedSalary = 0,
   bonusAmount = 0,
@@ -222,31 +270,35 @@ const computeEffectiveSettlement = ({
   };
 };
 
-const serializePaymentHistoryRow = (row) => ({
-  id: Number(row.id),
-  teacherId: Number(row.teacher_id),
-  externalPaymentId: row.external_payment_id || null,
-  period: row.period || "all",
-  cashAmount: Math.round(Number(row.cash_amount || 0)),
-  advanceAppliedAmount: Math.round(Number(row.advance_applied_amount || 0)),
-  totalSettledAmount: Math.round(Number(row.total_settled_amount || 0)),
-  bonusAmount: Math.round(Number(row.bonus_amount || 0)),
-  deductionAmount: Math.round(Number(row.deduction_amount || 0)),
-  remainingAfter: Math.round(Number(row.remaining_after || 0)),
-  paymentStatus: row.payment_status || "paid",
-  paymentMethod: row.payment_method || null,
-  transferReference: row.transfer_reference || null,
-  receiptCode: row.receipt_code || null,
-  notes: row.notes || "",
-  proofUrl: row.proof_url || null,
-  proofFileName: row.proof_file_name || null,
-  paidAt: row.paid_at || row.created_at || null,
-});
+const serializePaymentHistoryRow = (row) => {
+  const classId = row.live_class_id ? Number(row.live_class_id) : parseClassIdFromPeriod(row.period);
+  return {
+    id: Number(row.id),
+    teacherId: Number(row.teacher_id),
+    classId: classId || null,
+    externalPaymentId: row.external_payment_id || null,
+    period: row.period || "all",
+    cashAmount: Math.round(Number(row.cash_amount || 0)),
+    advanceAppliedAmount: Math.round(Number(row.advance_applied_amount || 0)),
+    totalSettledAmount: Math.round(Number(row.total_settled_amount || 0)),
+    bonusAmount: Math.round(Number(row.bonus_amount || 0)),
+    deductionAmount: Math.round(Number(row.deduction_amount || 0)),
+    remainingAfter: Math.round(Number(row.remaining_after || 0)),
+    paymentStatus: row.payment_status || "paid",
+    paymentMethod: row.payment_method || null,
+    transferReference: row.transfer_reference || null,
+    receiptCode: row.receipt_code || null,
+    notes: row.notes || "",
+    proofUrl: row.proof_url || null,
+    proofFileName: row.proof_file_name || null,
+    paidAt: row.paid_at || row.created_at || null,
+  };
+};
 
 const fetchTeacherPaymentHistory = async (teacherId, db = { query: defaultQuery }) => {
   try {
     const res = await db.query(
-      `SELECT id, teacher_id, external_payment_id, period, cash_amount, advance_applied_amount,
+      `SELECT id, teacher_id, live_class_id, external_payment_id, period, cash_amount, advance_applied_amount,
               total_settled_amount, bonus_amount, deduction_amount, remaining_after, payment_status,
               payment_method, transfer_reference, receipt_code, notes, proof_url, proof_file_name,
               paid_at, created_at
@@ -257,7 +309,21 @@ const fetchTeacherPaymentHistory = async (teacherId, db = { query: defaultQuery 
     );
     return res.rows.map(serializePaymentHistoryRow);
   } catch {
-    return [];
+    try {
+      const legacyRes = await db.query(
+        `SELECT id, teacher_id, external_payment_id, period, cash_amount, advance_applied_amount,
+                total_settled_amount, bonus_amount, deduction_amount, remaining_after, payment_status,
+                payment_method, transfer_reference, receipt_code, notes, proof_url, proof_file_name,
+                paid_at, created_at
+         FROM teacher_salary_payments
+         WHERE teacher_id = $1
+         ORDER BY paid_at DESC, id DESC`,
+        [teacherId],
+      );
+      return legacyRes.rows.map(serializePaymentHistoryRow);
+    } catch {
+      return [];
+    }
   }
 };
 
@@ -359,7 +425,7 @@ export const getTeacherSalaryDetail = async (teacherId, db = { query: defaultQue
 
   // Get active classes taught by this teacher
   const classesResult = await db.query(
-    `SELECT lc.id, lc.title, lc.course_id,
+    `SELECT lc.id, lc.title, lc.course_id, lc.status AS class_status, lc.created_at AS class_created_at,
             lc.hourly_rate_override AS class_rate_override,
             COALESCE(c.title, c.name) AS course_title,
             ct.hourly_rate_override AS teacher_class_rate_override,
@@ -413,33 +479,68 @@ export const getTeacherSalaryDetail = async (teacherId, db = { query: defaultQue
     }
   }
 
-  // Get settlement record if any
-  let settlement = null;
+  // Load ALL settlement records for this teacher (per-class + optional legacy 'all')
+  let allSettlementRows = [];
   try {
     const settlementResult = await db.query(
-      `SELECT bonus_amount, deduction_amount, paid_amount, advance_applied_amount, remaining_amount,
-              payment_status, notes, paid_at, proof_url, proof_file_name, last_payment_reference,
-              source_system, source_updated_at, settled_by, updated_at
+      `SELECT period, live_class_id, bonus_amount, deduction_amount, paid_amount, advance_applied_amount,
+              remaining_amount, payment_status, notes, paid_at, proof_url, proof_file_name,
+              last_payment_reference, source_system, source_updated_at, settled_by, updated_at
        FROM teacher_salary_settlements
-       WHERE teacher_id = $1 AND period = 'all'`,
+       WHERE teacher_id = $1`,
       [teacherId],
     );
-    settlement = settlementResult.rows[0] || null;
+    allSettlementRows = settlementResult.rows || [];
   } catch {
     try {
-      const legacyResult = await db.query(
-        `SELECT bonus_amount, deduction_amount, payment_status, notes, paid_at, settled_by, updated_at
+      const noClassColRes = await db.query(
+        `SELECT period, NULL::bigint AS live_class_id, bonus_amount, deduction_amount, paid_amount,
+                advance_applied_amount, remaining_amount, payment_status, notes, paid_at, proof_url,
+                proof_file_name, last_payment_reference, source_system, source_updated_at, settled_by, updated_at
          FROM teacher_salary_settlements
-         WHERE teacher_id = $1 AND period = 'all'`,
+         WHERE teacher_id = $1`,
         [teacherId],
       );
-      settlement = legacyResult.rows[0] || null;
+      allSettlementRows = noClassColRes.rows || [];
     } catch {
-      settlement = null;
+      try {
+        const legacyResult = await db.query(
+          `SELECT period, NULL::bigint AS live_class_id, bonus_amount, deduction_amount,
+                  payment_status, notes, paid_at, settled_by, updated_at
+           FROM teacher_salary_settlements
+           WHERE teacher_id = $1`,
+          [teacherId],
+        );
+        allSettlementRows = legacyResult.rows || [];
+      } catch {
+        allSettlementRows = [];
+      }
+    }
+  }
+
+  const classSettlementByClassId = new Map();
+  let settlement = null; // legacy 'all' settlement row (unassigned to any specific class)
+  for (const row of allSettlementRows) {
+    const rowClassId = row.live_class_id ? Number(row.live_class_id) : parseClassIdFromPeriod(row.period);
+    if (rowClassId) {
+      classSettlementByClassId.set(String(rowClassId), row);
+    } else if (row.period === "all") {
+      settlement = row;
     }
   }
 
   const paymentHistory = await fetchTeacherPaymentHistory(teacherId, db);
+  const classPaymentsByClassId = new Map();
+  const unassignedPaymentHistory = [];
+  for (const pay of paymentHistory) {
+    if (pay.classId) {
+      const key = String(pay.classId);
+      if (!classPaymentsByClassId.has(key)) classPaymentsByClassId.set(key, []);
+      classPaymentsByClassId.get(key).push(pay);
+    } else {
+      unassignedPaymentHistory.push(pay);
+    }
+  }
 
   // Load optional facial enrollment & per-session face attendance records (Cách 1)
   let faceEnrollment = null;
@@ -512,8 +613,26 @@ export const getTeacherSalaryDetail = async (teacherId, db = { query: defaultQue
     let classTotalHours = 0;
     let classAccruedSalary = 0;
     let classProjectedSalary = 0;
+    let classAttendancePending = 0;
+    let classLateCount = 0;
+    let classEarlyLeaveCount = 0;
+    let firstSessionAt = null;
+    let lastSessionAt = null;
 
     const sessions = await Promise.all(rawSessions.map(async (session, index) => {
+      if (session.start_time) {
+        const sMs = new Date(session.start_time).getTime();
+        if (Number.isFinite(sMs)) {
+          if (!firstSessionAt || sMs < new Date(firstSessionAt).getTime()) firstSessionAt = session.start_time;
+        }
+      }
+      const endCandidate = session.end_time || session.start_time;
+      if (endCandidate) {
+        const eMs = new Date(endCandidate).getTime();
+        if (Number.isFinite(eMs)) {
+          if (!lastSessionAt || eMs > new Date(lastSessionAt).getTime()) lastSessionAt = endCandidate;
+        }
+      }
       const durationHours = calculateSessionDurationHours(session.start_time, session.end_time, session.duration_hours);
       const timeCompleted = isSessionCompleted(session);
       const isLive = session.status === "live";
@@ -546,9 +665,18 @@ export const getTeacherSalaryDetail = async (teacherId, db = { query: defaultQue
 
       const lateMinutes = Number(attRow?.late_minutes || 0);
       const earlyLeaveMinutes = Number(attRow?.early_leave_minutes || 0);
-      if (isAttendancePending) attendancePendingSessions += 1;
-      if (attRow?.check_in_status === "late" || lateMinutes > 0) lateSessionsCount += 1;
-      if (attRow?.check_out_status === "early_leave" || earlyLeaveMinutes > 0) earlyLeaveSessionsCount += 1;
+      if (isAttendancePending) {
+        attendancePendingSessions += 1;
+        classAttendancePending += 1;
+      }
+      if (attRow?.check_in_status === "late" || lateMinutes > 0) {
+        lateSessionsCount += 1;
+        classLateCount += 1;
+      }
+      if (attRow?.check_out_status === "early_leave" || earlyLeaveMinutes > 0) {
+        earlyLeaveSessionsCount += 1;
+        classEarlyLeaveCount += 1;
+      }
 
       const resolved = resolveSessionSalaryOverride(
         salaryOverrideBySessionId.get(String(session.id)) || null,
@@ -634,6 +762,41 @@ export const getTeacherSalaryDetail = async (teacherId, db = { query: defaultQue
     const progressPct = totalSessions > 0 ? Math.round((classCompletedSessions / totalSessions) * 100) : 0;
     const avgDurationHours = totalSessions > 0 ? Number((classTotalHours / totalSessions).toFixed(1)) : 2.0;
 
+    const clsSettlementRow = classSettlementByClassId.get(String(cls.id)) || null;
+    const clsPayments = classPaymentsByClassId.get(String(cls.id)) || [];
+    const clsEffective = computeEffectiveSettlement({
+      accruedSalary: classAccruedSalary,
+      bonusAmount: clsSettlementRow?.bonus_amount || 0,
+      deductionAmount: clsSettlementRow?.deduction_amount || 0,
+      rawStatus: clsSettlementRow?.payment_status || "pending",
+      rawPaidAmount: clsSettlementRow?.paid_amount,
+      rawAdvanceApplied: clsSettlementRow?.advance_applied_amount || 0,
+    });
+    const clsProofUrl = clsSettlementRow?.proof_url || clsPayments.find((p) => p.proofUrl)?.proofUrl || null;
+    const clsProofFileName = clsSettlementRow?.proof_file_name || clsPayments.find((p) => p.proofFileName)?.proofFileName || null;
+    const clsSettlementObj = {
+      classId: Number(cls.id),
+      period: buildClassSettlementPeriod(cls.id),
+      accruedSalary: Math.round(classAccruedSalary),
+      bonusAmount: clsEffective.bonusAmount,
+      deductionAmount: clsEffective.deductionAmount,
+      netAccruedSalary: clsEffective.netAccruedSalary,
+      paidAmount: clsEffective.paidAmount,
+      advanceAppliedAmount: clsEffective.advanceAppliedAmount,
+      remainingAmount: clsEffective.remainingAmount,
+      paymentStatus: clsEffective.paymentStatus,
+      isCleared: clsEffective.isCleared,
+      notes: clsSettlementRow?.notes || "",
+      paidAt: clsSettlementRow?.paid_at || null,
+      proofUrl: clsProofUrl,
+      proofFileName: clsProofFileName,
+      lastPaymentReference: clsSettlementRow?.last_payment_reference || null,
+      sourceSystem: clsSettlementRow?.source_system || null,
+      sourceUpdatedAt: clsSettlementRow?.source_updated_at || null,
+      settledBy: clsSettlementRow?.settled_by || null,
+      updatedAt: clsSettlementRow?.updated_at || null,
+    };
+
     totalScheduledSessions += totalSessions;
     totalCompletedSessions += classCompletedSessions;
     totalCompletedHours += classCompletedHours;
@@ -646,6 +809,10 @@ export const getTeacherSalaryDetail = async (teacherId, db = { query: defaultQue
       code: `LIVE-${cls.id}`,
       title: cls.title,
       courseTitle: cls.course_title || "Khóa học trực tuyến",
+      classStatus: cls.class_status || "active",
+      createdAt: cls.class_created_at || null,
+      firstSessionAt,
+      lastSessionAt,
       teachingRole: cls.teaching_role || "lead",
       effectiveHourlyRate: effectiveRate,
       teacherClassRateOverride: cls.teacher_class_rate_override ? Number(cls.teacher_class_rate_override) : null,
@@ -654,12 +821,29 @@ export const getTeacherSalaryDetail = async (teacherId, db = { query: defaultQue
       totalSessions,
       completedSessions: classCompletedSessions,
       remainingSessions,
+      attendancePendingSessions: classAttendancePending,
+      lateSessionsCount: classLateCount,
+      earlyLeaveSessionsCount: classEarlyLeaveCount,
       avgDurationHours,
       completedHours: Number(classCompletedHours.toFixed(1)),
       totalHours: Number(classTotalHours.toFixed(1)),
-      accruedSalary: classAccruedSalary,
-      projectedSalary: classProjectedSalary,
+      accruedSalary: Math.round(classAccruedSalary),
+      projectedSalary: Math.round(classProjectedSalary),
       progressPct,
+      bonusAmount: clsEffective.bonusAmount,
+      deductionAmount: clsEffective.deductionAmount,
+      netAccruedSalary: clsEffective.netAccruedSalary,
+      paidAmount: clsEffective.paidAmount,
+      advanceAppliedAmount: clsEffective.advanceAppliedAmount,
+      remainingAmount: clsEffective.remainingAmount,
+      paymentStatus: clsEffective.paymentStatus,
+      isCleared: clsEffective.isCleared,
+      paymentNotes: clsSettlementObj.notes,
+      paidAt: clsSettlementObj.paidAt,
+      proofUrl: clsProofUrl,
+      proofFileName: clsProofFileName,
+      settlement: clsSettlementObj,
+      paymentHistory: clsPayments,
       sessions,
     };
   }));
@@ -669,18 +853,103 @@ export const getTeacherSalaryDetail = async (teacherId, db = { query: defaultQue
     ? Math.round((totalCompletedSessions / totalScheduledSessions) * 100)
     : 0;
 
-  const effectiveSettlement = computeEffectiveSettlement({
-    accruedSalary: totalAccruedSalary,
-    bonusAmount: settlement?.bonus_amount || 0,
-    deductionAmount: settlement?.deduction_amount || 0,
-    rawStatus: settlement?.payment_status || "pending",
-    rawPaidAmount: settlement?.paid_amount,
-    rawAdvanceApplied: settlement?.advance_applied_amount || 0,
-  });
-  const notes = settlement?.notes || "";
-  const paidAt = settlement?.paid_at || null;
-  const proofUrl = settlement?.proof_url || paymentHistory.find((p) => p.proofUrl)?.proofUrl || null;
-  const proofFileName = settlement?.proof_file_name || paymentHistory.find((p) => p.proofFileName)?.proofFileName || null;
+  const hasPerClassSettlements = classSettlementByClassId.size > 0;
+  const hasLegacyUnassignedSettlement = hasSettlementHasMeaningfulData(settlement);
+
+  const paidClassesCount = classes.filter((c) => c.paymentStatus === "paid" && Number(c.remainingAmount || 0) === 0).length;
+  const partialClassesCount = classes.filter((c) => c.paymentStatus === "partial").length;
+  const unpaidClassesCount = classes.length - paidClassesCount;
+  const unpaidClassesRemainingAmount = classes
+    .filter((c) => !(c.paymentStatus === "paid" && Number(c.remainingAmount || 0) === 0))
+    .reduce((sum, c) => sum + Number(c.remainingAmount || 0), 0);
+  const paidClassesTotalAmount = classes
+    .filter((c) => c.paymentStatus === "paid" && Number(c.remainingAmount || 0) === 0)
+    .reduce((sum, c) => sum + Number(c.paidAmount || 0), 0);
+
+  let effectiveSettlement;
+  let notes;
+  let paidAt;
+  let proofUrl;
+  let proofFileName;
+
+  if (hasPerClassSettlements) {
+    const classBonusSum = classes.reduce((s, c) => s + Number(c.bonusAmount || 0), 0);
+    const classDedSum = classes.reduce((s, c) => s + Number(c.deductionAmount || 0), 0);
+    const classNetSum = classes.reduce((s, c) => s + Number(c.netAccruedSalary || 0), 0);
+    const classPaidSum = classes.reduce((s, c) => s + Number(c.paidAmount || 0), 0);
+    const classAdvSum = classes.reduce((s, c) => s + Number(c.advanceAppliedAmount || 0), 0);
+    const classRemSum = classes.reduce((s, c) => s + Number(c.remainingAmount || 0), 0);
+
+    const legacyBonus = hasLegacyUnassignedSettlement ? Math.max(0, Math.round(Number(settlement?.bonus_amount || 0))) : 0;
+    const legacyDed = hasLegacyUnassignedSettlement ? Math.max(0, Math.round(Number(settlement?.deduction_amount || 0))) : 0;
+    const legacyPaid = hasLegacyUnassignedSettlement ? Math.max(0, Math.round(Number(settlement?.paid_amount || 0))) : 0;
+    const legacyAdv = hasLegacyUnassignedSettlement ? Math.max(0, Math.round(Number(settlement?.advance_applied_amount || 0))) : 0;
+
+    const totalBonus = classBonusSum + legacyBonus;
+    const totalDed = classDedSum + legacyDed;
+    const totalNet = Math.max(0, classNetSum + legacyBonus - legacyDed);
+    const totalPaid = classPaidSum + legacyPaid;
+    const totalRemaining = Math.max(0, classRemSum + Math.max(0, legacyBonus - legacyDed - legacyPaid));
+
+    let aggStatus = "pending";
+    if (classes.length > 0 && unpaidClassesCount === 0 && totalRemaining === 0) {
+      aggStatus = "paid";
+    } else if (classes.some((c) => c.paymentStatus === "hold")) {
+      aggStatus = "hold";
+    } else if (totalPaid > 0 && totalRemaining > 0) {
+      aggStatus = "partial";
+    } else if (classes.some((c) => c.paymentStatus === "processing")) {
+      aggStatus = "processing";
+    }
+
+    effectiveSettlement = {
+      bonusAmount: totalBonus,
+      deductionAmount: totalDed,
+      netAccruedSalary: totalNet,
+      paidAmount: totalPaid,
+      advanceAppliedAmount: classAdvSum + legacyAdv,
+      remainingAmount: totalRemaining,
+      paymentStatus: aggStatus,
+      isCleared: aggStatus === "paid",
+    };
+    const latestPaidClass = classes
+      .filter((c) => c.paidAt)
+      .sort((a, b) => new Date(b.paidAt).getTime() - new Date(a.paidAt).getTime())[0];
+    notes = settlement?.notes || "";
+    paidAt = latestPaidClass?.paidAt || settlement?.paid_at || null;
+    proofUrl = latestPaidClass?.proofUrl || settlement?.proof_url || paymentHistory.find((p) => p.proofUrl)?.proofUrl || null;
+    proofFileName = latestPaidClass?.proofFileName || settlement?.proof_file_name || paymentHistory.find((p) => p.proofFileName)?.proofFileName || null;
+  } else {
+    effectiveSettlement = computeEffectiveSettlement({
+      accruedSalary: totalAccruedSalary,
+      bonusAmount: settlement?.bonus_amount || 0,
+      deductionAmount: settlement?.deduction_amount || 0,
+      rawStatus: settlement?.payment_status || "pending",
+      rawPaidAmount: settlement?.paid_amount,
+      rawAdvanceApplied: settlement?.advance_applied_amount || 0,
+    });
+    notes = settlement?.notes || "";
+    paidAt = settlement?.paid_at || null;
+    proofUrl = settlement?.proof_url || paymentHistory.find((p) => p.proofUrl)?.proofUrl || null;
+    proofFileName = settlement?.proof_file_name || paymentHistory.find((p) => p.proofFileName)?.proofFileName || null;
+  }
+
+  const legacySettlementObj = hasLegacyUnassignedSettlement
+    ? {
+        period: "all",
+        bonusAmount: Math.max(0, Math.round(Number(settlement?.bonus_amount || 0))),
+        deductionAmount: Math.max(0, Math.round(Number(settlement?.deduction_amount || 0))),
+        paidAmount: Math.max(0, Math.round(Number(settlement?.paid_amount || 0))),
+        advanceAppliedAmount: Math.max(0, Math.round(Number(settlement?.advance_applied_amount || 0))),
+        remainingAmount: Math.max(0, Math.round(Number(settlement?.remaining_amount || 0))),
+        paymentStatus: settlement?.payment_status || "pending",
+        notes: settlement?.notes || "",
+        paidAt: settlement?.paid_at || null,
+        proofUrl: settlement?.proof_url || null,
+        proofFileName: settlement?.proof_file_name || null,
+        updatedAt: settlement?.updated_at || null,
+      }
+    : null;
 
   return {
     teacher: {
@@ -715,9 +984,18 @@ export const getTeacherSalaryDetail = async (teacherId, db = { query: defaultQue
       settledBy: settlement?.settled_by || null,
       updatedAt: settlement?.updated_at || null,
     },
+    legacySettlement: legacySettlementObj,
+    unassignedPaymentHistory,
     summary: {
       hourlyRate: teacherHourlyRate,
       totalClasses: classes.length,
+      paidClassesCount,
+      unpaidClassesCount,
+      partialClassesCount,
+      unpaidClassesRemainingAmount: Math.round(unpaidClassesRemainingAmount),
+      paidClassesTotalAmount: Math.round(paidClassesTotalAmount),
+      hasPerClassSettlements,
+      hasLegacyUnassignedSettlement,
       totalSessions: totalScheduledSessions,
       completedSessions: totalCompletedSessions,
       remainingSessions: totalRemainingSessions,
@@ -740,8 +1018,8 @@ export const getTeacherSalaryDetail = async (teacherId, db = { query: defaultQue
       projectedSalary: Math.round(totalProjectedSalary),
       progressPct: overallProgressPct,
       formulaNote: faceEnrollment?.status === "approved"
-        ? "Thực nhận = (Số buổi đủ chấm công Ra/Vào hoặc Admin duyệt × Số giờ/buổi × Đơn giá) + Thưởng - Khấu trừ"
-        : "Thực nhận = (Số buổi đã dạy × Số giờ/buổi × Mức lương theo giờ) + Thưởng - Khấu trừ",
+        ? "Thực nhận mỗi lớp = (Số buổi đủ chấm công Ra/Vào hoặc Admin duyệt × Số giờ/buổi × Đơn giá lớp) + Thưởng lớp - Khấu trừ lớp"
+        : "Thực nhận mỗi lớp = (Số buổi đã dạy × Số giờ/buổi × Đơn giá lớp) + Thưởng lớp - Khấu trừ lớp",
     },
     paymentHistory,
     classes,
@@ -934,27 +1212,211 @@ export const getAllTeachersSalaryOverview = async (
 
   const result = await db.query(sql, params);
 
+  const teacherIds = result.rows.map((r) => Number(r.id));
   const paymentsByTeacherId = new Map();
-  if (hasPaymentsTable && result.rows.length > 0) {
+  const paymentsByTeacherClassKey = new Map();
+  if (hasPaymentsTable && teacherIds.length > 0) {
     try {
-      const teacherIds = result.rows.map((r) => Number(r.id));
-      const payRes = await db.query(
-        `SELECT id, teacher_id, external_payment_id, period, cash_amount, advance_applied_amount,
-                total_settled_amount, bonus_amount, deduction_amount, remaining_after, payment_status,
-                payment_method, transfer_reference, receipt_code, notes, proof_url, proof_file_name,
-                paid_at, created_at
-         FROM teacher_salary_payments
-         WHERE teacher_id = ANY($1::bigint[])
-         ORDER BY paid_at DESC, id DESC`,
-        [teacherIds],
-      );
+      let payRes;
+      try {
+        payRes = await db.query(
+          `SELECT id, teacher_id, live_class_id, external_payment_id, period, cash_amount, advance_applied_amount,
+                  total_settled_amount, bonus_amount, deduction_amount, remaining_after, payment_status,
+                  payment_method, transfer_reference, receipt_code, notes, proof_url, proof_file_name,
+                  paid_at, created_at
+           FROM teacher_salary_payments
+           WHERE teacher_id = ANY($1::bigint[])
+           ORDER BY paid_at DESC, id DESC`,
+          [teacherIds],
+        );
+      } catch {
+        payRes = await db.query(
+          `SELECT id, teacher_id, NULL::bigint AS live_class_id, external_payment_id, period, cash_amount, advance_applied_amount,
+                  total_settled_amount, bonus_amount, deduction_amount, remaining_after, payment_status,
+                  payment_method, transfer_reference, receipt_code, notes, proof_url, proof_file_name,
+                  paid_at, created_at
+           FROM teacher_salary_payments
+           WHERE teacher_id = ANY($1::bigint[])
+           ORDER BY paid_at DESC, id DESC`,
+          [teacherIds],
+        );
+      }
       for (const pRow of payRes.rows) {
-        const key = String(pRow.teacher_id);
-        if (!paymentsByTeacherId.has(key)) paymentsByTeacherId.set(key, []);
-        paymentsByTeacherId.get(key).push(serializePaymentHistoryRow(pRow));
+        const serialized = serializePaymentHistoryRow(pRow);
+        const tKey = String(pRow.teacher_id);
+        if (!paymentsByTeacherId.has(tKey)) paymentsByTeacherId.set(tKey, []);
+        paymentsByTeacherId.get(tKey).push(serialized);
+        if (serialized.classId) {
+          const tcKey = `${tKey}:${serialized.classId}`;
+          if (!paymentsByTeacherClassKey.has(tcKey)) paymentsByTeacherClassKey.set(tcKey, []);
+          paymentsByTeacherClassKey.get(tcKey).push(serialized);
+        }
       }
     } catch {
       // Ignore if payment ledger table is absent
+    }
+  }
+
+  // Load per-class settlements for all matched teachers
+  const classSettlementByKey = new Map();
+  const teachersWithPerClassSettlement = new Set();
+  if (hasSettlementTable && teacherIds.length > 0) {
+    try {
+      let clsSetRes;
+      try {
+        clsSetRes = await db.query(
+          `SELECT teacher_id, period, live_class_id, bonus_amount, deduction_amount,
+                  ${hasSettlementLedgerCols ? "paid_amount::numeric(14,2) AS paid_amount," : "NULL::numeric(14,2) AS paid_amount,"}
+                  ${hasSettlementLedgerCols ? "COALESCE(advance_applied_amount, 0)::numeric(14,2) AS advance_applied_amount," : "0::numeric(14,2) AS advance_applied_amount,"}
+                  ${hasSettlementLedgerCols ? "proof_url, proof_file_name, last_payment_reference, source_system," : "NULL::text AS proof_url, NULL::text AS proof_file_name, NULL::text AS last_payment_reference, NULL::text AS source_system,"}
+                  COALESCE(payment_status, 'pending') AS payment_status,
+                  notes, paid_at, updated_at
+           FROM teacher_salary_settlements
+           WHERE teacher_id = ANY($1::bigint[])
+             AND (live_class_id IS NOT NULL OR period LIKE 'class:%')`,
+          [teacherIds],
+        );
+      } catch {
+        clsSetRes = await db.query(
+          `SELECT teacher_id, period, NULL::bigint AS live_class_id, bonus_amount, deduction_amount,
+                  ${hasSettlementLedgerCols ? "paid_amount::numeric(14,2) AS paid_amount," : "NULL::numeric(14,2) AS paid_amount,"}
+                  ${hasSettlementLedgerCols ? "COALESCE(advance_applied_amount, 0)::numeric(14,2) AS advance_applied_amount," : "0::numeric(14,2) AS advance_applied_amount,"}
+                  ${hasSettlementLedgerCols ? "proof_url, proof_file_name, last_payment_reference, source_system," : "NULL::text AS proof_url, NULL::text AS proof_file_name, NULL::text AS last_payment_reference, NULL::text AS source_system,"}
+                  COALESCE(payment_status, 'pending') AS payment_status,
+                  notes, paid_at, updated_at
+           FROM teacher_salary_settlements
+           WHERE teacher_id = ANY($1::bigint[])
+             AND period LIKE 'class:%'`,
+          [teacherIds],
+        );
+      }
+      for (const sRow of clsSetRes.rows) {
+        const cId = sRow.live_class_id ? Number(sRow.live_class_id) : parseClassIdFromPeriod(sRow.period);
+        if (!cId) continue;
+        classSettlementByKey.set(`${sRow.teacher_id}:${cId}`, sRow);
+        teachersWithPerClassSettlement.add(String(sRow.teacher_id));
+      }
+    } catch {
+      // Ignore if settlements table does not support per-class query
+    }
+  }
+
+  // Load separated per-class stats for all matched teachers in one SQL query
+  const classesByTeacherId = new Map();
+  if (teacherIds.length > 0) {
+    try {
+      const classStatsSql = `
+        SELECT u.id AS teacher_id,
+               lc.id AS class_id,
+               lc.title AS class_title,
+               lc.status AS class_status,
+               lc.created_at AS class_created_at,
+               COALESCE(c.title, c.name, 'Khóa học trực tuyến') AS course_title,
+               COALESCE(ct_rate.teaching_role, 'lead') AS teaching_role,
+               COALESCE(ct_rate.hourly_rate_override, lc.hourly_rate_override, u.hourly_rate, 0)::numeric(12,2) AS effective_hourly_rate,
+               ct_rate.hourly_rate_override AS teacher_class_rate_override,
+               lc.hourly_rate_override AS class_rate_override,
+               COALESCE(u.hourly_rate, 0)::numeric(12,2) AS teacher_base_rate,
+               MIN(cs.start_time) FILTER (WHERE cs.status <> 'cancelled') AS first_session_at,
+               MAX(COALESCE(cs.end_time, cs.start_time)) FILTER (WHERE cs.status <> 'cancelled') AS last_session_at,
+               COUNT(cs.id) FILTER (WHERE cs.status <> 'cancelled' AND ${effectiveIsPayableCond})::int AS total_sessions,
+               COUNT(cs.id) FILTER (WHERE ${payableCompletedCond})::int AS completed_sessions,
+               COUNT(cs.id) FILTER (WHERE ${attendancePendingCond})::int AS attendance_pending_sessions,
+               COUNT(cs.id) FILTER (WHERE cs.status <> 'cancelled' AND (tsa.check_in_status = 'late' OR COALESCE(tsa.late_minutes, 0) > 0))::int AS late_sessions_count,
+               COUNT(cs.id) FILTER (WHERE cs.status <> 'cancelled' AND (tsa.check_out_status = 'early_leave' OR COALESCE(tsa.early_leave_minutes, 0) > 0))::int AS early_leave_sessions_count,
+               COALESCE(SUM(${durationExpr}) FILTER (WHERE ${payableCompletedCond}), 0)::numeric(10,2) AS completed_hours,
+               COALESCE(SUM(${durationExpr}) FILTER (WHERE cs.status <> 'cancelled' AND ${effectiveIsPayableCond}), 0)::numeric(10,2) AS total_hours,
+               COALESCE(SUM(${sessionAmountExpr}) FILTER (WHERE ${payableCompletedCond}), 0)::numeric(14,2) AS accrued_salary_exact,
+               COALESCE(SUM(${sessionAmountExpr}) FILTER (WHERE cs.status <> 'cancelled' AND ${effectiveIsPayableCond}), 0)::numeric(14,2) AS projected_salary_exact
+        FROM users u
+        ${faceEnrollmentJoin}
+        JOIN live_classes lc ON lc.status <> 'cancelled'
+        LEFT JOIN courses c ON c.id = lc.course_id
+        LEFT JOIN class_teachers ct_rate
+          ON ct_rate.live_class_id = lc.id AND ct_rate.teacher_id = u.id
+          AND ct_rate.status = 'active' AND ct_rate.teaching_role IN ('lead', 'co_teacher')
+        LEFT JOIN class_sessions cs ON cs.live_class_id = lc.id
+        ${faceAttendanceJoin}
+        ${sessionOverrideJoin}
+        WHERE u.id = ANY($1::bigint[])
+          AND (
+            (lc.instructor_id = u.id AND NOT EXISTS (
+              SELECT 1 FROM class_teachers mapping
+              WHERE mapping.live_class_id = lc.id AND mapping.teacher_id = u.id
+            )) OR ct_rate.id IS NOT NULL
+          )
+        GROUP BY u.id, lc.id, lc.title, lc.status, lc.created_at, c.title, c.name,
+                 ct_rate.teaching_role, ct_rate.hourly_rate_override, lc.hourly_rate_override, u.hourly_rate
+        ORDER BY lc.created_at DESC, lc.id DESC
+      `;
+      const clsRes = await db.query(classStatsSql, [teacherIds]);
+      for (const cRow of clsRes.rows) {
+        const tKey = String(cRow.teacher_id);
+        const tcKey = `${tKey}:${cRow.class_id}`;
+        const clsSet = classSettlementByKey.get(tcKey) || null;
+        const clsPays = paymentsByTeacherClassKey.get(tcKey) || [];
+        const cAccrued = Math.round(Number(cRow.accrued_salary_exact || 0));
+        const cProjected = Math.round(Number(cRow.projected_salary_exact || 0));
+        const cTotSess = Number(cRow.total_sessions || 0);
+        const cCompSess = Number(cRow.completed_sessions || 0);
+        const cCompHrs = Number(cRow.completed_hours || 0);
+        const cTotHrs = Number(cRow.total_hours || 0);
+        const effRate = Number(cRow.effective_hourly_rate || 0);
+        const baseRate = Number(cRow.teacher_base_rate || 0);
+        const clsEff = computeEffectiveSettlement({
+          accruedSalary: cAccrued,
+          bonusAmount: clsSet?.bonus_amount || 0,
+          deductionAmount: clsSet?.deduction_amount || 0,
+          rawStatus: clsSet?.payment_status || "pending",
+          rawPaidAmount: clsSet?.paid_amount,
+          rawAdvanceApplied: clsSet?.advance_applied_amount || 0,
+        });
+        const item = {
+          classId: Number(cRow.class_id),
+          code: `LIVE-${cRow.class_id}`,
+          title: cRow.class_title,
+          courseTitle: cRow.course_title || "Khóa học trực tuyến",
+          classStatus: cRow.class_status || "active",
+          createdAt: cRow.class_created_at || null,
+          firstSessionAt: cRow.first_session_at || null,
+          lastSessionAt: cRow.last_session_at || null,
+          teachingRole: cRow.teaching_role || "lead",
+          effectiveHourlyRate: effRate,
+          teacherClassRateOverride: cRow.teacher_class_rate_override !== null && cRow.teacher_class_rate_override !== undefined
+            ? Number(cRow.teacher_class_rate_override) : null,
+          classRateOverride: cRow.class_rate_override !== null && cRow.class_rate_override !== undefined
+            ? Number(cRow.class_rate_override) : null,
+          hasCustomRate: effRate !== baseRate,
+          totalSessions: cTotSess,
+          completedSessions: cCompSess,
+          remainingSessions: Math.max(0, cTotSess - cCompSess),
+          attendancePendingSessions: Number(cRow.attendance_pending_sessions || 0),
+          lateSessionsCount: Number(cRow.late_sessions_count || 0),
+          earlyLeaveSessionsCount: Number(cRow.early_leave_sessions_count || 0),
+          completedHours: Number(cCompHrs.toFixed(1)),
+          totalHours: Number(cTotHrs.toFixed(1)),
+          progressPct: cTotSess > 0 ? Math.round((cCompSess / cTotSess) * 100) : 0,
+          accruedSalary: cAccrued,
+          projectedSalary: cProjected,
+          bonusAmount: clsEff.bonusAmount,
+          deductionAmount: clsEff.deductionAmount,
+          netAccruedSalary: clsEff.netAccruedSalary,
+          paidAmount: clsEff.paidAmount,
+          advanceAppliedAmount: clsEff.advanceAppliedAmount,
+          remainingAmount: clsEff.remainingAmount,
+          isCleared: clsEff.isCleared,
+          paymentStatus: clsEff.paymentStatus,
+          paymentNotes: clsSet?.notes || "",
+          paidAt: clsSet?.paid_at || null,
+          proofUrl: clsSet?.proof_url || clsPays.find((p) => p.proofUrl)?.proofUrl || null,
+          proofFileName: clsSet?.proof_file_name || clsPays.find((p) => p.proofFileName)?.proofFileName || null,
+          paymentsCount: clsPays.length,
+        };
+        if (!classesByTeacherId.has(tKey)) classesByTeacherId.set(tKey, []);
+        classesByTeacherId.get(tKey).push(item);
+      }
+    } catch {
+      // Graceful fallback if optional columns/tables missing in unit test
     }
   }
 
@@ -976,6 +1438,8 @@ export const getAllTeachersSalaryOverview = async (
   let salaryVisibleCount = 0;
   let nonAdminTeachersCount = 0;
 
+  const allClassPayrolls = [];
+
   const allTeachers = result.rows.map((row) => {
     const rate = Number(row.hourly_rate || 0);
     const compHours = Number(row.completed_hours || 0);
@@ -987,16 +1451,66 @@ export const getAllTeachersSalaryOverview = async (
     const earlyCount = Number(row.early_leave_sessions_count || 0);
     const rawStatus = row.payment_status || "pending";
     const salaryVisibleToTeacher = Boolean(row.salary_visible_to_teacher);
+    const teacherClasses = classesByTeacherId.get(String(row.id)) || [];
+    const hasPerClassSettlements = teachersWithPerClassSettlement.has(String(row.id));
+    const hasLegacyUnassignedSettlement = hasSettlementHasMeaningfulData(row);
 
     const accruedSalary = Math.round(Number(row.accrued_salary_exact ?? compHours * rate));
-    const effective = computeEffectiveSettlement({
-      accruedSalary,
-      bonusAmount: row.bonus_amount || 0,
-      deductionAmount: row.deduction_amount || 0,
-      rawStatus,
-      rawPaidAmount: row.paid_amount,
-      rawAdvanceApplied: row.advance_applied_amount || 0,
-    });
+    const paidClassesCount = teacherClasses.filter((c) => c.paymentStatus === "paid" && Number(c.remainingAmount || 0) === 0).length;
+    const partialClassesCount = teacherClasses.filter((c) => c.paymentStatus === "partial").length;
+    const unpaidClassesCount = teacherClasses.length - paidClassesCount;
+    const unpaidClassesRemainingAmount = teacherClasses
+      .filter((c) => !(c.paymentStatus === "paid" && Number(c.remainingAmount || 0) === 0))
+      .reduce((sum, c) => sum + Number(c.remainingAmount || 0), 0);
+    const paidClassesTotalAmount = teacherClasses
+      .filter((c) => c.paymentStatus === "paid" && Number(c.remainingAmount || 0) === 0)
+      .reduce((sum, c) => sum + Number(c.paidAmount || 0), 0);
+
+    let effective;
+    if (hasPerClassSettlements) {
+      const classBonusSum = teacherClasses.reduce((s, c) => s + Number(c.bonusAmount || 0), 0);
+      const classDedSum = teacherClasses.reduce((s, c) => s + Number(c.deductionAmount || 0), 0);
+      const classNetSum = teacherClasses.reduce((s, c) => s + Number(c.netAccruedSalary || 0), 0);
+      const classPaidSum = teacherClasses.reduce((s, c) => s + Number(c.paidAmount || 0), 0);
+      const classAdvSum = teacherClasses.reduce((s, c) => s + Number(c.advanceAppliedAmount || 0), 0);
+      const classRemSum = teacherClasses.reduce((s, c) => s + Number(c.remainingAmount || 0), 0);
+      const legacyBonus = hasLegacyUnassignedSettlement ? Math.max(0, Math.round(Number(row.bonus_amount || 0))) : 0;
+      const legacyDed = hasLegacyUnassignedSettlement ? Math.max(0, Math.round(Number(row.deduction_amount || 0))) : 0;
+      const legacyPaid = hasLegacyUnassignedSettlement ? Math.max(0, Math.round(Number(row.paid_amount || 0))) : 0;
+      const legacyAdv = hasLegacyUnassignedSettlement ? Math.max(0, Math.round(Number(row.advance_applied_amount || 0))) : 0;
+      const totalPaid = classPaidSum + legacyPaid;
+      const totalRemaining = Math.max(0, classRemSum + Math.max(0, legacyBonus - legacyDed - legacyPaid));
+      let aggStatus = "pending";
+      if (teacherClasses.length > 0 && unpaidClassesCount === 0 && totalRemaining === 0) {
+        aggStatus = "paid";
+      } else if (teacherClasses.some((c) => c.paymentStatus === "hold")) {
+        aggStatus = "hold";
+      } else if (totalPaid > 0 && totalRemaining > 0) {
+        aggStatus = "partial";
+      } else if (teacherClasses.some((c) => c.paymentStatus === "processing")) {
+        aggStatus = "processing";
+      }
+      effective = {
+        bonusAmount: classBonusSum + legacyBonus,
+        deductionAmount: classDedSum + legacyDed,
+        netAccruedSalary: Math.max(0, classNetSum + legacyBonus - legacyDed),
+        paidAmount: totalPaid,
+        advanceAppliedAmount: classAdvSum + legacyAdv,
+        remainingAmount: totalRemaining,
+        paymentStatus: aggStatus,
+        isCleared: aggStatus === "paid",
+      };
+    } else {
+      effective = computeEffectiveSettlement({
+        accruedSalary,
+        bonusAmount: row.bonus_amount || 0,
+        deductionAmount: row.deduction_amount || 0,
+        rawStatus,
+        rawPaidAmount: row.paid_amount,
+        rawAdvanceApplied: row.advance_applied_amount || 0,
+      });
+    }
+
     const bonus = effective.bonusAmount;
     const deduction = effective.deductionAmount;
     const netAccruedSalary = effective.netAccruedSalary;
@@ -1004,6 +1518,20 @@ export const getAllTeachersSalaryOverview = async (
     const projectedSalary = Math.round(Number(row.projected_salary_exact ?? totHours * rate));
     const progressPct = totSessions > 0 ? Math.round((compSessions / totSessions) * 100) : 0;
     const teacherPayments = paymentsByTeacherId.get(String(row.id)) || [];
+
+    for (const clsItem of teacherClasses) {
+      allClassPayrolls.push({
+        ...clsItem,
+        teacherId: Number(row.id),
+        teacherName: row.full_name || row.username,
+        teacherUsername: row.username,
+        teacherEmail: row.email,
+        teacherAvatarUrl: row.avatar_url,
+        teacherRole: row.role,
+        teacherBaseHourlyRate: rate,
+        salaryVisibleToTeacher,
+      });
+    }
 
     if (rate > 0) assignedHourlyRateCount += 1;
     if (pStatus === "paid") paidCount += 1;
@@ -1039,6 +1567,14 @@ export const getAllTeachersSalaryOverview = async (
       salaryVisibleToTeacher,
       salaryVisibilityUpdatedAt: row.salary_visibility_updated_at || null,
       classesCount: Number(row.classes_count || 0),
+      paidClassesCount,
+      unpaidClassesCount,
+      partialClassesCount,
+      unpaidClassesRemainingAmount: Math.round(unpaidClassesRemainingAmount),
+      paidClassesTotalAmount: Math.round(paidClassesTotalAmount),
+      hasPerClassSettlements,
+      hasLegacyUnassignedSettlement,
+      classes: teacherClasses,
       totalSessions: totSessions,
       completedSessions: compSessions,
       attendancePendingSessions: attPending,
@@ -1076,6 +1612,42 @@ export const getAllTeachersSalaryOverview = async (
     return t.paymentStatus === paymentStatus;
   });
 
+  const classPayrolls = allClassPayrolls
+    .filter((cp) => {
+      if (!paymentStatus || paymentStatus === "all") return true;
+      if (paymentStatus === "unpaid") return cp.paymentStatus !== "paid" || cp.remainingAmount > 0;
+      return cp.paymentStatus === paymentStatus;
+    })
+    .sort((a, b) => {
+      const aUnpaid = a.paymentStatus !== "paid" || a.remainingAmount > 0 ? 0 : 1;
+      const bUnpaid = b.paymentStatus !== "paid" || b.remainingAmount > 0 ? 0 : 1;
+      if (aUnpaid !== bUnpaid) return aUnpaid - bUnpaid;
+      const tA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+      const tB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+      return tB - tA || b.classId - a.classId;
+    });
+
+  const classKpis = {
+    totalClassPayrollsCount: allClassPayrolls.length,
+    unpaidClassesCount: allClassPayrolls.filter((c) => c.paymentStatus !== "paid" || c.remainingAmount > 0).length,
+    paidClassesCount: allClassPayrolls.filter((c) => c.paymentStatus === "paid" && c.remainingAmount === 0).length,
+    partialClassesCount: allClassPayrolls.filter((c) => c.paymentStatus === "partial").length,
+    pendingClassesCount: allClassPayrolls.filter((c) => c.paymentStatus === "pending").length,
+    totalUnpaidRemainingDebt: Math.round(
+      allClassPayrolls
+        .filter((c) => c.paymentStatus !== "paid" || c.remainingAmount > 0)
+        .reduce((sum, c) => sum + Number(c.remainingAmount || 0), 0),
+    ),
+    totalPaidClassesAmount: Math.round(
+      allClassPayrolls
+        .filter((c) => c.paymentStatus === "paid" && c.remainingAmount === 0)
+        .reduce((sum, c) => sum + Number(c.paidAmount || 0), 0),
+    ),
+    totalClassAccruedSalary: Math.round(
+      allClassPayrolls.reduce((sum, c) => sum + Number(c.accruedSalary || 0), 0),
+    ),
+  };
+
   return {
     kpis: {
       totalTeachersCount,
@@ -1097,7 +1669,9 @@ export const getAllTeachersSalaryOverview = async (
       partialCount,
       pendingCount,
     },
+    classKpis,
     teachers,
+    classPayrolls,
   };
 };
 
@@ -1668,15 +2242,23 @@ export const updateSessionSalaryParameters = async ({
 
 /**
  * Updates or upserts a teacher's settlement adjustments, notes, payment totals, and payout history.
+ * Supports per-class settlements via `classId` (stored as `period = 'class:<id>'` + `live_class_id`)
+ * so finished/paid classes stay 100% separated from newly opened classes.
  */
 export const updateTeacherSalarySettlement = async ({
   teacherId,
+  classId = null,
+  liveClassId = null,
   period = "all",
   bonusAmount,
   deductionAmount,
   paidAmount,
   advanceAppliedAmount,
   remainingAmount,
+  recordPaymentAmount = null,
+  paymentMethod = null,
+  transferReference = null,
+  receiptCode = null,
   paymentStatus = "pending",
   notes,
   paidAt,
@@ -1692,26 +2274,49 @@ export const updateTeacherSalarySettlement = async ({
   const tId = Number(teacherId);
   if (!Number.isFinite(tId) || tId <= 0) throw new Error("INVALID_TEACHER_ID");
 
-  // Settlement rows synchronized from InternalManagement always map to canonical 'all'
-  // so Web Admin & Teacher views read the exact latest balances/adjustments immediately.
-  const targetPeriod = sourceSystem === "internal_management" ? "all" : (period || "all");
+  const { liveClassId: resolvedClassId, targetPeriod } = resolveSettlementScope({
+    classId,
+    liveClassId,
+    period,
+    sourceSystem,
+  });
+
+  if (resolvedClassId) {
+    const clsCheck = await db.query("SELECT id FROM live_classes WHERE id = $1", [resolvedClassId]);
+    if (!clsCheck.rows.length) throw new Error("CLASS_NOT_FOUND");
+  }
+
   const requestedStatus = VALID_SETTLEMENT_STATUSES.includes(paymentStatus) ? paymentStatus : "pending";
 
   let hasLedgerCols = false;
   let hasPaymentsTable = false;
+  let hasSettlementClassCol = false;
+  let hasPaymentClassCol = false;
   try {
     const schemaCheck = await db.query(
       `SELECT to_regclass('public.teacher_salary_payments') AS payments_tbl,
               EXISTS (
                 SELECT 1 FROM information_schema.columns
                 WHERE table_schema = 'public' AND table_name = 'teacher_salary_settlements' AND column_name = 'paid_amount'
-              ) AS has_ledger_cols`,
+              ) AS has_ledger_cols,
+              EXISTS (
+                SELECT 1 FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = 'teacher_salary_settlements' AND column_name = 'live_class_id'
+              ) AS has_settlement_class_col,
+              EXISTS (
+                SELECT 1 FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = 'teacher_salary_payments' AND column_name = 'live_class_id'
+              ) AS has_payment_class_col`,
     );
     hasLedgerCols = Boolean(schemaCheck.rows[0]?.has_ledger_cols);
     hasPaymentsTable = Boolean(schemaCheck.rows[0]?.payments_tbl);
+    hasSettlementClassCol = Boolean(schemaCheck.rows[0]?.has_settlement_class_col);
+    hasPaymentClassCol = Boolean(schemaCheck.rows[0]?.has_payment_class_col);
   } catch {
     hasLedgerCols = false;
     hasPaymentsTable = false;
+    hasSettlementClassCol = false;
+    hasPaymentClassCol = false;
   }
 
   let existing = null;
@@ -1731,42 +2336,114 @@ export const updateTeacherSalarySettlement = async ({
         return { ...existing, staleIgnored: true };
       }
     }
+  } else {
+    try {
+      const existingRes = await db.query(
+        `SELECT bonus_amount, deduction_amount, payment_status, notes, paid_at
+         FROM teacher_salary_settlements
+         WHERE teacher_id = $1 AND period = $2`,
+        [tId, targetPeriod],
+      );
+      existing = existingRes.rows[0] || null;
+    } catch {
+      existing = null;
+    }
   }
 
   const numBonus = bonusAmount !== undefined
-    ? Math.max(0, Number(bonusAmount) || 0)
-    : Number(existing?.bonus_amount || 0);
+    ? Math.max(0, Math.round(Number(bonusAmount) || 0))
+    : Math.max(0, Math.round(Number(existing?.bonus_amount || 0)));
   const numDeduction = deductionAmount !== undefined
-    ? Math.max(0, Number(deductionAmount) || 0)
-    : Number(existing?.deduction_amount || 0);
+    ? Math.max(0, Math.round(Number(deductionAmount) || 0))
+    : Math.max(0, Math.round(Number(existing?.deduction_amount || 0)));
   const finalNotes = notes !== undefined
     ? String(notes || "").trim()
     : String(existing?.notes || "");
-  const finalPaidAmount = paidAmount !== undefined
-    ? Math.max(0, Number(paidAmount) || 0)
-    : Number(existing?.paid_amount || 0);
   const finalAdvanceApplied = advanceAppliedAmount !== undefined
-    ? Math.max(0, Number(advanceAppliedAmount) || 0)
-    : Number(existing?.advance_applied_amount || 0);
-  const finalRemaining = remainingAmount !== undefined
-    ? Math.max(0, Number(remainingAmount) || 0)
-    : Math.max(0, Number(existing?.remaining_amount || 0));
+    ? Math.max(0, Math.round(Number(advanceAppliedAmount) || 0))
+    : Math.max(0, Math.round(Number(existing?.advance_applied_amount || 0)));
 
+  const extraPayment = recordPaymentAmount !== null && recordPaymentAmount !== undefined && recordPaymentAmount !== ""
+    ? Math.max(0, Math.round(Number(recordPaymentAmount) || 0))
+    : 0;
+
+  let classAccruedSalary = null;
+  if (resolvedClassId) {
+    try {
+      const detail = await getTeacherSalaryDetail(tId, db);
+      const matchedCls = (detail?.classes || []).find((c) => Number(c.classId) === resolvedClassId);
+      if (matchedCls) classAccruedSalary = Math.max(0, Math.round(Number(matchedCls.accruedSalary || 0)));
+    } catch {
+      classAccruedSalary = null;
+    }
+  }
+
+  const prevPaidAmount = Math.max(0, Math.round(Number(existing?.paid_amount || 0)));
+  let finalPaidAmount;
+  let finalRemaining;
   let finalStatus = requestedStatus;
-  if (finalStatus !== "hold") {
-    if (paidAmount !== undefined && remainingAmount !== undefined) {
-      if (finalPaidAmount > 0 && finalRemaining > 0) finalStatus = "partial";
-      else if (finalRemaining === 0 && (finalPaidAmount > 0 || finalStatus === "paid")) finalStatus = "paid";
-    } else if (finalPaidAmount > 0 && finalRemaining > 0 && finalStatus === "pending") {
-      finalStatus = "partial";
+
+  if (resolvedClassId && classAccruedSalary !== null) {
+    const classNetTotal = Math.max(0, classAccruedSalary + numBonus - numDeduction);
+    if (extraPayment > 0) {
+      finalPaidAmount = prevPaidAmount + extraPayment;
+      finalRemaining = Math.max(0, classNetTotal - finalPaidAmount);
+      if (finalStatus !== "hold") {
+        finalStatus = finalRemaining === 0 ? "paid" : "partial";
+      }
+    } else if (paidAmount !== undefined && paidAmount !== null && paidAmount !== "") {
+      finalPaidAmount = Math.max(0, Math.round(Number(paidAmount) || 0));
+      finalRemaining = remainingAmount !== undefined && remainingAmount !== null
+        ? Math.max(0, Math.round(Number(remainingAmount) || 0))
+        : Math.max(0, classNetTotal - finalPaidAmount);
+      if (finalStatus !== "hold") {
+        if (finalPaidAmount > 0 && finalRemaining > 0) finalStatus = "partial";
+        else if (finalRemaining === 0 && (finalPaidAmount > 0 || finalStatus === "paid")) finalStatus = "paid";
+        else if (finalPaidAmount === 0 && finalStatus === "paid") {
+          finalPaidAmount = classNetTotal;
+          finalRemaining = 0;
+        }
+      }
+    } else if (requestedStatus === "paid") {
+      finalPaidAmount = classNetTotal;
+      finalRemaining = 0;
+      finalStatus = "paid";
+    } else {
+      finalPaidAmount = requestedStatus === "pending" && paidAmount === undefined ? prevPaidAmount : prevPaidAmount;
+      finalRemaining = remainingAmount !== undefined && remainingAmount !== null
+        ? Math.max(0, Math.round(Number(remainingAmount) || 0))
+        : Math.max(0, classNetTotal - finalPaidAmount);
+      if (finalStatus !== "hold" && finalPaidAmount > 0 && finalRemaining > 0 && finalStatus === "pending") {
+        finalStatus = "partial";
+      }
+    }
+  } else {
+    finalPaidAmount = extraPayment > 0
+      ? prevPaidAmount + extraPayment
+      : (paidAmount !== undefined
+        ? Math.max(0, Math.round(Number(paidAmount) || 0))
+        : prevPaidAmount);
+    finalRemaining = remainingAmount !== undefined
+      ? Math.max(0, Math.round(Number(remainingAmount) || 0))
+      : Math.max(0, Math.round(Number(existing?.remaining_amount || 0)) - extraPayment);
+
+    if (finalStatus !== "hold") {
+      if (paidAmount !== undefined && remainingAmount !== undefined) {
+        if (finalPaidAmount > 0 && finalRemaining > 0) finalStatus = "partial";
+        else if (finalRemaining === 0 && (finalPaidAmount > 0 || finalStatus === "paid")) finalStatus = "paid";
+      } else if (finalPaidAmount > 0 && finalRemaining > 0 && finalStatus === "pending") {
+        finalStatus = "partial";
+      }
     }
   }
 
   const finalPaidAt = paidAt !== undefined
     ? (paidAt ? new Date(paidAt) : null)
-    : ((finalStatus === "paid" || finalStatus === "partial")
-      ? (existing?.paid_at ? new Date(existing.paid_at) : new Date())
-      : (finalStatus === "pending" && finalPaidAmount === 0 ? null : (existing?.paid_at ? new Date(existing.paid_at) : null)));
+    : (extraPayment > 0
+      ? new Date()
+      : ((finalStatus === "paid" || finalStatus === "partial")
+        ? (existing?.paid_at ? new Date(existing.paid_at) : new Date())
+        : (finalStatus === "pending" && finalPaidAmount === 0 ? null : (existing?.paid_at ? new Date(existing.paid_at) : null))));
 
   const finalProofUrl = proofUrl !== undefined
     ? (proofUrl || null)
@@ -1776,53 +2453,99 @@ export const updateTeacherSalarySettlement = async ({
     : (existing?.proof_file_name || paymentEvent?.proofFileName || null);
   const finalRef = lastPaymentReference !== undefined
     ? (lastPaymentReference || null)
-    : (existing?.last_payment_reference || paymentEvent?.transferReference || paymentEvent?.receiptCode || null);
+    : (transferReference || receiptCode || existing?.last_payment_reference || paymentEvent?.transferReference || paymentEvent?.receiptCode || null);
   const effectiveSourceUpdatedAt = sourceUpdatedAt ? new Date(sourceUpdatedAt) : new Date();
 
   const result = hasLedgerCols
-    ? await db.query(
-      `INSERT INTO teacher_salary_settlements (
-         teacher_id, period, bonus_amount, deduction_amount, paid_amount, advance_applied_amount,
-         remaining_amount, payment_status, notes, paid_at, proof_url, proof_file_name,
-         last_payment_reference, source_system, source_updated_at, settled_by, updated_at
-       )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, NOW())
-       ON CONFLICT (teacher_id, period) DO UPDATE SET
-         bonus_amount = EXCLUDED.bonus_amount,
-         deduction_amount = EXCLUDED.deduction_amount,
-         paid_amount = EXCLUDED.paid_amount,
-         advance_applied_amount = EXCLUDED.advance_applied_amount,
-         remaining_amount = EXCLUDED.remaining_amount,
-         payment_status = EXCLUDED.payment_status,
-         notes = EXCLUDED.notes,
-         paid_at = EXCLUDED.paid_at,
-         proof_url = COALESCE(EXCLUDED.proof_url, teacher_salary_settlements.proof_url),
-         proof_file_name = COALESCE(EXCLUDED.proof_file_name, teacher_salary_settlements.proof_file_name),
-         last_payment_reference = COALESCE(EXCLUDED.last_payment_reference, teacher_salary_settlements.last_payment_reference),
-         source_system = COALESCE(EXCLUDED.source_system, teacher_salary_settlements.source_system),
-         source_updated_at = EXCLUDED.source_updated_at,
-         settled_by = EXCLUDED.settled_by,
-         updated_at = NOW()
-       RETURNING *`,
-      [
-        tId,
-        targetPeriod,
-        numBonus,
-        numDeduction,
-        finalPaidAmount,
-        finalAdvanceApplied,
-        finalRemaining,
-        finalStatus,
-        finalNotes,
-        finalPaidAt,
-        finalProofUrl,
-        finalProofFileName,
-        finalRef,
-        sourceSystem,
-        effectiveSourceUpdatedAt,
-        actorId || null,
-      ],
-    )
+    ? (hasSettlementClassCol
+      ? await db.query(
+        `INSERT INTO teacher_salary_settlements (
+           teacher_id, live_class_id, period, bonus_amount, deduction_amount, paid_amount, advance_applied_amount,
+           remaining_amount, payment_status, notes, paid_at, proof_url, proof_file_name,
+           last_payment_reference, source_system, source_updated_at, settled_by, updated_at
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, NOW())
+         ON CONFLICT (teacher_id, period) DO UPDATE SET
+           live_class_id = COALESCE(EXCLUDED.live_class_id, teacher_salary_settlements.live_class_id),
+           bonus_amount = EXCLUDED.bonus_amount,
+           deduction_amount = EXCLUDED.deduction_amount,
+           paid_amount = EXCLUDED.paid_amount,
+           advance_applied_amount = EXCLUDED.advance_applied_amount,
+           remaining_amount = EXCLUDED.remaining_amount,
+           payment_status = EXCLUDED.payment_status,
+           notes = EXCLUDED.notes,
+           paid_at = EXCLUDED.paid_at,
+           proof_url = COALESCE(EXCLUDED.proof_url, teacher_salary_settlements.proof_url),
+           proof_file_name = COALESCE(EXCLUDED.proof_file_name, teacher_salary_settlements.proof_file_name),
+           last_payment_reference = COALESCE(EXCLUDED.last_payment_reference, teacher_salary_settlements.last_payment_reference),
+           source_system = COALESCE(EXCLUDED.source_system, teacher_salary_settlements.source_system),
+           source_updated_at = EXCLUDED.source_updated_at,
+           settled_by = EXCLUDED.settled_by,
+           updated_at = NOW()
+         RETURNING *`,
+        [
+          tId,
+          resolvedClassId,
+          targetPeriod,
+          numBonus,
+          numDeduction,
+          finalPaidAmount,
+          finalAdvanceApplied,
+          finalRemaining,
+          finalStatus,
+          finalNotes,
+          finalPaidAt,
+          finalProofUrl,
+          finalProofFileName,
+          finalRef,
+          sourceSystem,
+          effectiveSourceUpdatedAt,
+          actorId || null,
+        ],
+      )
+      : await db.query(
+        `INSERT INTO teacher_salary_settlements (
+           teacher_id, period, bonus_amount, deduction_amount, paid_amount, advance_applied_amount,
+           remaining_amount, payment_status, notes, paid_at, proof_url, proof_file_name,
+           last_payment_reference, source_system, source_updated_at, settled_by, updated_at
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, NOW())
+         ON CONFLICT (teacher_id, period) DO UPDATE SET
+           bonus_amount = EXCLUDED.bonus_amount,
+           deduction_amount = EXCLUDED.deduction_amount,
+           paid_amount = EXCLUDED.paid_amount,
+           advance_applied_amount = EXCLUDED.advance_applied_amount,
+           remaining_amount = EXCLUDED.remaining_amount,
+           payment_status = EXCLUDED.payment_status,
+           notes = EXCLUDED.notes,
+           paid_at = EXCLUDED.paid_at,
+           proof_url = COALESCE(EXCLUDED.proof_url, teacher_salary_settlements.proof_url),
+           proof_file_name = COALESCE(EXCLUDED.proof_file_name, teacher_salary_settlements.proof_file_name),
+           last_payment_reference = COALESCE(EXCLUDED.last_payment_reference, teacher_salary_settlements.last_payment_reference),
+           source_system = COALESCE(EXCLUDED.source_system, teacher_salary_settlements.source_system),
+           source_updated_at = EXCLUDED.source_updated_at,
+           settled_by = EXCLUDED.settled_by,
+           updated_at = NOW()
+         RETURNING *`,
+        [
+          tId,
+          targetPeriod,
+          numBonus,
+          numDeduction,
+          finalPaidAmount,
+          finalAdvanceApplied,
+          finalRemaining,
+          finalStatus,
+          finalNotes,
+          finalPaidAt,
+          finalProofUrl,
+          finalProofFileName,
+          finalRef,
+          sourceSystem,
+          effectiveSourceUpdatedAt,
+          actorId || null,
+        ],
+      ))
     : await db.query(
       `INSERT INTO teacher_salary_settlements (
          teacher_id, period, bonus_amount, deduction_amount,
@@ -1843,64 +2566,163 @@ export const updateTeacherSalarySettlement = async ({
 
   let recordedPayment = null;
   if (hasPaymentsTable && paymentEvent?.externalPaymentId) {
-    const payInsert = await db.query(
-      `INSERT INTO teacher_salary_payments (
-         teacher_id, external_payment_id, period, cash_amount, advance_applied_amount,
-         total_settled_amount, bonus_amount, deduction_amount, remaining_after,
-         payment_status, payment_method, transfer_reference, receipt_code, notes,
-         proof_url, proof_file_name, paid_at
-       )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
-       ON CONFLICT (external_payment_id) WHERE external_payment_id IS NOT NULL DO UPDATE SET
-         remaining_after = EXCLUDED.remaining_after,
-         payment_status = EXCLUDED.payment_status,
-         notes = CASE WHEN EXCLUDED.notes <> '' THEN EXCLUDED.notes ELSE teacher_salary_payments.notes END,
-         proof_url = COALESCE(EXCLUDED.proof_url, teacher_salary_payments.proof_url),
-         proof_file_name = COALESCE(EXCLUDED.proof_file_name, teacher_salary_payments.proof_file_name)
-       RETURNING *`,
-      [
-        tId,
-        paymentEvent.externalPaymentId,
-        paymentEvent.period || period || "all",
-        Number(paymentEvent.cashAmount || 0),
-        Number(paymentEvent.advanceAppliedAmount || 0),
-        Number(paymentEvent.totalSettledAmount || 0),
-        Number(paymentEvent.bonusAmount ?? numBonus),
-        Number(paymentEvent.deductionAmount ?? numDeduction),
-        Number(paymentEvent.remainingAfter ?? finalRemaining),
-        paymentEvent.paymentStatus || finalStatus,
-        paymentEvent.paymentMethod || null,
-        paymentEvent.transferReference || null,
-        paymentEvent.receiptCode || null,
-        paymentEvent.notes || finalNotes,
-        paymentEvent.proofUrl || finalProofUrl || null,
-        paymentEvent.proofFileName || finalProofFileName || null,
-        paymentEvent.paidAt ? new Date(paymentEvent.paidAt) : (finalPaidAt || new Date()),
-      ],
-    );
+    const payClassId = paymentEvent.classId ? Number(paymentEvent.classId) : resolvedClassId;
+    const payPeriod = payClassId ? buildClassSettlementPeriod(payClassId) : (paymentEvent.period || targetPeriod || "all");
+    const payInsert = hasPaymentClassCol
+      ? await db.query(
+        `INSERT INTO teacher_salary_payments (
+           teacher_id, live_class_id, external_payment_id, period, cash_amount, advance_applied_amount,
+           total_settled_amount, bonus_amount, deduction_amount, remaining_after,
+           payment_status, payment_method, transfer_reference, receipt_code, notes,
+           proof_url, proof_file_name, paid_at
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+         ON CONFLICT (external_payment_id) WHERE external_payment_id IS NOT NULL DO UPDATE SET
+           live_class_id = COALESCE(EXCLUDED.live_class_id, teacher_salary_payments.live_class_id),
+           remaining_after = EXCLUDED.remaining_after,
+           payment_status = EXCLUDED.payment_status,
+           notes = CASE WHEN EXCLUDED.notes <> '' THEN EXCLUDED.notes ELSE teacher_salary_payments.notes END,
+           proof_url = COALESCE(EXCLUDED.proof_url, teacher_salary_payments.proof_url),
+           proof_file_name = COALESCE(EXCLUDED.proof_file_name, teacher_salary_payments.proof_file_name)
+         RETURNING *`,
+        [
+          tId,
+          payClassId || null,
+          paymentEvent.externalPaymentId,
+          payPeriod,
+          Number(paymentEvent.cashAmount || 0),
+          Number(paymentEvent.advanceAppliedAmount || 0),
+          Number(paymentEvent.totalSettledAmount || 0),
+          Number(paymentEvent.bonusAmount ?? numBonus),
+          Number(paymentEvent.deductionAmount ?? numDeduction),
+          Number(paymentEvent.remainingAfter ?? finalRemaining),
+          paymentEvent.paymentStatus || finalStatus,
+          paymentEvent.paymentMethod || null,
+          paymentEvent.transferReference || null,
+          paymentEvent.receiptCode || null,
+          paymentEvent.notes || finalNotes,
+          paymentEvent.proofUrl || finalProofUrl || null,
+          paymentEvent.proofFileName || finalProofFileName || null,
+          paymentEvent.paidAt ? new Date(paymentEvent.paidAt) : (finalPaidAt || new Date()),
+        ],
+      )
+      : await db.query(
+        `INSERT INTO teacher_salary_payments (
+           teacher_id, external_payment_id, period, cash_amount, advance_applied_amount,
+           total_settled_amount, bonus_amount, deduction_amount, remaining_after,
+           payment_status, payment_method, transfer_reference, receipt_code, notes,
+           proof_url, proof_file_name, paid_at
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+         ON CONFLICT (external_payment_id) WHERE external_payment_id IS NOT NULL DO UPDATE SET
+           remaining_after = EXCLUDED.remaining_after,
+           payment_status = EXCLUDED.payment_status,
+           notes = CASE WHEN EXCLUDED.notes <> '' THEN EXCLUDED.notes ELSE teacher_salary_payments.notes END,
+           proof_url = COALESCE(EXCLUDED.proof_url, teacher_salary_payments.proof_url),
+           proof_file_name = COALESCE(EXCLUDED.proof_file_name, teacher_salary_payments.proof_file_name)
+         RETURNING *`,
+        [
+          tId,
+          paymentEvent.externalPaymentId,
+          payPeriod,
+          Number(paymentEvent.cashAmount || 0),
+          Number(paymentEvent.advanceAppliedAmount || 0),
+          Number(paymentEvent.totalSettledAmount || 0),
+          Number(paymentEvent.bonusAmount ?? numBonus),
+          Number(paymentEvent.deductionAmount ?? numDeduction),
+          Number(paymentEvent.remainingAfter ?? finalRemaining),
+          paymentEvent.paymentStatus || finalStatus,
+          paymentEvent.paymentMethod || null,
+          paymentEvent.transferReference || null,
+          paymentEvent.receiptCode || null,
+          paymentEvent.notes || finalNotes,
+          paymentEvent.proofUrl || finalProofUrl || null,
+          paymentEvent.proofFileName || finalProofFileName || null,
+          paymentEvent.paidAt ? new Date(paymentEvent.paidAt) : (finalPaidAt || new Date()),
+        ],
+      );
+    recordedPayment = payInsert.rows[0] ? serializePaymentHistoryRow(payInsert.rows[0]) : null;
+  } else if (hasPaymentsTable && extraPayment > 0) {
+    const payInsert = hasPaymentClassCol
+      ? await db.query(
+        `INSERT INTO teacher_salary_payments (
+           teacher_id, live_class_id, external_payment_id, period, cash_amount, advance_applied_amount,
+           total_settled_amount, bonus_amount, deduction_amount, remaining_after,
+           payment_status, payment_method, transfer_reference, receipt_code, notes,
+           proof_url, proof_file_name, paid_at
+         )
+         VALUES ($1, $2, NULL, $3, $4, 0, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+         RETURNING *`,
+        [
+          tId,
+          resolvedClassId || null,
+          targetPeriod,
+          extraPayment,
+          numBonus,
+          numDeduction,
+          finalRemaining,
+          finalStatus,
+          paymentMethod || "bank_transfer",
+          transferReference || null,
+          receiptCode || null,
+          finalNotes,
+          finalProofUrl || null,
+          finalProofFileName || null,
+          finalPaidAt || new Date(),
+        ],
+      )
+      : await db.query(
+        `INSERT INTO teacher_salary_payments (
+           teacher_id, external_payment_id, period, cash_amount, advance_applied_amount,
+           total_settled_amount, bonus_amount, deduction_amount, remaining_after,
+           payment_status, payment_method, transfer_reference, receipt_code, notes,
+           proof_url, proof_file_name, paid_at
+         )
+         VALUES ($1, NULL, $2, $3, 0, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+         RETURNING *`,
+        [
+          tId,
+          targetPeriod,
+          extraPayment,
+          numBonus,
+          numDeduction,
+          finalRemaining,
+          finalStatus,
+          paymentMethod || "bank_transfer",
+          transferReference || null,
+          receiptCode || null,
+          finalNotes,
+          finalProofUrl || null,
+          finalProofFileName || null,
+          finalPaidAt || new Date(),
+        ],
+      );
     recordedPayment = payInsert.rows[0] ? serializePaymentHistoryRow(payInsert.rows[0]) : null;
   }
 
   await recordAuditEvent({
     db,
     actorId,
-    action: "teacher.salary_settlement_updated",
+    action: resolvedClassId ? "teacher.class_salary_settlement_updated" : "teacher.salary_settlement_updated",
     entityType: "salary_settlement",
     entityId: tId,
     beforeState: existing,
     afterState: result.rows[0],
     metadata: {
       teacherId: tId,
+      classId: resolvedClassId,
       period: targetPeriod,
       paymentStatus: finalStatus,
       paidAmount: finalPaidAmount,
       remainingAmount: finalRemaining,
+      recordedExtraPayment: extraPayment || 0,
       externalPaymentId: paymentEvent?.externalPaymentId || null,
     },
   }).catch(() => {});
 
   return {
     ...result.rows[0],
+    classId: resolvedClassId,
     ...(recordedPayment ? { recordedPayment } : {}),
   };
 };
@@ -2007,6 +2829,7 @@ const describeReconciliation = (sess) => {
 export const getTeacherAttendancePayrollExportData = async (
   {
     teacherId = null,
+    classId = null,
     from = null,
     to = null,
     search = "",
@@ -2018,6 +2841,7 @@ export const getTeacherAttendancePayrollExportData = async (
   db = { query: defaultQuery },
 ) => {
   const { fromMs, toMs } = normalizeVnDayRange({ from, to });
+  const targetClassId = classId ? Number(classId) : null;
 
   let targetTeacherIds = [];
   if (teacherId) {
@@ -2033,6 +2857,7 @@ export const getTeacherAttendancePayrollExportData = async (
 
   const sessionRows = [];
   const teacherSummaries = [];
+  const classSummaries = [];
 
   for (const detail of details) {
     const t = detail.teacher;
@@ -2050,6 +2875,17 @@ export const getTeacherAttendancePayrollExportData = async (
     let projectedSalary = 0;
 
     for (const cls of detail.classes || []) {
+      if (targetClassId && Number(cls.classId) !== targetClassId) continue;
+      let clsTotalSessions = 0;
+      let clsCompletedSessions = 0;
+      let clsAttendancePending = 0;
+      let clsLateCount = 0;
+      let clsEarlyCount = 0;
+      let clsCompletedHours = 0;
+      let clsTotalHours = 0;
+      let clsAccruedSalary = 0;
+      let clsProjectedSalary = 0;
+
       for (const sess of cls.sessions || []) {
         const startMs = sess.startTime ? new Date(sess.startTime).getTime() : null;
         if (fromMs !== null && (startMs === null || startMs < fromMs)) continue;
@@ -2079,14 +2915,29 @@ export const getTeacherAttendancePayrollExportData = async (
         totalSessions += 1;
         totalHours += Number(sess.durationHours || 0);
         projectedSalary += Number(sess.projectedAmount || 0);
+        clsTotalSessions += 1;
+        clsTotalHours += Number(sess.durationHours || 0);
+        clsProjectedSalary += Number(sess.projectedAmount || 0);
         if (sess.isCompleted) {
           completedSessions += 1;
           completedHours += Number(sess.durationHours || 0);
           accruedSalary += Number(sess.earnedAmount || 0);
+          clsCompletedSessions += 1;
+          clsCompletedHours += Number(sess.durationHours || 0);
+          clsAccruedSalary += Number(sess.earnedAmount || 0);
         }
-        if (sess.isAttendancePending) attendancePendingSessions += 1;
-        if (isLate) lateSessionsCount += 1;
-        if (isEarly) earlyLeaveSessionsCount += 1;
+        if (sess.isAttendancePending) {
+          attendancePendingSessions += 1;
+          clsAttendancePending += 1;
+        }
+        if (isLate) {
+          lateSessionsCount += 1;
+          clsLateCount += 1;
+        }
+        if (isEarly) {
+          earlyLeaveSessionsCount += 1;
+          clsEarlyCount += 1;
+        }
         if (actualDurationMinutes !== null) totalActualMinutes += actualDurationMinutes;
 
         if (!matchesStatus) continue;
@@ -2151,16 +3002,75 @@ export const getTeacherAttendancePayrollExportData = async (
           projectedAmount: Number(sess.projectedAmount || 0),
         });
       }
+
+      const clsSet = cls.settlement || {};
+      const clsEff = computeEffectiveSettlement({
+        accruedSalary: clsAccruedSalary,
+        bonusAmount: clsSet.bonusAmount || 0,
+        deductionAmount: clsSet.deductionAmount || 0,
+        rawStatus: clsSet.paymentStatus || "pending",
+        rawPaidAmount: clsSet.paidAmount,
+        rawAdvanceApplied: clsSet.advanceAppliedAmount || 0,
+      });
+
+      classSummaries.push({
+        teacherId: Number(t.id),
+        teacherName: t.fullName || t.username,
+        teacherUsername: t.username,
+        teacherEmail: t.email || "",
+        classId: Number(cls.classId),
+        classCode: cls.code,
+        classTitle: cls.title,
+        courseTitle: cls.courseTitle || "",
+        classStatus: cls.classStatus || "active",
+        teachingRole: cls.teachingRole || "lead",
+        effectiveHourlyRate: Number(cls.effectiveHourlyRate || 0),
+        totalSessions: clsTotalSessions,
+        completedSessions: clsCompletedSessions,
+        attendancePendingSessions: clsAttendancePending,
+        lateSessionsCount: clsLateCount,
+        earlyLeaveSessionsCount: clsEarlyCount,
+        completedHours: Number(clsCompletedHours.toFixed(2)),
+        totalHours: Number(clsTotalHours.toFixed(2)),
+        accruedSalary: Math.round(clsAccruedSalary),
+        projectedSalary: Math.round(clsProjectedSalary),
+        bonusAmount: clsEff.bonusAmount,
+        deductionAmount: clsEff.deductionAmount,
+        netAccruedSalary: clsEff.netAccruedSalary,
+        paidAmount: clsEff.paidAmount,
+        remainingAmount: clsEff.remainingAmount,
+        paymentStatus: clsEff.paymentStatus,
+        paymentNotes: clsSet.notes || "",
+        paidAt: clsSet.paidAt || null,
+        proofUrl: clsSet.proofUrl || null,
+        progressPct: clsTotalSessions > 0 ? Math.round((clsCompletedSessions / clsTotalSessions) * 100) : 0,
+      });
     }
 
-    const effective = computeEffectiveSettlement({
-      accruedSalary,
-      bonusAmount: settlement.bonusAmount || 0,
-      deductionAmount: settlement.deductionAmount || 0,
-      rawStatus: settlement.paymentStatus || "pending",
-      rawPaidAmount: settlement.paidAmount,
-      rawAdvanceApplied: settlement.advanceAppliedAmount || 0,
-    });
+    const effective = targetClassId && classSummaries.length > 0
+      ? (() => {
+          const filtered = classSummaries.filter((c) => c.teacherId === Number(t.id));
+          const b = filtered.reduce((s, c) => s + c.bonusAmount, 0);
+          const d = filtered.reduce((s, c) => s + c.deductionAmount, 0);
+          const p = filtered.reduce((s, c) => s + c.paidAmount, 0);
+          const r = filtered.reduce((s, c) => s + c.remainingAmount, 0);
+          return {
+            bonusAmount: b,
+            deductionAmount: d,
+            netAccruedSalary: filtered.reduce((s, c) => s + c.netAccruedSalary, 0),
+            paidAmount: p,
+            remainingAmount: r,
+            paymentStatus: filtered[0]?.paymentStatus || "pending",
+          };
+        })()
+      : computeEffectiveSettlement({
+          accruedSalary,
+          bonusAmount: settlement.bonusAmount || 0,
+          deductionAmount: settlement.deductionAmount || 0,
+          rawStatus: settlement.paymentStatus || "pending",
+          rawPaidAmount: settlement.paidAmount,
+          rawAdvanceApplied: settlement.advanceAppliedAmount || 0,
+        });
 
     teacherSummaries.push({
       teacherId: Number(t.id),
@@ -2225,8 +3135,9 @@ export const getTeacherAttendancePayrollExportData = async (
 
   return {
     generatedAt: new Date().toISOString(),
-    period: { from: from || null, to: to || null },
+    period: { from: from || null, to: to || null, classId: targetClassId },
     teacherSummaries,
+    classSummaries,
     sessions: sessionRows,
     grandTotals,
   };
@@ -2322,6 +3233,7 @@ export const applyManagementPayrollFullEdit = async ({
   salaryVisibleToTeacher = undefined,
   classOverrides = [],
   sessionOverrides = [],
+  classSettlements = [],
   settlement = null,
   actorId = null,
   db = { query: defaultQuery },
@@ -2389,10 +3301,33 @@ export const applyManagementPayrollFullEdit = async ({
     }
   }
 
+  if (Array.isArray(classSettlements) && classSettlements.length > 0) {
+    for (const clsSet of classSettlements) {
+      if (!clsSet || !Number.isFinite(Number(clsSet.classId)) || Number(clsSet.classId) <= 0) continue;
+      await updateTeacherSalarySettlement({
+        teacherId: tId,
+        classId: Number(clsSet.classId),
+        bonusAmount: clsSet.bonusAmount,
+        deductionAmount: clsSet.deductionAmount,
+        paidAmount: clsSet.paidAmount,
+        advanceAppliedAmount: clsSet.advanceAppliedAmount,
+        remainingAmount: clsSet.remainingAmount,
+        paymentStatus: clsSet.paymentStatus || "pending",
+        notes: clsSet.notes,
+        paidAt: clsSet.paidAt,
+        sourceSystem: "internal_management",
+        sourceUpdatedAt: clsSet.sourceUpdatedAt || new Date().toISOString(),
+        actorId,
+        db,
+      });
+    }
+  }
+
   if (settlement && typeof settlement === "object") {
     await updateTeacherSalarySettlement({
       teacherId: tId,
-      period: "all",
+      classId: settlement.classId ?? settlement.classLmsId ?? null,
+      period: settlement.period || "all",
       bonusAmount: settlement.bonusAmount,
       deductionAmount: settlement.deductionAmount,
       paidAmount: settlement.paidAmount,

@@ -797,12 +797,13 @@ router.get("/teacher-salaries/attendance-logs", ...adminOnly, async (req, res) =
   }
 });
 
-// GET /api/admin/teacher-salaries/export — export detailed 2-sheet XLSX or CSV (summary + per-session planned vs actual attendance)
+// GET /api/admin/teacher-salaries/export — export detailed XLSX (teacher + per-class + per-session) or CSV
 router.get("/teacher-salaries/export", ...adminOnly, async (req, res) => {
   try {
     const format = req.query.format === "csv" ? "csv" : "xlsx";
-    const scope = ["full", "summary", "sessions"].includes(req.query.scope) ? req.query.scope : "full";
+    const scope = ["full", "summary", "classes", "sessions"].includes(req.query.scope) ? req.query.scope : "full";
     const teacherId = req.query.teacherId ? parseId(req.query.teacherId) : null;
+    const classId = req.query.classId ? parseId(req.query.classId) : null;
     const from = typeof req.query.from === "string" && req.query.from.trim() ? req.query.from.trim() : null;
     const to = typeof req.query.to === "string" && req.query.to.trim() ? req.query.to.trim() : null;
     const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
@@ -816,6 +817,7 @@ router.get("/teacher-salaries/export", ...adminOnly, async (req, res) => {
     const report = await getTeacherAttendancePayrollExportData(
       {
         teacherId,
+        classId,
         from,
         to,
         search,
@@ -1011,19 +1013,100 @@ router.get("/teacher-salaries/export", ...adminOnly, async (req, res) => {
       ],
     ];
 
+    const classRowsList = report.classSummaries || [];
+    const classSummaryRows = [
+      [
+        "STT",
+        "Mã lớp",
+        "Tên lớp",
+        "Khóa học",
+        "Giảng viên",
+        "Tài khoản",
+        "Vai trò",
+        "Đơn giá lớp (VNĐ/h)",
+        "Buổi đủ công",
+        "Tổng buổi",
+        "Giờ đủ công (h)",
+        "Tổng giờ (h)",
+        "Lương giờ dạy lớp (VNĐ)",
+        "Thưởng lớp (VNĐ)",
+        "Khấu trừ lớp (VNĐ)",
+        "Thực lĩnh lớp (VNĐ)",
+        "Đã thanh toán lớp (VNĐ)",
+        "Còn nợ lớp (VNĐ)",
+        "Trạng thái lớp",
+        "Ghi chú quyết toán lớp",
+        "Ngày thanh toán",
+        "Chứng từ CK",
+      ],
+      ...classRowsList.map((c, index) => [
+        index + 1,
+        c.classCode,
+        c.classTitle,
+        c.courseTitle,
+        c.teacherName,
+        c.teacherUsername,
+        c.teachingRole === "lead" ? "GV chính" : "Trợ giảng",
+        c.effectiveHourlyRate,
+        c.completedSessions,
+        c.totalSessions,
+        c.completedHours,
+        c.totalHours,
+        c.accruedSalary,
+        c.bonusAmount,
+        c.deductionAmount,
+        c.netAccruedSalary,
+        c.paidAmount || 0,
+        c.remainingAmount || 0,
+        statusLabels[c.paymentStatus] || c.paymentStatus,
+        c.paymentNotes || "",
+        c.paidAt ? new Date(c.paidAt).toLocaleDateString("vi-VN") : "",
+        c.proofUrl || "",
+      ]),
+      [
+        "",
+        "TỔNG CỘNG",
+        `${classRowsList.length} lớp`,
+        "",
+        "",
+        "",
+        "",
+        "",
+        classRowsList.reduce((s, c) => s + Number(c.completedSessions || 0), 0),
+        classRowsList.reduce((s, c) => s + Number(c.totalSessions || 0), 0),
+        Number(classRowsList.reduce((s, c) => s + Number(c.completedHours || 0), 0).toFixed(2)),
+        Number(classRowsList.reduce((s, c) => s + Number(c.totalHours || 0), 0).toFixed(2)),
+        classRowsList.reduce((s, c) => s + Number(c.accruedSalary || 0), 0),
+        classRowsList.reduce((s, c) => s + Number(c.bonusAmount || 0), 0),
+        classRowsList.reduce((s, c) => s + Number(c.deductionAmount || 0), 0),
+        classRowsList.reduce((s, c) => s + Number(c.netAccruedSalary || 0), 0),
+        classRowsList.reduce((s, c) => s + Number(c.paidAmount || 0), 0),
+        classRowsList.reduce((s, c) => s + Number(c.remainingAmount || 0), 0),
+        "",
+        "",
+        "",
+        "",
+      ],
+    ];
+
     const dateTag = new Date().toISOString().slice(0, 10);
     const teacherTag = teacherId && report.teacherSummaries[0]
       ? `-${String(report.teacherSummaries[0].teacherUsername || teacherId).replace(/[^a-zA-Z0-9_-]/g, "")}`
       : "";
+    const classTag = classId ? `-LIVE-${classId}` : "";
     const rangeTag = from || to ? `-${from || "start"}_to_${to || "end"}` : "";
-    const fileName = `bang-luong-cham-cong${teacherTag}${rangeTag}-${dateTag}.${format}`;
+    const fileName = `bang-luong-cham-cong${teacherTag}${classTag}${rangeTag}-${dateTag}.${format}`;
 
     let file;
     if (format === "csv") {
-      file = makeCsv(scope === "summary" ? summaryRows : detailRows);
+      file = makeCsv(scope === "summary" ? summaryRows : (scope === "classes" ? classSummaryRows : detailRows));
     } else if (scope === "summary") {
       file = makeMultiSheetXlsx([
         { name: "Tong hop luong GV", rows: summaryRows, highlightLastRow: true },
+      ]);
+    } else if (scope === "classes") {
+      file = makeMultiSheetXlsx([
+        { name: "Luong theo tung lop", rows: classSummaryRows, highlightLastRow: true },
       ]);
     } else if (scope === "sessions") {
       file = makeMultiSheetXlsx([
@@ -1031,6 +1114,12 @@ router.get("/teacher-salaries/export", ...adminOnly, async (req, res) => {
       ]);
     } else {
       file = makeMultiSheetXlsx([
+        {
+          name: "Luong theo tung lop",
+          rows: classSummaryRows,
+          highlightLastRow: true,
+          colWidths: [6, 12, 28, 22, 22, 16, 12, 18, 13, 12, 14, 14, 20, 16, 16, 20, 18, 18, 18, 28, 14, 20],
+        },
         {
           name: "Tong hop luong GV",
           rows: summaryRows,
@@ -1246,28 +1335,113 @@ router.put("/teacher-salaries/sessions/:sessionId", ...adminOnly, async (req, re
   }
 });
 
-// PUT /api/admin/teacher-salaries/:id/settlement — update settlement adjustments & payment status
-router.put("/teacher-salaries/:id/settlement", ...adminOnly, async (req, res) => {
+// PUT /api/admin/teacher-salaries/:id/classes/:classId/settlement — update settlement & payment for ONE specific class
+router.put("/teacher-salaries/:id/classes/:classId/settlement", ...adminOnly, async (req, res) => {
   const teacherId = parseId(req.params.id);
-  if (!teacherId) return sendError(res, 422, "teacherId không hợp lệ", "VALIDATION_ERROR");
+  const classId = parseId(req.params.classId);
+  if (!teacherId || !classId) {
+    return sendError(res, 422, "Thông tin giảng viên hoặc lớp học không hợp lệ", "VALIDATION_ERROR");
+  }
 
   const {
-    period = "all",
-    bonusAmount = 0,
-    deductionAmount = 0,
+    bonusAmount,
+    deductionAmount,
+    paidAmount,
+    advanceAppliedAmount,
+    remainingAmount,
+    recordPaymentAmount = null,
+    paymentMethod = null,
+    transferReference = null,
+    receiptCode = null,
     paymentStatus = "pending",
-    notes = "",
-    paidAt = null,
-  } = req.body;
+    notes,
+    paidAt,
+  } = req.body || {};
 
   const client = await getClient();
   try {
     await client.query("BEGIN");
     const updated = await updateTeacherSalarySettlement({
       teacherId,
+      classId,
+      bonusAmount,
+      deductionAmount,
+      paidAmount,
+      advanceAppliedAmount,
+      remainingAmount,
+      recordPaymentAmount,
+      paymentMethod,
+      transferReference,
+      receiptCode,
+      paymentStatus,
+      notes,
+      paidAt,
+      sourceSystem: "admin_console",
+      actorId: req.user.id,
+      db: client,
+    });
+    await client.query("COMMIT");
+    return res.json({
+      success: true,
+      message: Number(recordPaymentAmount || 0) > 0
+        ? `Đã ghi nhận thanh toán ${Number(recordPaymentAmount).toLocaleString("vi-VN")} ₫ cho lớp LIVE-${classId}`
+        : `Đã lưu quyết toán riêng cho lớp LIVE-${classId}`,
+      data: updated,
+    });
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    if (error.message === "CLASS_NOT_FOUND") {
+      return sendError(res, 404, "Không tìm thấy lớp học", "NOT_FOUND");
+    }
+    return handleDbError(res, error, "Không thể cập nhật quyết toán riêng của lớp học");
+  } finally {
+    client.release();
+  }
+});
+
+// PUT /api/admin/teacher-salaries/:id/settlement — update settlement adjustments & payment status (supports optional classId)
+router.put("/teacher-salaries/:id/settlement", ...adminOnly, async (req, res) => {
+  const teacherId = parseId(req.params.id);
+  if (!teacherId) return sendError(res, 422, "teacherId không hợp lệ", "VALIDATION_ERROR");
+
+  const {
+    classId = null,
+    period = "all",
+    bonusAmount = 0,
+    deductionAmount = 0,
+    paidAmount,
+    advanceAppliedAmount,
+    remainingAmount,
+    recordPaymentAmount = null,
+    paymentMethod = null,
+    transferReference = null,
+    receiptCode = null,
+    paymentStatus = "pending",
+    notes = "",
+    paidAt = null,
+  } = req.body;
+
+  const parsedClassId = classId ? parseId(classId) : null;
+  if (classId && !parsedClassId) {
+    return sendError(res, 422, "classId không hợp lệ", "VALIDATION_ERROR");
+  }
+
+  const client = await getClient();
+  try {
+    await client.query("BEGIN");
+    const updated = await updateTeacherSalarySettlement({
+      teacherId,
+      classId: parsedClassId,
       period,
       bonusAmount,
       deductionAmount,
+      paidAmount,
+      advanceAppliedAmount,
+      remainingAmount,
+      recordPaymentAmount,
+      paymentMethod,
+      transferReference,
+      receiptCode,
       paymentStatus,
       notes,
       paidAt,

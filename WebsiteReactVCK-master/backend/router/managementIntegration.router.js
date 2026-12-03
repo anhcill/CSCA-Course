@@ -209,8 +209,16 @@ const parsePayrollSettlement = (body) => {
     return null;
   }
 
+  const rawClassLmsId = body.classLmsId ?? body.classId;
+  const parsedClassId = rawClassLmsId === undefined || rawClassLmsId === null || rawClassLmsId === ""
+    ? null : Number(rawClassLmsId);
+  if (parsedClassId !== null && (!Number.isSafeInteger(parsedClassId) || parsedClassId <= 0)) {
+    return null;
+  }
+
   const period = body.period === undefined || body.period === null || body.period === ""
-    ? "all" : normalizedText(body.period, 40);
+    ? (parsedClassId ? `class:${parsedClassId}` : "all")
+    : normalizedText(body.period, 40);
   const bonusAmount = parseOptionalNonNegativeMoney(body.bonusAmount);
   const deductionAmount = parseOptionalNonNegativeMoney(body.deductionAmount);
   const paidAmount = parseOptionalNonNegativeMoney(body.paidAmount);
@@ -249,6 +257,7 @@ const parsePayrollSettlement = (body) => {
   return {
     teacherLmsId: rawTeacherLmsId,
     teacherSourceId,
+    classId: parsedClassId,
     period,
     bonusAmount,
     deductionAmount,
@@ -292,6 +301,7 @@ router.post("/payroll/teacher-settlements/update", requireManagementIntegration,
 
     const updated = await updateTeacherSalarySettlement({
       teacherId: targetTeacherId,
+      classId: settlement.classId ?? null,
       period: settlement.period,
       bonusAmount: settlement.bonusAmount,
       deductionAmount: settlement.deductionAmount,

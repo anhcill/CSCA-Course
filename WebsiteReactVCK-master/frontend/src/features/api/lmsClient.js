@@ -1599,11 +1599,74 @@ export const updateSessionSalaryParameters = async (sessionId, { durationHours, 
 
 export const updateTeacherSalarySettlement = async (
   teacherId,
-  { period = "all", bonusAmount = 0, deductionAmount = 0, paymentStatus = "pending", notes = "", paidAt = null } = {},
+  {
+    classId = null,
+    period = "all",
+    bonusAmount = 0,
+    deductionAmount = 0,
+    paidAmount = undefined,
+    remainingAmount = undefined,
+    recordPaymentAmount = null,
+    paymentMethod = null,
+    transferReference = null,
+    receiptCode = null,
+    paymentStatus = "pending",
+    notes = "",
+    paidAt = null,
+  } = {},
 ) => (
   request(`/admin/teacher-salaries/${encodeURIComponent(teacherId)}/settlement`, {
     method: "PUT",
-    body: JSON.stringify({ period, bonusAmount, deductionAmount, paymentStatus, notes, paidAt }),
+    body: JSON.stringify({
+      ...(classId ? { classId } : {}),
+      period,
+      bonusAmount,
+      deductionAmount,
+      ...(paidAmount !== undefined ? { paidAmount } : {}),
+      ...(remainingAmount !== undefined ? { remainingAmount } : {}),
+      ...(recordPaymentAmount !== null ? { recordPaymentAmount } : {}),
+      ...(paymentMethod ? { paymentMethod } : {}),
+      ...(transferReference ? { transferReference } : {}),
+      ...(receiptCode ? { receiptCode } : {}),
+      paymentStatus,
+      notes,
+      paidAt,
+    }),
+  })
+);
+
+export const updateTeacherClassSalarySettlement = async (
+  teacherId,
+  classId,
+  {
+    bonusAmount = 0,
+    deductionAmount = 0,
+    paidAmount = undefined,
+    remainingAmount = undefined,
+    recordPaymentAmount = null,
+    paymentMethod = null,
+    transferReference = null,
+    receiptCode = null,
+    paymentStatus = "pending",
+    notes = "",
+    paidAt = undefined,
+  } = {},
+) => (
+  request(`/admin/teacher-salaries/${encodeURIComponent(teacherId)}/classes/${encodeURIComponent(classId)}/settlement`, {
+    method: "PUT",
+    body: JSON.stringify({
+      bonusAmount,
+      deductionAmount,
+      ...(paidAmount !== undefined ? { paidAmount } : {}),
+      ...(remainingAmount !== undefined ? { remainingAmount } : {}),
+      ...(recordPaymentAmount !== null && recordPaymentAmount !== "" ? { recordPaymentAmount } : {}),
+      ...(paymentMethod ? { paymentMethod } : {}),
+      ...(transferReference ? { transferReference } : {}),
+      ...(receiptCode ? { receiptCode } : {}),
+      paymentStatus,
+      notes,
+      ...(paidAt !== undefined ? { paidAt } : {}),
+    }),
   })
 );
 
@@ -1645,6 +1708,7 @@ export const adminTeacherSalariesExportUrl = ({
   format = "xlsx",
   scope = "full",
   teacherId = "",
+  classId = "",
   from = "",
   to = "",
   search = "",
@@ -1655,6 +1719,7 @@ export const adminTeacherSalariesExportUrl = ({
   if (format) params.set("format", format);
   if (scope && scope !== "full") params.set("scope", scope);
   if (teacherId) params.set("teacherId", String(teacherId));
+  if (classId) params.set("classId", String(classId));
   if (from) params.set("from", from);
   if (to) params.set("to", to);
   if (search && search.trim()) params.set("search", search.trim());
