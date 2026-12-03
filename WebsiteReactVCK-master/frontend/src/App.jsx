@@ -123,16 +123,25 @@ const StudentSettingsPage = lazy(() => import("./features/learning/pages/Student
 const TeacherSettingsPage = lazy(() => import("./features/teacher/pages/TeacherSettingsPage.jsx"));
 const AdminFormulaPage = lazy(() => import("./pages/admin/AdminFormulaPage.jsx"));
 
-// Preload vocabulary & formula modules during idle time so navigation is instant
+// Preload vocabulary & formula modules during idle time only inside Student LMS routes
 if (typeof window !== "undefined") {
-  const preloadLearningModules = () => {
-    import("./features/learning/pages/StudentVocabularyHubPage.jsx").catch(() => {});
-    import("./features/learning/pages/StudentFormulaHubPage.jsx").catch(() => {});
-  };
-  if ("requestIdleCallback" in window) {
-    window.requestIdleCallback(preloadLearningModules, { timeout: 1500 });
-  } else {
-    setTimeout(preloadLearningModules, 800);
+  const initialPath = window.location?.pathname || "";
+  const isStudentLmsBoot = (
+    initialPath.startsWith("/lms/")
+    && !initialPath.startsWith("/lms/teach")
+    && !initialPath.startsWith("/lms/teacher")
+    && !initialPath.startsWith("/lms/admin")
+  );
+  if (isStudentLmsBoot) {
+    const preloadLearningModules = () => {
+      import("./features/learning/pages/StudentVocabularyHubPage.jsx").catch(() => {});
+      import("./features/learning/pages/StudentFormulaHubPage.jsx").catch(() => {});
+    };
+    if ("requestIdleCallback" in window) {
+      window.requestIdleCallback(preloadLearningModules, { timeout: 1500 });
+    } else {
+      setTimeout(preloadLearningModules, 800);
+    }
   }
 }
 

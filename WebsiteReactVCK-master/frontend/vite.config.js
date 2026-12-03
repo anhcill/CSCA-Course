@@ -47,13 +47,43 @@ export default defineConfig({
                 skipWaiting: true,
                 clientsClaim: true,
                 cleanupOutdatedCaches: true,
-                // Cache the app shell at install time. Route assets are cached
-                // on first use so installing an update does not download every
-                // course, teacher and admin bundle at once.
-                globPatterns: ['index.html', 'favicon.ico', 'favicon.svg', 'site.webmanifest'],
-                navigateFallback: '/index.html',
-                navigateFallbackDenylist: [/^\/api\//, /^\/assets\//, /\.[a-z0-9]+$/i],
+                // Never precache index.html with a cache-only NavigationRoute.
+                // Serving a stale index.html after a deploy breaks lazy chunks across
+                // Student, Teacher, and Admin routes until the SW finishes updating.
+                globPatterns: [],
+                navigateFallback: null,
                 runtimeCaching: [
+                    {
+                        urlPattern: ({ request, url }) => (
+                            request.mode === 'navigate'
+                            && url.origin === self.location.origin
+                            && !url.pathname.startsWith('/api/')
+                            && !url.pathname.startsWith('/assets/')
+                            && !url.pathname.startsWith('/sso/')
+                        ),
+                        handler: 'NetworkFirst',
+                        options: {
+                            cacheName: 'app-shell-html-cache',
+                            networkTimeoutSeconds: 4,
+                            plugins: [
+                                {
+                                    cacheWillUpdate: async ({ response }) => {
+                                        if (!response || response.status !== 200) return null;
+                                        const contentType = response.headers.get('content-type') || '';
+                                        if (!contentType.includes('text/html')) return null;
+                                        return response;
+                                    }
+                                }
+                            ],
+                            expiration: {
+                                maxEntries: 20,
+                                maxAgeSeconds: 24 * 60 * 60
+                            },
+                            cacheableResponse: {
+                                statuses: [200]
+                            }
+                        }
+                    },
                     {
                         urlPattern: ({ url }) => url.origin === self.location.origin && url.pathname.startsWith('/assets/'),
                         handler: 'CacheFirst',
@@ -70,7 +100,7 @@ export default defineConfig({
                                 }
                             ],
                             expiration: {
-                                maxEntries: 120,
+                                maxEntries: 300,
                                 maxAgeSeconds: 30 * 24 * 60 * 60
                             },
                             cacheableResponse: {

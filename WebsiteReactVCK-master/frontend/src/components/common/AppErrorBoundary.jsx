@@ -1,11 +1,15 @@
 import React from "react";
 import { RefreshCw, Home, AlertTriangle } from "lucide-react";
-import { isChunkLoadError, reloadOnceForStaleChunk } from "../../utils/chunkRecovery.js";
+import {
+  forceFreshReload,
+  isChunkLoadError,
+  reloadOnceForStaleChunk,
+} from "../../utils/chunkRecovery.js";
 
 export default class AppErrorBoundary extends React.Component {
   constructor(props) {
     super(props);
-    this.state = { hasError: false, error: null };
+    this.state = { hasError: false, error: null, reloading: false };
   }
 
   static getDerivedStateFromError(error) {
@@ -21,20 +25,24 @@ export default class AppErrorBoundary extends React.Component {
 
   componentDidUpdate(prevProps) {
     if (this.state.hasError && prevProps.resetKey !== this.props.resetKey) {
-      this.setState({ hasError: false, error: null });
+      this.setState({ hasError: false, error: null, reloading: false });
     }
   }
 
   handleReload = () => {
-    window.location.reload();
+    if (this.state.reloading) return;
+    this.setState({ reloading: true });
+    void forceFreshReload({ clearCooldown: true });
   };
 
   handleRetry = () => {
-    this.setState({ hasError: false, error: null });
+    this.setState({ hasError: false, error: null, reloading: false });
   };
 
   handleGoHome = () => {
-    window.location.assign("/");
+    if (this.state.reloading) return;
+    this.setState({ reloading: true });
+    void forceFreshReload({ clearCooldown: true, targetUrl: "/" });
   };
 
   render() {
@@ -43,6 +51,10 @@ export default class AppErrorBoundary extends React.Component {
     }
 
     const chunkError = isChunkLoadError(this.state.error);
+    const errorSummary = [this.state.error?.name, this.state.error?.message]
+      .filter(Boolean)
+      .join(": ")
+      .slice(0, 180);
     const containerClass = this.props.fullScreen
       ? "min-h-screen px-4 py-12"
       : "min-h-[55vh] px-4 py-10";
@@ -70,17 +82,19 @@ export default class AppErrorBoundary extends React.Component {
             <button
               type="button"
               onClick={this.handleReload}
-              className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-bold text-white shadow-md shadow-blue-500/20 transition hover:bg-blue-700 active:scale-95 sm:text-sm"
+              disabled={this.state.reloading}
+              className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-bold text-white shadow-md shadow-blue-500/20 transition hover:bg-blue-700 active:scale-95 disabled:opacity-60 sm:text-sm"
             >
-              <RefreshCw className="h-4 w-4" />
-              Tải lại trang
+              <RefreshCw className={`h-4 w-4 ${this.state.reloading ? "animate-spin" : ""}`} />
+              {this.state.reloading ? "Đang tải lại..." : "Tải lại trang"}
             </button>
 
             {!chunkError && (
               <button
                 type="button"
                 onClick={this.handleRetry}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-bold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 sm:text-sm"
+                disabled={this.state.reloading}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-bold text-slate-700 transition hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 sm:text-sm"
               >
                 Thử lại
               </button>
@@ -89,12 +103,24 @@ export default class AppErrorBoundary extends React.Component {
             <button
               type="button"
               onClick={this.handleGoHome}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-bold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 sm:text-sm"
+              disabled={this.state.reloading}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-bold text-slate-700 transition hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 sm:text-sm"
             >
               <Home className="h-4 w-4" />
               Trang chủ
             </button>
           </div>
+
+          {errorSummary && (
+            <details className="mt-4 text-left">
+              <summary className="cursor-pointer select-none text-center text-[11px] font-medium text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300">
+                Chi tiết kỹ thuật
+              </summary>
+              <p className="mt-2 break-words rounded-xl bg-slate-100/90 px-3 py-2 font-mono text-[11px] text-slate-600 dark:bg-slate-800/80 dark:text-slate-300">
+                {errorSummary}
+              </p>
+            </details>
+          )}
         </div>
       </div>
     );

@@ -176,8 +176,13 @@ if (process.env.NODE_ENV === "production") {
       // Content-hashed Vite bundle assets (/assets/*) are immutable
       if (filePath.includes(`${path.sep}assets${path.sep}`) || /\.[a-f0-9]{8,}\.(js|css|png|jpg|jpeg|webp|svg)$/i.test(filePath)) {
         res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
-      } else if (filePath.endsWith("index.html") || filePath.endsWith("site.webmanifest") || filePath.endsWith("sw.js")) {
-        res.setHeader("Cache-Control", "public, max-age=0, must-revalidate");
+      } else if (
+        filePath.endsWith("index.html")
+        || filePath.endsWith("site.webmanifest")
+        || filePath.endsWith("sw.js")
+        || filePath.endsWith("registerSW.js")
+      ) {
+        res.setHeader("Cache-Control", "no-cache, must-revalidate");
       } else {
         // Avatars (/avatar/*), static icons, logos, and banners
         res.setHeader("Cache-Control", "public, max-age=604800, s-maxage=2592000");
@@ -195,7 +200,7 @@ if (process.env.NODE_ENV === "production") {
       res.setHeader("Referrer-Policy", "no-referrer");
       res.setHeader("Cache-Control", "no-store, private");
     } else {
-      res.setHeader("Cache-Control", "public, max-age=0, must-revalidate");
+      res.setHeader("Cache-Control", "no-cache, must-revalidate");
     }
     res.send(renderedHtml);
   });

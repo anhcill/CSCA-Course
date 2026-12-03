@@ -29,10 +29,27 @@ test("isChunkLoadError identifies browser dynamic import and Vite preload failur
     true,
   );
   assert.equal(
+    isChunkLoadError(new Error("Failed to load module script: Expected a JavaScript module script")),
+    true,
+  );
+  assert.equal(
     isChunkLoadError(new Error("Unable to preload CSS for /assets/style-123.css")),
     true,
   );
+  assert.equal(
+    isChunkLoadError(new SyntaxError("The requested module '/assets/index-abc.js' does not provide an export named 'default'")),
+    true,
+  );
+  assert.equal(
+    isChunkLoadError(new SyntaxError("Unexpected token '<'")),
+    true,
+  );
+  assert.equal(
+    isChunkLoadError(new TypeError("Load failed")),
+    true,
+  );
   assert.equal(isChunkLoadError(new Error("Cannot read properties of undefined")), false);
+  assert.equal(isChunkLoadError(new Error("Load failed for user profile API")), false);
   assert.equal(isChunkLoadError(null), false);
 });
 
@@ -111,5 +128,31 @@ test("loadModuleWithRetry triggers reloadOnStale and rethrows when reload is sup
     /Failed to fetch dynamically imported module/,
   );
 
+  assert.equal(reloadTriggered, 1);
+});
+
+test("loadModuleWithRetry rejects empty/undefined module resolution as ChunkLoadError and triggers recovery", async () => {
+  let attempts = 0;
+  let reloadTriggered = 0;
+
+  await assert.rejects(
+    () => loadModuleWithRetry(
+      async () => {
+        attempts += 1;
+        return undefined;
+      },
+      {
+        retryDelayMs: 0,
+        reloadOnStale: () => {
+          reloadTriggered += 1;
+          return false;
+        },
+        hangOnReload: false,
+      },
+    ),
+    (err) => err?.name === "ChunkLoadError" && isChunkLoadError(err) === true,
+  );
+
+  assert.equal(attempts, 2);
   assert.equal(reloadTriggered, 1);
 });

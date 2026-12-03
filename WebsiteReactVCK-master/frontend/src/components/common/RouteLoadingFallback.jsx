@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
+import { forceFreshReload } from "../../utils/chunkRecovery.js";
 
 export default function RouteLoadingFallback({
   text = "Đang tải không gian học tập...",
   slowThresholdMs = 12_000,
 }) {
   const [isSlow, setIsSlow] = useState(false);
+  const [reloading, setReloading] = useState(false);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -14,6 +16,12 @@ export default function RouteLoadingFallback({
 
     return () => window.clearTimeout(timer);
   }, [slowThresholdMs]);
+
+  const handleReload = () => {
+    if (reloading) return;
+    setReloading(true);
+    void forceFreshReload({ clearCooldown: true });
+  };
 
   return (
     <div
@@ -41,11 +49,12 @@ export default function RouteLoadingFallback({
             </p>
             <button
               type="button"
-              onClick={() => window.location.reload()}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-blue-700 active:scale-95"
+              onClick={handleReload}
+              disabled={reloading}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-blue-700 active:scale-95 disabled:opacity-60"
             >
-              <RefreshCw className="h-3.5 w-3.5" />
-              Tải lại trang
+              <RefreshCw className={`h-3.5 w-3.5 ${reloading ? "animate-spin" : ""}`} />
+              {reloading ? "Đang tải lại..." : "Tải lại trang"}
             </button>
           </div>
         )}
