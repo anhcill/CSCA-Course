@@ -13,9 +13,8 @@ import Loading from '../Loading';
 
 /**
  * 1. LOADING STATE - Đồng bộ chuẩn toàn hệ thống:
- * - Vòng tròn xoay chính giữa (Center Circular Spinner)
- * - Dòng chữ hiển thị bên dưới
- * - 100% không nền (transparent)
+ * - Lottie animation chính giữa + dòng chữ trạng thái
+ * - Chế độ inline (mặc định): hòa vào khung chứa; fullScreen: nền mờ trong suốt nhẹ
  */
 export function LoadingState({ 
   message = 'Đang tải dữ liệu...',

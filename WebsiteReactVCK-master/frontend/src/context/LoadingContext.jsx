@@ -65,7 +65,7 @@ export const LoadingProvider = ({ children }) => {
   return (
     <LoadingContext.Provider value={value}>
       {children}
-      {/* Component loading toàn hệ thống: vòng tròn ở chính giữa, có chữ, không có nền */}
+      {/* Component loading toàn hệ thống: Lottie animation ở chính giữa với nền mờ trong suốt */}
       <Loading loading={isLoading} text={loadingText} fullScreen={true} />
     </LoadingContext.Provider>
   );
