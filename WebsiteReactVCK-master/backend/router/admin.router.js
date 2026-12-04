@@ -618,6 +618,7 @@ router.get("/gradebook/summary", ...adminOnly, async (req, res) => {
       `SELECT lc.id, lc.title, COALESCE(c.title, c.name) AS course_title
        FROM live_classes lc
        LEFT JOIN courses c ON c.id = lc.course_id
+       WHERE lc.status <> 'cancelled'
        ORDER BY lc.title ASC`
     );
 

@@ -844,7 +844,8 @@ export const listReusableSourceClasses = async (db, { targetClassId, user, searc
         WHERE cs.live_class_id = lc.id) AS video_count
      FROM live_classes lc
      LEFT JOIN courses c ON c.id = lc.course_id
-     WHERE ($1::boolean OR lc.instructor_id = $2 OR EXISTS (
+     WHERE lc.status <> 'cancelled'
+       AND ($1::boolean OR lc.instructor_id = $2 OR EXISTS (
              SELECT 1 FROM class_teachers ct
              WHERE ct.live_class_id = lc.id AND ct.teacher_id = $2 AND ct.status = 'active'
            ))

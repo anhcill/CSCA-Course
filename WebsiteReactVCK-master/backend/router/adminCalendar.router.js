@@ -27,7 +27,7 @@ router.get("/", adminOnly, async (req, res) => {
     }
 
     const values = [fromDate.toISOString(), toDate.toISOString()];
-    const filters = ["cs.start_time >= $1", "cs.start_time <= $2"];
+    const filters = ["cs.start_time >= $1", "cs.start_time <= $2", "lc.status <> 'cancelled'"];
 
     if (courseId && /^\d+$/.test(courseId)) {
       values.push(Number(courseId));
@@ -154,6 +154,7 @@ router.get("/", adminOnly, async (req, res) => {
       FROM live_classes lc
       LEFT JOIN courses c ON c.id = lc.course_id
       LEFT JOIN users u ON u.id = lc.instructor_id
+      WHERE lc.status <> 'cancelled'
       ORDER BY lc.title ASC
     `);
 
@@ -163,12 +164,15 @@ router.get("/", adminOnly, async (req, res) => {
       JOIN (
         SELECT lc.instructor_id AS teacher_id
         FROM live_classes lc
-        WHERE lc.instructor_id IS NOT NULL AND NOT EXISTS (
+        WHERE lc.status <> 'cancelled' AND lc.instructor_id IS NOT NULL AND NOT EXISTS (
           SELECT 1 FROM class_teachers former
           WHERE former.live_class_id = lc.id AND former.teacher_id = lc.instructor_id
         )
         UNION
-        SELECT ct.teacher_id FROM class_teachers ct WHERE ct.status = 'active'
+        SELECT ct.teacher_id
+        FROM class_teachers ct
+        JOIN live_classes lc2 ON lc2.id = ct.live_class_id
+        WHERE ct.status = 'active' AND lc2.status <> 'cancelled'
       ) assigned ON assigned.teacher_id = u.id
       WHERE u.role = 'creator'
       ORDER BY COALESCE(u.username, u.email) ASC
