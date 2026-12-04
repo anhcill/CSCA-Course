@@ -160,6 +160,8 @@ export default function AssignmentListPage() {
       const dueTimestamp = due ? due.getTime() : null;
       const availableFrom = assignment.available_from ? new Date(assignment.available_from) : null;
       const availableUntil = assignment.available_until ? new Date(assignment.available_until) : due;
+      const isUpcoming = Boolean(availableFrom && availableFrom.getTime() > now)
+        && (!availableUntil || availableUntil.getTime() > now);
       const isWithinWindow = (!availableFrom || availableFrom.getTime() <= now)
         && (!availableUntil || availableUntil.getTime() > now);
       const attemptLimit = Number(assignment.attempt_limit || 1);
@@ -167,9 +169,22 @@ export default function AssignmentListPage() {
       const isInProgress = isQuiz && String(assignment.submission_status || "").toLowerCase() === "in_progress";
       const canRetryQuiz = isQuiz && isWithinWindow && (isInProgress || attemptCount < attemptLimit);
       const canResubmitAssignment = !isQuiz && isWithinWindow && Boolean(assignment.can_resubmit);
+      // Include upcoming published quizzes/assignments that have not been completed yet
+      // in the default "Cần làm" tab so learners immediately see scheduled tests.
+      const isUpcomingTodo = isUpcoming && (
+        isQuiz ? attemptCount < attemptLimit : (status === "todo" || status === "inProgress")
+      );
       const isActionable = isQuiz
-        ? canRetryQuiz
-        : isWithinWindow && (status === "todo" || status === "inProgress" || canResubmitAssignment);
+        ? (canRetryQuiz || isUpcomingTodo)
+        : ((isWithinWindow && (status === "todo" || status === "inProgress" || canResubmitAssignment)) || isUpcomingTodo);
+      const availableFromFormatted = availableFrom
+        ? availableFrom.toLocaleString("vi-VN", {
+            hour: "2-digit",
+            minute: "2-digit",
+            day: "2-digit",
+            month: "2-digit",
+          })
+        : "";
 
       let normalizedStatus = "todo";
       if (status === "graded") normalizedStatus = "completed";
@@ -208,6 +223,8 @@ export default function AssignmentListPage() {
         dueTimestamp,
         availableFromTimestamp: availableFrom ? availableFrom.getTime() : null,
         availableUntilTimestamp: availableUntil ? availableUntil.getTime() : null,
+        availableFromFormatted,
+        isUpcoming,
         isActionable,
         isInProgress,
         canRetry: canRetryQuiz && attemptCount > 0 && !isInProgress,

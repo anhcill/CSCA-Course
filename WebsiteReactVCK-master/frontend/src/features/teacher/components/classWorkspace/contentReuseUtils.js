@@ -86,7 +86,7 @@ export const RESOURCE_PRESETS = [
 ];
 
 export const createDefaultQuizConfig = ({ singleSession = false } = {}) => ({
-  statusMode: "draft", // draft | published | keep
+  statusMode: singleSession ? "published" : "draft", // draft | published | keep
   dateMode: singleSession ? "custom" : "relative_to_session", // custom | relative_to_session | shift_by_session | clear | keep
   openAnchor: "session_end", // now | session_start | session_end
   dueAfterDays: 5,

@@ -40,6 +40,7 @@ export default function SourceSessionResourcePicker({
   onChangeResources,
   quizOverrides = {},
   onChangeQuizOverride = null,
+  globalQuizStatusMode = "draft",
   compact = false,
 }) {
   const [vocabSearch, setVocabSearch] = useState("");
@@ -222,6 +223,13 @@ export default function SourceSessionResourcePicker({
               const ov = quizOverrides?.[String(q.id)] || {};
               const hasOverride = Object.values(ov).some((v) => v !== "" && v !== null && v !== undefined);
               const isEditingThis = Boolean(editingQuizIds[q.id]);
+              const effectiveStatusMode = ov.status || globalQuizStatusMode || "draft";
+              const effectiveStatus = effectiveStatusMode === "published"
+                ? "PUBLISHED"
+                : effectiveStatusMode === "draft"
+                  ? "DRAFT"
+                  : String(q.status || "DRAFT").toUpperCase();
+              const hasOwnScheduleWhileDraft = effectiveStatus === "DRAFT" && Boolean(ov.availableFrom || ov.availableUntil);
 
               return (
                 <div
@@ -243,6 +251,17 @@ export default function SourceSessionResourcePicker({
                       <div className="min-w-0 flex-1">
                         <div className="font-bold text-slate-800 dark:text-slate-100 flex flex-wrap items-center gap-1.5">
                           <span>{ov.title || q.title}</span>
+                          {checked && (
+                            <span
+                              className={`rounded-md px-1.5 py-0.5 text-[9.5px] font-bold ${
+                                effectiveStatus === "PUBLISHED"
+                                  ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300"
+                                  : "bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300"
+                              }`}
+                            >
+                              {effectiveStatus === "PUBLISHED" ? "Sẽ công bố" : "Nháp (HV chưa thấy)"}
+                            </span>
+                          )}
                           {hasOverride && (
                             <span className="rounded-md bg-violet-600 px-1.5 py-0.5 text-[9.5px] font-bold text-white">
                               Đã tùy chỉnh riêng
@@ -279,7 +298,7 @@ export default function SourceSessionResourcePicker({
 
                   {checked && isEditingThis && typeof onChangeQuizOverride === "function" && (
                     <div className="mt-2.5 pt-2.5 border-t border-violet-200/70 dark:border-violet-800/60 grid sm:grid-cols-2 gap-2 text-[11px]">
-                      <div className="sm:col-span-2">
+                      <div>
                         <label className="block font-bold text-slate-600 dark:text-slate-300 mb-0.5">
                           Đổi tiêu đề Quiz mới (để trống = giữ nguyên)
                         </label>
@@ -290,6 +309,20 @@ export default function SourceSessionResourcePicker({
                           placeholder={q.title}
                           className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs"
                         />
+                      </div>
+                      <div>
+                        <label className="block font-bold text-slate-600 dark:text-slate-300 mb-0.5">Trạng thái riêng</label>
+                        <select
+                          value={ov.status || ""}
+                          onChange={(e) => onChangeQuizOverride(q.id, { ...ov, status: e.target.value })}
+                          className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs"
+                        >
+                          <option value="">
+                            Theo cấu hình chung ({globalQuizStatusMode === "published" ? "Công bố ngay" : globalQuizStatusMode === "keep" ? "Giữ nguyên" : "Nháp"})
+                          </option>
+                          <option value="published">Công bố ngay (PUBLISHED)</option>
+                          <option value="draft">Lưu Nháp (DRAFT)</option>
+                        </select>
                       </div>
                       <div>
                         <label className="block font-bold text-slate-600 dark:text-slate-300 mb-0.5">Số lượt làm riêng</label>
@@ -332,6 +365,18 @@ export default function SourceSessionResourcePicker({
                           className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs"
                         />
                       </div>
+                      {hasOwnScheduleWhileDraft && (
+                        <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300/80 bg-amber-50/90 dark:border-amber-800 dark:bg-amber-950/40 px-2.5 py-1.5 text-[11px] text-amber-800 dark:text-amber-200">
+                          <span>Quiz này đã đặt lịch mở/đóng nhưng đang ở trạng thái <strong>Nháp (DRAFT)</strong> — học viên sẽ chưa thấy.</span>
+                          <button
+                            type="button"
+                            onClick={() => onChangeQuizOverride(q.id, { ...ov, status: "published" })}
+                            className="rounded-md bg-emerald-600 px-2 py-0.5 text-[10.5px] font-bold text-white hover:bg-emerald-500"
+                          >
+                            Bật Công bố ngay
+                          </button>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>

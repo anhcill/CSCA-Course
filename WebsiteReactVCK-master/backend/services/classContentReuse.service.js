@@ -394,71 +394,76 @@ export const resolveQuizConfiguration = (sourceQuiz, sourceSession, targetSessio
       ? Boolean(quizOptions.shuffleQuestions)
       : Boolean(sourceQuiz.shuffle_questions));
 
-  // Resolve schedule (per-quiz override takes precedence over global dateMode)
+  // Resolve global schedule first, then overlay any explicit per-quiz date overrides
+  // so editing only one field (e.g. availableUntil) in "Chỉnh riêng" preserves the global availableFrom.
   let availableFrom = null;
   let availableUntil = null;
   let dueDate = null;
 
-  const hasPerQuizDates = Boolean(
-    override && (
-      override.availableFrom !== undefined
-      || override.availableUntil !== undefined
-      || override.dueDate !== undefined
-    ),
-  );
-
-  if (hasPerQuizDates) {
-    availableFrom = override.availableFrom ? new Date(override.availableFrom) : null;
-    availableUntil = override.availableUntil ? new Date(override.availableUntil) : null;
-    dueDate = override.dueDate ? new Date(override.dueDate) : null;
+  const dateMode = quizOptions.dateMode || "clear";
+  if (dateMode === "clear") {
+    availableFrom = null;
+    availableUntil = null;
+    dueDate = null;
+  } else if (dateMode === "keep") {
+    availableFrom = sourceQuiz.available_from ? new Date(sourceQuiz.available_from) : null;
+    availableUntil = sourceQuiz.available_until ? new Date(sourceQuiz.available_until) : null;
+    dueDate = sourceQuiz.due_date ? new Date(sourceQuiz.due_date) : null;
+  } else if (dateMode === "custom") {
+    availableFrom = quizOptions.availableFrom ? new Date(quizOptions.availableFrom) : null;
+    availableUntil = quizOptions.availableUntil ? new Date(quizOptions.availableUntil) : null;
+    dueDate = quizOptions.dueDate ? new Date(quizOptions.dueDate) : null;
     if (dueDate && !availableUntil) availableUntil = new Date(dueDate.getTime());
     if (availableUntil && !dueDate && activityScope === "homework") dueDate = new Date(availableUntil.getTime());
-  } else {
-    const dateMode = quizOptions.dateMode || "clear";
-    if (dateMode === "clear") {
-      availableFrom = null;
-      availableUntil = null;
-      dueDate = null;
-    } else if (dateMode === "keep") {
-      availableFrom = sourceQuiz.available_from ? new Date(sourceQuiz.available_from) : null;
-      availableUntil = sourceQuiz.available_until ? new Date(sourceQuiz.available_until) : null;
-      dueDate = sourceQuiz.due_date ? new Date(sourceQuiz.due_date) : null;
-    } else if (dateMode === "custom") {
-      availableFrom = quizOptions.availableFrom ? new Date(quizOptions.availableFrom) : null;
-      availableUntil = quizOptions.availableUntil ? new Date(quizOptions.availableUntil) : null;
-      dueDate = quizOptions.dueDate ? new Date(quizOptions.dueDate) : null;
-      if (dueDate && !availableUntil) availableUntil = new Date(dueDate.getTime());
-      if (availableUntil && !dueDate && activityScope === "homework") dueDate = new Date(availableUntil.getTime());
-    } else if (dateMode === "relative_to_session") {
-      const openAnchor = quizOptions.openAnchor || "session_end";
-      const dueAfterDays = Number(quizOptions.dueAfterDays ?? 5);
-      const dueTimeVn = quizOptions.dueTimeVn || "23:59";
-      const tgtStart = targetSession?.start_time ? new Date(targetSession.start_time) : new Date();
-      const tgtEnd = targetSession?.end_time ? new Date(targetSession.end_time) : tgtStart;
+  } else if (dateMode === "relative_to_session") {
+    const openAnchor = quizOptions.openAnchor || "session_end";
+    const dueAfterDays = Number(quizOptions.dueAfterDays ?? 5);
+    const dueTimeVn = quizOptions.dueTimeVn || "23:59";
+    const tgtStart = targetSession?.start_time ? new Date(targetSession.start_time) : new Date();
+    const tgtEnd = targetSession?.end_time ? new Date(targetSession.end_time) : tgtStart;
 
-      if (openAnchor === "now") availableFrom = new Date();
-      else if (openAnchor === "session_start") availableFrom = tgtStart;
-      else availableFrom = tgtEnd;
+    if (openAnchor === "now") availableFrom = new Date();
+    else if (openAnchor === "session_start") availableFrom = tgtStart;
+    else availableFrom = tgtEnd;
 
-      let computedClose = buildVnDateAfterDays(tgtStart, dueAfterDays, dueTimeVn);
-      if (computedClose && availableFrom && computedClose.getTime() <= availableFrom.getTime()) {
-        computedClose = buildVnDateAfterDays(availableFrom, Math.max(1, dueAfterDays), dueTimeVn);
-      }
-      availableUntil = computedClose;
-      dueDate = activityScope === "homework" ? computedClose : null;
-    } else if (dateMode === "shift_by_session") {
-      const srcStart = sourceSession?.start_time ? new Date(sourceSession.start_time).getTime() : NaN;
-      const tgtStart = targetSession?.start_time ? new Date(targetSession.start_time).getTime() : NaN;
-      if (Number.isFinite(srcStart) && Number.isFinite(tgtStart)) {
-        const deltaMs = tgtStart - srcStart;
-        dueDate = shiftDateByDelta(sourceQuiz.due_date, deltaMs);
-        availableFrom = shiftDateByDelta(sourceQuiz.available_from, deltaMs);
-        availableUntil = shiftDateByDelta(sourceQuiz.available_until, deltaMs);
-        if (availableFrom && availableUntil && availableUntil.getTime() <= availableFrom.getTime()) {
-          availableUntil = null;
-        }
+    let computedClose = buildVnDateAfterDays(tgtStart, dueAfterDays, dueTimeVn);
+    if (computedClose && availableFrom && computedClose.getTime() <= availableFrom.getTime()) {
+      computedClose = buildVnDateAfterDays(availableFrom, Math.max(1, dueAfterDays), dueTimeVn);
+    }
+    availableUntil = computedClose;
+    dueDate = activityScope === "homework" ? computedClose : null;
+  } else if (dateMode === "shift_by_session") {
+    const srcStart = sourceSession?.start_time ? new Date(sourceSession.start_time).getTime() : NaN;
+    const tgtStart = targetSession?.start_time ? new Date(targetSession.start_time).getTime() : NaN;
+    if (Number.isFinite(srcStart) && Number.isFinite(tgtStart)) {
+      const deltaMs = tgtStart - srcStart;
+      dueDate = shiftDateByDelta(sourceQuiz.due_date, deltaMs);
+      availableFrom = shiftDateByDelta(sourceQuiz.available_from, deltaMs);
+      availableUntil = shiftDateByDelta(sourceQuiz.available_until, deltaMs);
+      if (availableFrom && availableUntil && availableUntil.getTime() <= availableFrom.getTime()) {
+        availableUntil = null;
       }
     }
+  }
+
+  if (override) {
+    if (override.availableFrom !== undefined) {
+      availableFrom = override.availableFrom ? new Date(override.availableFrom) : null;
+    }
+    if (override.availableUntil !== undefined) {
+      availableUntil = override.availableUntil ? new Date(override.availableUntil) : null;
+      if (override.dueDate === undefined && activityScope === "homework") {
+        dueDate = availableUntil ? new Date(availableUntil.getTime()) : null;
+      }
+    }
+    if (override.dueDate !== undefined) {
+      dueDate = override.dueDate ? new Date(override.dueDate) : null;
+      if (override.availableUntil === undefined && dueDate && !availableUntil) {
+        availableUntil = new Date(dueDate.getTime());
+      }
+    }
+    if (dueDate && !availableUntil) availableUntil = new Date(dueDate.getTime());
+    if (availableUntil && !dueDate && activityScope === "homework") dueDate = new Date(availableUntil.getTime());
   }
 
   // Validate schedule invariants (matching quizAuthoring.router.js & DB CHECK constraints)
@@ -1390,7 +1395,7 @@ const loadExecutionPlan = async (client, targetClassId, rawPayload) => {
 
   // Load existing target state sequentially for conflict/duplicate/safety detection
   const tgtQuizzesRes = await client.query(
-    `SELECT q.id, q.class_session_id, q.title,
+    `SELECT q.id, q.class_session_id, q.title, q.status,
             (SELECT COUNT(*)::int FROM quiz_attempts qa WHERE qa.quiz_id = q.id) AS attempt_count
      FROM quizzes q
      WHERE q.class_session_id = ANY($1::bigint[])`,
@@ -1469,7 +1474,7 @@ const loadExecutionPlan = async (client, targetClassId, rawPayload) => {
   const blockingErrors = [];
   const totals = {
     mappedTargetSessions: payload.mappings.length,
-    quizzes: { create: 0, skip: 0, replace: 0, questions: 0 },
+    quizzes: { create: 0, skip: 0, replace: 0, questions: 0, published: 0, draft: 0, skippedDraft: 0 },
     assignments: { create: 0, skip: 0, replace: 0 },
     vocabularies: { create: 0, skip: 0, replace: 0 },
     formulas: { create: 0, skip: 0, replace: 0 },
@@ -1552,6 +1557,7 @@ const loadExecutionPlan = async (client, targetClassId, rawPayload) => {
       enabledTypes: [...enabledTypes],
       quizzesToCreate: [],
       quizzesSkipped: 0,
+      quizzesSkippedDraft: 0,
       quizzesToReplace: isReplace && enabledTypes.has("quizzes") ? existingTargetQuizzes.length : 0,
       assignmentsToCreate: [],
       assignmentsSkipped: 0,
@@ -1573,12 +1579,25 @@ const loadExecutionPlan = async (client, targetClassId, rawPayload) => {
       chapterSync: null,
     };
 
-    const existingQuizTitles = new Set(
-      isReplace ? [] : existingTargetQuizzes.map((q) => normalizeKey(q.title)),
-    );
-    const existingAssignmentTitles = new Set(
+    // Track pre-existing target quizzes/assignments separately from distinct source items
+    // in the same import batch so merging 2+ old sessions (or 1 old session with 2 same-title
+    // quizzes) NEVER silently drops the 2nd selected quiz/assignment!
+    const preExistingTargetQuizzesByTitle = new Map();
+    if (!isReplace) {
+      for (const existingQuiz of existingTargetQuizzes) {
+        const key = normalizeKey(existingQuiz.title);
+        const list = preExistingTargetQuizzesByTitle.get(key) || [];
+        list.push(existingQuiz);
+        preExistingTargetQuizzesByTitle.set(key, list);
+      }
+    }
+    const seenSourceQuizIds = new Set();
+
+    const preExistingTargetAssignmentTitles = new Set(
       isReplace ? [] : existingTargetAssignments.map((a) => normalizeKey(a.title)),
     );
+    const seenSourceAssignmentIds = new Set();
+
     const existingVocabKeys = new Set(
       isReplace ? [] : (tgtData.vocabularies.get(tid) || []).map((v) => `${normalizeKey(v.term)}||${normalizeKey(v.topic)}`),
     );
@@ -1602,18 +1621,31 @@ const loadExecutionPlan = async (client, targetClassId, rawPayload) => {
         const all = srcData.quizzes.get(sid) || [];
         const idSet = resCfg.quizzes.itemIds ? new Set(resCfg.quizzes.itemIds) : null;
         for (const q of all) {
-          if (idSet && !idSet.has(Number(q.id))) continue;
+          const sourceQuizId = Number(q.id);
+          if (idSet && !idSet.has(sourceQuizId)) continue;
+          if (seenSourceQuizIds.has(sourceQuizId)) continue;
           const resolved = resolveQuizConfiguration(q, sourceSession, targetSession, payload.quizOptions);
           const key = normalizeKey(resolved.title);
-          if (skipDuplicates && existingQuizTitles.has(key)) {
+          const preExistingMatches = preExistingTargetQuizzesByTitle.get(key) || [];
+          if (skipDuplicates && preExistingMatches.length > 0) {
             plan.quizzesSkipped += 1;
+            const hasDraftMatch = preExistingMatches.some((item) => String(item.status || "").toUpperCase() === "DRAFT");
+            if (hasDraftMatch) {
+              plan.quizzesSkippedDraft += 1;
+              warnings.push({
+                code: "EXISTING_TARGET_QUIZ_IS_DRAFT",
+                targetSessionId: tid,
+                sourceQuizId,
+                message: `Quiz "${resolved.title}" đã tồn tại ở buổi "${targetSession.title}" dưới dạng Nháp (DRAFT) nên bị bỏ qua — học viên sẽ chưa thấy cho tới khi bạn Công bố Quiz đó hoặc chọn chế độ "Thay thế các loại đã chọn".`,
+              });
+            }
             continue;
           }
           if (resolved.scheduleError) {
             blockingErrors.push({
               code: "INVALID_QUIZ_SCHEDULE",
               targetSessionId: tid,
-              sourceQuizId: Number(q.id),
+              sourceQuizId,
               message: resolved.scheduleError,
             });
           }
@@ -1623,19 +1655,19 @@ const loadExecutionPlan = async (client, targetClassId, rawPayload) => {
               warnings.push({
                 code: "QUIZ_SCHEDULE_IN_PAST",
                 targetSessionId: tid,
-                sourceQuizId: Number(q.id),
+                sourceQuizId,
                 message: `Quiz "${resolved.title}" đang có hạn đóng (${formatVnDateTime(closeTs)}) nằm trong quá khứ — hãy chọn chế độ đặt lịch mới để học viên làm được bài.`,
               });
             } else if (!closeTs && resolved.activityScope === "homework") {
               warnings.push({
                 code: "QUIZ_NO_DEADLINE",
                 targetSessionId: tid,
-                sourceQuizId: Number(q.id),
+                sourceQuizId,
                 message: `Quiz "${resolved.title}" được công bố nhưng chưa đặt hạn nộp (nên đặt lịch đóng để hệ thống tự gửi nhắc hạn 12h và báo cáo kết quả cho giảng viên).`,
               });
             }
           }
-          existingQuizTitles.add(key);
+          seenSourceQuizIds.add(sourceQuizId);
           plan.quizzesToCreate.push({ quiz: q, sourceSession, resolved });
         }
       }
@@ -1644,13 +1676,15 @@ const loadExecutionPlan = async (client, targetClassId, rawPayload) => {
         const all = srcData.assignments.get(sid) || [];
         const idSet = resCfg.assignments.itemIds ? new Set(resCfg.assignments.itemIds) : null;
         for (const a of all) {
-          if (idSet && !idSet.has(Number(a.id))) continue;
+          const sourceAssignmentId = Number(a.id);
+          if (idSet && !idSet.has(sourceAssignmentId)) continue;
+          if (seenSourceAssignmentIds.has(sourceAssignmentId)) continue;
           const key = normalizeKey(a.title);
-          if (skipDuplicates && existingAssignmentTitles.has(key)) {
+          if (skipDuplicates && preExistingTargetAssignmentTitles.has(key)) {
             plan.assignmentsSkipped += 1;
             continue;
           }
-          existingAssignmentTitles.add(key);
+          seenSourceAssignmentIds.add(sourceAssignmentId);
           plan.assignmentsToCreate.push({ assignment: a, sourceSession });
         }
       }
@@ -1770,7 +1804,10 @@ const loadExecutionPlan = async (client, targetClassId, rawPayload) => {
 
     totals.quizzes.create += plan.quizzesToCreate.length;
     totals.quizzes.skip += plan.quizzesSkipped;
+    totals.quizzes.skippedDraft += plan.quizzesSkippedDraft;
     totals.quizzes.replace += plan.quizzesToReplace;
+    totals.quizzes.published += plan.quizzesToCreate.filter((item) => item.resolved.status === "PUBLISHED").length;
+    totals.quizzes.draft += plan.quizzesToCreate.filter((item) => item.resolved.status === "DRAFT").length;
     totals.quizzes.questions += plan.quizzesToCreate.reduce((acc, item) => acc + Number(item.quiz.question_count || 0), 0);
 
     totals.assignments.create += plan.assignmentsToCreate.length;

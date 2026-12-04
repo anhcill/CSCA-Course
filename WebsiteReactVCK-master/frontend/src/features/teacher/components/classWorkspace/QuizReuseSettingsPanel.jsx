@@ -316,9 +316,23 @@ export default function QuizReuseSettingsPanel({
             </p>
           </div>
         ) : (
-          <p className="text-[11px] text-slate-500 dark:text-slate-400">
-            Đang chọn <strong>Nháp (DRAFT)</strong> nên chưa gửi email ngay. Khi bạn chuyển sang <strong>Công bố ngay (PUBLISHED)</strong>, hệ thống sẽ tự gửi thông báo &amp; email cho học viên và giảng viên như đăng Quiz bình thường.
-          </p>
+          <div className="space-y-2">
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              Đang chọn <strong>Nháp (DRAFT)</strong> — học viên sẽ <strong>chưa nhìn thấy</strong> Quiz cho tới khi bạn công bố.
+            </p>
+            {(quizConfig.availableFrom || quizConfig.availableUntil) && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300/80 bg-amber-50/90 dark:border-amber-800 dark:bg-amber-950/40 px-2.5 py-1.5 text-[11px] text-amber-800 dark:text-amber-200">
+                <span>Bạn đã đặt lịch mở/đóng nhưng trạng thái vẫn là Nháp (DRAFT).</span>
+                <button
+                  type="button"
+                  onClick={() => patch({ statusMode: "published" })}
+                  className="rounded-md bg-emerald-600 px-2.5 py-1 text-[10.5px] font-bold text-white hover:bg-emerald-500"
+                >
+                  Chuyển sang Công bố ngay
+                </button>
+              </div>
+            )}
+          </div>
         )}
       </div>
 

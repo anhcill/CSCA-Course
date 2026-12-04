@@ -926,6 +926,8 @@ function SessionTaskList({ tasks, completeTasks, basePath, initialFilter = "all"
             const isHomeworkQuiz = task.type === "quiz" && (task.activity_scope || task.activityScope) === "homework";
             const hasScore = task.score !== null && task.score !== undefined;
             const isDone = isTaskCompleted(task);
+            const openAt = task.available_from || task.availableFrom;
+            const isUpcomingTask = Boolean(openAt && new Date(openAt).getTime() > Date.now());
             return (
               <Link
                 key={`${task.type}-${task.id}`}
@@ -944,6 +946,11 @@ function SessionTaskList({ tasks, completeTasks, basePath, initialFilter = "all"
                     }`}>
                       {isHomeworkQuiz ? "QUIZ VỀ NHÀ" : task.type === "quiz" ? "QUIZ TRONG BUỔI" : "BÀI TẬP VỀ NHÀ"}
                     </span>
+                    {isUpcomingTask && (
+                      <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-[10px] font-bold text-indigo-700 dark:border-indigo-800/60 dark:bg-indigo-950/50 dark:text-indigo-300">
+                        Mở lúc {new Date(openAt).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" })}
+                      </span>
+                    )}
                     {isDone && !hasScore && (
                       <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[10px] font-bold text-amber-700 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300">
                         Đang chờ chấm

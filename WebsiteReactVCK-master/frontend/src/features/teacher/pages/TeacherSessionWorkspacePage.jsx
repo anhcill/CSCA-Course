@@ -9,7 +9,8 @@ import {
   attachTeacherFile, batchImportSessionVocabulary, createClassAnnouncement, createSessionVocabulary, deleteClassFile,
   detachTeacherFile,
   deleteSessionVocabulary, fetchAttendanceRoster, fetchClassAnnouncements, fetchClassChapters, fetchClassDetails, fetchClassFiles,
-  fetchLiveClassSessions, fetchReusableTeacherFiles, fetchSessionFormulas, fetchSessionVocabulary, getLiveSessionAccess, markAttendance, suggestSessionVocabulary,
+  fetchLiveClassSessions, fetchReusableTeacherFiles, fetchSessionFormulas, fetchSessionVocabulary, getLiveSessionAccess, markAttendance,
+  publishTeacherQuiz, suggestSessionVocabulary,
   updateSessionVocabulary, uploadClassFile, createSessionFormulaApi, deleteFormulaApi,
 } from "../../api/lmsClient";
 import Loading from "../../../components/Loading.jsx";
@@ -1103,7 +1104,27 @@ export default function TeacherSessionWorkspacePage() {
             }}
           />
         )}
-        {activeTab === "tasks" && <TeacherSessionTasks tasks={tasks} classId={classId} sessionId={sessionId} onCreateHomework={() => setIsCreateHomeworkOpen(true)} onCreateSessionQuiz={() => navigate(`${assessmentBasePath}/quizzes?classId=${classId}&sessionId=${sessionId}&scope=session&new=1`)} onOpenGrading={(assignmentId) => navigate(`${gradingPath}?classId=${classId}&sessionId=${sessionId}&assignmentId=${assignmentId}`)} />}
+        {activeTab === "tasks" && (
+          <TeacherSessionTasks
+            tasks={tasks}
+            classId={classId}
+            sessionId={sessionId}
+            assessmentBasePath={assessmentBasePath}
+            onCreateHomework={() => setIsCreateHomeworkOpen(true)}
+            onCreateSessionQuiz={() => navigate(`${assessmentBasePath}/quizzes?classId=${classId}&sessionId=${sessionId}&scope=session&new=1`)}
+            onOpenGrading={(assignmentId) => navigate(`${gradingPath}?classId=${classId}&sessionId=${sessionId}&assignmentId=${assignmentId}`)}
+            onPublishQuiz={async (quizId) => {
+              try {
+                await publishTeacherQuiz(quizId);
+                toast.success("Đã công bố Quiz thành công — học viên đã có thể nhìn thấy bài!");
+                await loadData();
+              } catch (err) {
+                toast.error(err?.message || "Không thể công bố Quiz.");
+              }
+            }}
+            onOpenQuizEditor={(quizId) => navigate(`${assessmentBasePath}/quizzes?classId=${classId}&sessionId=${sessionId}&quizId=${quizId}`)}
+          />
+        )}
         {activeTab === "files" && (
           <TeacherSessionFiles
             files={files}
@@ -1350,7 +1371,7 @@ function TeacherOverviewTab({
   );
 }
 
-function TeacherSessionTasks({ tasks, onCreateHomework, onCreateSessionQuiz, onOpenGrading }) {
+function TeacherSessionTasks({ tasks, onCreateHomework, onCreateSessionQuiz, onOpenGrading, onPublishQuiz, onOpenQuizEditor }) {
   const inSessionQuizzes = tasks.filter((task) => task.type === "quiz" && task.activityScope !== "homework");
   const homeworks = tasks.filter((task) => task.type !== "quiz" || task.activityScope === "homework");
   return (
@@ -1369,13 +1390,15 @@ function TeacherSessionTasks({ tasks, onCreateHomework, onCreateSessionQuiz, onO
           <button type="button" onClick={onCreateHomework} className="mt-4 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-md shadow-emerald-500/20 transition hover:bg-emerald-500">Giao bài tập về nhà</button>
         </article>
       </div>
-      <TaskGroup title="Quiz làm trong buổi" tasks={inSessionQuizzes} empty="Chưa có Quiz cho buổi học này." />
-      <TaskGroup title="Bài tập về nhà của buổi" tasks={homeworks} empty="Chưa giao bài tập về nhà." onOpenGrading={onOpenGrading} />
+      <TaskGroup title="Quiz làm trong buổi" tasks={inSessionQuizzes} empty="Chưa có Quiz cho buổi học này." onPublishQuiz={onPublishQuiz} onOpenQuizEditor={onOpenQuizEditor} />
+      <TaskGroup title="Bài tập về nhà của buổi" tasks={homeworks} empty="Chưa giao bài tập về nhà." onOpenGrading={onOpenGrading} onPublishQuiz={onPublishQuiz} onOpenQuizEditor={onOpenQuizEditor} />
     </section>
   );
 }
 
-function TaskGroup({ title, tasks, empty, onOpenGrading }) {
+function TaskGroup({ title, tasks, empty, onOpenGrading, onPublishQuiz, onOpenQuizEditor }) {
+  const [publishingId, setPublishingId] = useState(null);
+  const now = Date.now();
   return (
     <section className="rounded-3xl border border-white/80 bg-white/92 p-5 shadow-[0_12px_35px_rgba(49,91,125,0.08)] backdrop-blur-xl dark:border-slate-800 dark:bg-slate-900/90 sm:p-6">
       <div className="mb-3 flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
@@ -1384,24 +1407,78 @@ function TaskGroup({ title, tasks, empty, onOpenGrading }) {
       </div>
       {tasks.length ? (
         <div className="space-y-2.5">
-          {tasks.map((task) => (
-            <article key={`${task.type}-${task.id}`} className="flex flex-col justify-between gap-3 rounded-2xl border border-white/80 bg-white/85 p-4 shadow-2xs backdrop-blur-md dark:border-slate-800 dark:bg-slate-800/60 sm:flex-row sm:items-center">
-              <div>
-                <span className={`rounded-full px-2.5 py-1 text-[10px] font-black ${task.type === "quiz" ? "bg-violet-100 text-violet-700 dark:bg-violet-950/60 dark:text-violet-300" : "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"}`}>
-                  {task.type === "quiz" ? "QUIZ TỰ CHẤM" : "NỘP FILE / TỰ LUẬN"}
-                </span>
-                <h3 className="mt-2 text-sm font-black text-[#102f63] dark:text-white">{task.title}</h3>
-                <p className="mt-1 text-xs text-slate-500">Đã nộp: {task.submittedCount || 0}/{task.totalCount || 0}{task.pendingGradingCount ? ` · Cần chấm: ${task.pendingGradingCount}` : ""}</p>
-              </div>
-              {task.type === "quiz" ? (
-                <span className="text-xs font-bold text-violet-700 dark:text-violet-300">Chấm tự động</span>
-              ) : (
-                <button type="button" onClick={() => onOpenGrading?.(task.id)} className="rounded-xl border border-emerald-300 bg-white px-3.5 py-2 text-xs font-bold text-emerald-700 shadow-2xs transition hover:bg-emerald-50 dark:border-emerald-800 dark:bg-slate-900 dark:text-emerald-300">
-                  Mở Cổng chấm
-                </button>
-              )}
-            </article>
-          ))}
+          {tasks.map((task) => {
+            const isQuiz = task.type === "quiz";
+            const quizStatus = String(task.status || "PUBLISHED").toUpperCase();
+            const isDraftQuiz = isQuiz && quizStatus === "DRAFT";
+            const isScheduledQuiz = isQuiz && quizStatus === "PUBLISHED" && task.availableFrom && new Date(task.availableFrom).getTime() > now;
+            return (
+              <article key={`${task.type}-${task.id}`} className={`flex flex-col justify-between gap-3 rounded-2xl border p-4 shadow-2xs backdrop-blur-md sm:flex-row sm:items-center ${isDraftQuiz ? "border-amber-300/90 bg-amber-50/50 dark:border-amber-800/80 dark:bg-amber-950/20" : "border-white/80 bg-white/85 dark:border-slate-800 dark:bg-slate-800/60"}`}>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className={`rounded-full px-2.5 py-1 text-[10px] font-black ${isQuiz ? "bg-violet-100 text-violet-700 dark:bg-violet-950/60 dark:text-violet-300" : "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"}`}>
+                      {isQuiz ? "QUIZ TỰ CHẤM" : "NỘP FILE / TỰ LUẬN"}
+                    </span>
+                    {isDraftQuiz && (
+                      <span className="rounded-full border border-amber-300 bg-amber-100 px-2.5 py-0.5 text-[10px] font-black text-amber-800 dark:border-amber-700 dark:bg-amber-950/70 dark:text-amber-300">
+                        NHÁP — HV chưa thấy
+                      </span>
+                    )}
+                    {isScheduledQuiz && (
+                      <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-[10px] font-bold text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300">
+                        Sắp mở · {new Date(task.availableFrom).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" })}
+                      </span>
+                    )}
+                    {isQuiz && !isDraftQuiz && !isScheduledQuiz && (
+                      <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
+                        Đã công bố
+                      </span>
+                    )}
+                  </div>
+                  <h3 className="mt-2 text-sm font-black text-[#102f63] dark:text-white">{task.title}</h3>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Đã nộp: {task.submittedCount || 0}/{task.totalCount || 0}
+                    {task.pendingGradingCount ? ` · Cần chấm: ${task.pendingGradingCount}` : ""}
+                    {task.dueDate ? ` · Hạn: ${new Date(task.dueDate).toLocaleString("vi-VN", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}` : ""}
+                  </p>
+                </div>
+                {isQuiz ? (
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {isDraftQuiz && onPublishQuiz && (
+                      <button
+                        type="button"
+                        disabled={publishingId === task.id}
+                        onClick={async () => {
+                          setPublishingId(task.id);
+                          try {
+                            await onPublishQuiz(task.id);
+                          } finally {
+                            setPublishingId(null);
+                          }
+                        }}
+                        className="rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-500 disabled:opacity-50"
+                      >
+                        {publishingId === task.id ? "Đang công bố..." : "Công bố ngay"}
+                      </button>
+                    )}
+                    {onOpenQuizEditor && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenQuizEditor(task.id)}
+                        className="rounded-xl border border-violet-200 bg-white px-3 py-2 text-xs font-bold text-violet-700 transition hover:bg-violet-50 dark:border-violet-800 dark:bg-slate-900 dark:text-violet-300"
+                      >
+                        Chỉnh đề / lịch
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <button type="button" onClick={() => onOpenGrading?.(task.id)} className="rounded-xl border border-emerald-300 bg-white px-3.5 py-2 text-xs font-bold text-emerald-700 shadow-2xs transition hover:bg-emerald-50 dark:border-emerald-800 dark:bg-slate-900 dark:text-emerald-300">
+                    Mở Cổng chấm
+                  </button>
+                )}
+              </article>
+            );
+          })}
         </div>
       ) : (
         <p className="py-5 text-center text-xs text-slate-500">{empty}</p>

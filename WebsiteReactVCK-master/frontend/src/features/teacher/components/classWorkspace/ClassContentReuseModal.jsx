@@ -1018,6 +1018,7 @@ export default function ClassContentReuseModal({
                                         onChangeResources={(nextRes) => updateRowSourceResources(row.targetSessionId, s.sourceSessionId, nextRes)}
                                         quizOverrides={quizOverrides}
                                         onChangeQuizOverride={(quizId, nextOv) => setQuizOverrides((prev) => ({ ...prev, [String(quizId)]: nextOv }))}
+                                        globalQuizStatusMode={quizConfig.statusMode}
                                         compact
                                       />
                                     </div>

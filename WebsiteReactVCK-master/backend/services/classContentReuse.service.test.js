@@ -1055,3 +1055,89 @@ test("quiz custom schedule, relative schedule, attemptLimit/policy overrides, pe
   });
   assert.equal(draftNotify.publishedQuizCount, 0);
 });
+
+test("merging 2 old sessions preserves ALL selected quizzes even when they share the same title, warns on existing DRAFT target quiz, and preserves global date on partial per-quiz override", async (t) => {
+  const db = await createTestDb();
+  t.after(() => db.close());
+  await seedSampleClasses(db);
+
+  // Add a quiz to session 82 ("Chương 3: Hàm số (tiếp)") with the EXACT same title as session 88's quiz #302
+  await db.query(
+    `INSERT INTO quizzes (
+       id, title, course_id, duration_minutes, passing_score, status,
+       instructor_id, live_class_id, class_session_id, activity_scope, attempt_limit
+     ) VALUES (
+       399, 'BTVN Chương 3: Hàm số', 2, 60, 60, 'PUBLISHED',
+       13, 5, 82, 'homework', 2
+     )`,
+  );
+  await db.query(
+    `INSERT INTO quiz_questions (quiz_id, question_text, question_type, options_json, correct_answer, points, sort_order)
+     VALUES (399, 'Câu hỏi buổi 3 tiếp', 'single_choice', '["A","B"]'::jsonb, 'A', 1, 1)`,
+  );
+
+  // 1. Merge BOTH old sessions (88 + 82) into target session 168 under append_skip_duplicates:
+  //    BOTH distinct quizzes (#302 from session 88 AND #399 from session 82) MUST be cloned!
+  //    Also test partial per-quiz date override (only availableUntil overridden -> keeps global availableFrom).
+  const mergeRes = await executeContentReuse(db, {
+    targetClassId: 9,
+    actorId: 1,
+    payload: {
+      sourceClassId: 5,
+      operationKey: "test-merge-two-sessions-same-title-quizzes",
+      conflictPolicy: "append_skip_duplicates",
+      quizOptions: {
+        statusMode: "published",
+        dateMode: "custom",
+        availableFrom: "2026-12-06T01:00:00.000Z",
+        availableUntil: "2026-12-12T16:59:00.000Z",
+        quizOverrides: {
+          "399": {
+            availableUntil: "2026-12-15T16:59:00.000Z",
+          },
+        },
+      },
+      mappings: [
+        {
+          targetSessionId: 168,
+          sources: [
+            { sourceSessionId: 88, resources: { quizzes: { enabled: true } } },
+            { sourceSessionId: 82, resources: { quizzes: { enabled: true } } },
+          ],
+        },
+      ],
+    },
+  });
+
+  assert.equal(mergeRes.summary.quizzes.create, 2);
+  assert.equal(mergeRes.summary.quizzes.published, 2);
+  assert.equal(mergeRes.summary.quizzes.draft, 0);
+  assert.equal(mergeRes.summary.quizzes.skip, 0);
+
+  const createdRows = (await db.query(
+    "SELECT id, title, status, available_from, available_until, (SELECT COUNT(*)::int FROM quiz_questions qq WHERE qq.quiz_id = quizzes.id) AS q_cnt FROM quizzes WHERE class_session_id = 168 ORDER BY id ASC",
+  )).rows;
+  assert.equal(createdRows.length, 2);
+  assert.equal(createdRows[0].status, "PUBLISHED");
+  assert.equal(createdRows[1].status, "PUBLISHED");
+  // Partial override on #399 preserved global availableFrom while applying custom availableUntil!
+  assert.equal(new Date(createdRows[1].available_from).toISOString(), "2026-12-06T01:00:00.000Z");
+  assert.equal(new Date(createdRows[1].available_until).toISOString(), "2026-12-15T16:59:00.000Z");
+
+  // 2. If target session already has a DRAFT quiz with same title, re-importing warns EXISTING_TARGET_QUIZ_IS_DRAFT!
+  await db.query("UPDATE quizzes SET status = 'DRAFT' WHERE id = $1", [createdRows[0].id]);
+  const retryPreview = await previewContentReuse(db, {
+    targetClassId: 9,
+    payload: {
+      sourceClassId: 5,
+      conflictPolicy: "append_skip_duplicates",
+      quizOptions: { statusMode: "published", dateMode: "clear" },
+      mappings: [
+        { targetSessionId: 168, sources: [{ sourceSessionId: 88, resources: { quizzes: { enabled: true } } }] },
+      ],
+    },
+  });
+  assert.equal(retryPreview.totals.quizzes.skip, 1);
+  assert.equal(retryPreview.totals.quizzes.skippedDraft, 1);
+  assert.ok(retryPreview.warnings.some((w) => w.code === "EXISTING_TARGET_QUIZ_IS_DRAFT"));
+});

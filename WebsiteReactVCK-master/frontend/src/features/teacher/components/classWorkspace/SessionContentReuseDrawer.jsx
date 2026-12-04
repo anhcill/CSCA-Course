@@ -149,6 +149,32 @@ export default function SessionContentReuseDrawer({
     }));
   };
 
+  const selectedQuizSummary = useMemo(() => {
+    let total = 0;
+    let published = 0;
+    let draft = 0;
+    for (const src of selectedSources) {
+      const srcObj = sourceSessionMap.get(src.sourceSessionId);
+      const cfg = src.resources?.quizzes;
+      if (!srcObj || !cfg?.enabled) continue;
+      const quizzes = srcObj.items?.quizzes || [];
+      const idSet = Array.isArray(cfg.itemIds) ? new Set(cfg.itemIds) : null;
+      for (const q of quizzes) {
+        if (idSet && !idSet.has(q.id)) continue;
+        total += 1;
+        const ovStatus = quizOverrides?.[String(q.id)]?.status || quizConfig.statusMode || "draft";
+        const effective = ovStatus === "published"
+          ? "PUBLISHED"
+          : ovStatus === "draft"
+            ? "DRAFT"
+            : String(q.status || "DRAFT").toUpperCase();
+        if (effective === "PUBLISHED") published += 1;
+        else draft += 1;
+      }
+    }
+    return { total, published, draft };
+  }, [selectedSources, sourceSessionMap, quizOverrides, quizConfig.statusMode]);
+
   const handleImport = async () => {
     const payload = buildReusePayload({
       sourceClassId: selectedSourceClassId,
@@ -174,8 +200,19 @@ export default function SessionContentReuseDrawer({
       const res = await executeClassContentReuse(classId, payload);
       const sum = res?.data?.summary || {};
       const notif = res?.data?.notifications || null;
+      const warnings = Array.isArray(res?.data?.warnings) ? res.data.warnings : [];
       const parts = [];
-      if (sum.quizzes?.create) parts.push(`${sum.quizzes.create} Quiz`);
+      if (sum.quizzes?.create) {
+        const draftCount = Number(sum.quizzes.draft || 0);
+        const pubCount = Number(sum.quizzes.published || 0);
+        if (draftCount > 0 && pubCount === 0) {
+          parts.push(`${sum.quizzes.create} Quiz (Nháp — nhớ Công bố để HV thấy)`);
+        } else if (draftCount > 0 && pubCount > 0) {
+          parts.push(`${sum.quizzes.create} Quiz (${pubCount} công bố, ${draftCount} nháp)`);
+        } else {
+          parts.push(`${sum.quizzes.create} Quiz (đã công bố)`);
+        }
+      }
       if (sum.files?.create) parts.push(`${sum.files.create} Slide/File`);
       if (sum.vocabularies?.create) parts.push(`${sum.vocabularies.create} Từ vựng`);
       if (sum.formulas?.create) parts.push(`${sum.formulas.create} Công thức`);
@@ -187,11 +224,19 @@ export default function SessionContentReuseDrawer({
       if (notif?.teacherEmailCount > 0) mailParts.push(`${notif.teacherEmailCount} mail GV`);
       const mailSuffix = mailParts.length > 0 ? ` · Đã gửi ${mailParts.join(", ")}` : "";
 
-      toast.success(
-        parts.length > 0
-          ? `Đã nhập vào buổi này: ${parts.join(", ")}${mailSuffix}!`
-          : "Hoàn tất (các mục đã tồn tại đều được giữ nguyên).",
-      );
+      const skippedDraftWarning = warnings.find((w) => w.code === "EXISTING_TARGET_QUIZ_IS_DRAFT");
+      if (parts.length > 0) {
+        toast.success(`Đã nhập vào buổi này: ${parts.join(", ")}${mailSuffix}!`);
+      } else if (skippedDraftWarning) {
+        toast.error(skippedDraftWarning.message, { duration: 7000 });
+      } else if (sum.quizzes?.skip > 0) {
+        toast.success(`Quiz trùng tên đã có sẵn trong buổi (${sum.quizzes.skip} bỏ qua). Nếu muốn ghi đè lịch mới, hãy chọn chế độ "Thay thế các loại đã chọn".`, { duration: 6000 });
+      } else {
+        toast.success("Hoàn tất (các mục đã tồn tại đều được giữ nguyên).");
+      }
+      if (parts.length > 0 && skippedDraftWarning) {
+        toast(skippedDraftWarning.message, { icon: "⚠️", duration: 7000 });
+      }
       if (typeof onImported === "function") await onImported();
       onClose();
     } catch (err) {
@@ -343,6 +388,7 @@ export default function SessionContentReuseDrawer({
                       }}
                       quizOverrides={quizOverrides}
                       onChangeQuizOverride={handleChangeQuizOverride}
+                      globalQuizStatusMode={quizConfig.statusMode}
                       compact
                     />
                   </div>
@@ -370,7 +416,7 @@ export default function SessionContentReuseDrawer({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/90 px-5 py-3.5 dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-slate-100 bg-slate-50/90 px-5 py-3.5 dark:border-slate-800 dark:bg-slate-900">
           <button
             type="button"
             onClick={onClose}
@@ -378,15 +424,33 @@ export default function SessionContentReuseDrawer({
           >
             Hủy
           </button>
-          <button
-            type="button"
-            disabled={submitting || selectedSources.length === 0}
-            onClick={handleImport}
-            className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 px-5 py-2 text-xs font-bold text-white shadow-md hover:brightness-105 disabled:opacity-50"
-          >
-            {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
-            {submitting ? "Đang nhập học liệu..." : "Nhập vào buổi này"}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {selectedQuizSummary.total > 0 && (
+              <span
+                className={`rounded-xl border px-2.5 py-1.5 text-[11px] font-bold ${
+                  selectedQuizSummary.draft > 0
+                    ? "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                    : "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                }`}
+              >
+                {selectedQuizSummary.total} Quiz ·{" "}
+                {selectedQuizSummary.draft === 0
+                  ? "Công bố ngay"
+                  : selectedQuizSummary.published === 0
+                    ? "Nháp (HV chưa thấy)"
+                    : `${selectedQuizSummary.published} công bố, ${selectedQuizSummary.draft} nháp`}
+              </span>
+            )}
+            <button
+              type="button"
+              disabled={submitting || selectedSources.length === 0}
+              onClick={handleImport}
+              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 px-5 py-2 text-xs font-bold text-white shadow-md hover:brightness-105 disabled:opacity-50"
+            >
+              {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
+              {submitting ? "Đang nhập học liệu..." : "Nhập vào buổi này"}
+            </button>
+          </div>
         </div>
       </div>
     </div>

@@ -47,6 +47,17 @@ export default function AssignmentTable({
   };
 
   const getItemStatusBadge = (item) => {
+    if (item.isUpcoming) {
+      return (
+        <span
+          className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700 dark:border-indigo-800/60 dark:bg-indigo-950/50 dark:text-indigo-300 whitespace-nowrap"
+          title={item.availableFromFormatted ? `Mở đề lúc ${item.availableFromFormatted}` : "Sắp mở"}
+        >
+          <Clock className="h-2.5 w-2.5" />
+          {item.availableFromFormatted ? `Mở ${item.availableFromFormatted}` : "Sắp mở"}
+        </span>
+      );
+    }
     if (item.isInProgress) {
       return (
         <span className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-blue-700 dark:border-blue-800/60 dark:bg-blue-950/50 dark:text-blue-400 whitespace-nowrap">
@@ -89,6 +100,17 @@ export default function AssignmentTable({
     const sizeCls = mobile ? "px-3.5 py-1.5 text-xs" : "px-3 py-1 text-[10px]";
     const secondarySizeCls = mobile ? "px-3 py-1.5 text-xs" : "px-2.5 py-1 text-[10px]";
 
+    if (item.isUpcoming) {
+      return (
+        <button
+          type="button"
+          onClick={() => onAction && onAction(item, "open")}
+          className={`rounded-lg border border-indigo-200 bg-indigo-50 ${secondarySizeCls} font-bold text-indigo-700 shadow-2xs transition hover:bg-indigo-600 hover:text-white dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300 dark:hover:bg-indigo-600 dark:hover:text-white whitespace-nowrap`}
+        >
+          Sắp mở
+        </button>
+      );
+    }
     if (item.isInProgress || item.canRetry || item.canResubmit) {
       return (
         <button
