@@ -7,6 +7,7 @@ import {
   CalendarDays,
   CheckCircle2,
   Clock,
+  Copy,
   ExternalLink,
   Files,
   Link2,
@@ -40,6 +41,8 @@ import TeacherNextSessionHero from "../components/classWorkspace/TeacherNextSess
 import MeetingLinkModal from "../components/classWorkspace/MeetingLinkModal";
 import ClassChaptersManager from "../components/classWorkspace/ClassChaptersManager";
 import ClassAttendanceAndGradesTab from "../components/classWorkspace/ClassAttendanceAndGradesTab";
+import ClassContentReuseModal from "../components/classWorkspace/ClassContentReuseModal";
+import SessionContentReuseDrawer from "../components/classWorkspace/SessionContentReuseDrawer";
 
 const formatDateTime = (value) => {
   if (!value) return "Chưa xác định";
@@ -71,6 +74,8 @@ export default function TeacherClassDetailPage() {
   const [isCreateSessionOpen, setIsCreateSessionOpen] = useState(false);
   const [meetingLinkSession, setMeetingLinkSession] = useState(null);
   const [canManageCurriculum, setCanManageCurriculum] = useState(false);
+  const [isContentReuseOpen, setIsContentReuseOpen] = useState(false);
+  const [reuseTargetSession, setReuseTargetSession] = useState(null);
 
   // Active Tab state
   const rawTab = searchParams.get("tab") || "overview";
@@ -132,6 +137,7 @@ export default function TeacherClassDetailPage() {
 
   const { classInfo = {}, stats = {}, students = [] } = classData;
   const canManageFixedSchedule = authUser?.role === "admin";
+  const canReuseContent = authUser?.role === "admin" || canManageCurriculum;
   const now = Date.now();
   const nextSession = sessions.find((item) => new Date(item.end_time || item.endTime).getTime() > now) || null;
   const atRiskStudents = students.filter((item) => item.riskLevel === "danger" || item.riskLevel === "warning");
@@ -218,7 +224,18 @@ export default function TeacherClassDetailPage() {
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {canReuseContent && (
+              <button
+                type="button"
+                onClick={() => setIsContentReuseOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 px-3.5 py-1.5 text-xs font-bold text-white shadow-sm shadow-indigo-500/20 transition"
+                title="Lấy Quiz, Slide, Từ vựng, Công thức từ lớp cũ (toàn lớp hoặc chọn từng buổi)"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                <span>Nhập từ lớp cũ</span>
+              </button>
+            )}
             <Link
               to={`${classBasePath}/curriculum`}
               className="inline-flex items-center gap-1 rounded-xl border border-slate-200/80 dark:border-slate-700 bg-white/80 dark:bg-slate-800 px-3 py-1.5 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-700 transition"
@@ -423,6 +440,18 @@ export default function TeacherClassDetailPage() {
                             <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" /> Điểm danh
                           </button>
 
+                          {canReuseContent && (
+                            <button
+                              type="button"
+                              onClick={() => setReuseTargetSession(s)}
+                              className="inline-flex items-center gap-1 rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 py-2 text-xs font-bold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-900/70 dark:bg-indigo-950/40 dark:text-indigo-300 transition"
+                              title="Lấy Quiz / Slide / Từ vựng / Công thức từ lớp cũ vào buổi này"
+                            >
+                              <Copy className="h-3.5 w-3.5" />
+                              <span className="hidden xl:inline">Lấy học liệu</span>
+                            </button>
+                          )}
+
                           {isAdminView && !s.meeting_managed_externally && (
                             <button
                               type="button"
@@ -463,12 +492,23 @@ export default function TeacherClassDetailPage() {
                 </div>
               </div>
 
-              <Link
-                to={`${classBasePath}/curriculum`}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 px-4 py-2 text-xs font-bold text-white shadow-sm transition"
-              >
-                <ExternalLink className="h-3.5 w-3.5" /> Mở toàn trang giáo trình
-              </Link>
+              <div className="flex flex-wrap items-center gap-2">
+                {canReuseContent && (
+                  <button
+                    type="button"
+                    onClick={() => setIsContentReuseOpen(true)}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 px-4 py-2 text-xs font-bold text-white shadow-sm transition"
+                  >
+                    <Copy className="h-3.5 w-3.5" /> Nhập học liệu từ lớp cũ
+                  </button>
+                )}
+                <Link
+                  to={`${classBasePath}/curriculum`}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 px-4 py-2 text-xs font-bold text-white shadow-sm transition"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" /> Mở toàn trang giáo trình
+                </Link>
+              </div>
             </div>
 
             <ClassChaptersManager
@@ -538,6 +578,23 @@ export default function TeacherClassDetailPage() {
             setMeetingLinkSession(null);
             await loadData();
           }}
+        />
+      )}
+      {isContentReuseOpen && (
+        <ClassContentReuseModal
+          classId={classId}
+          classTitle={classInfo.title || `Lớp #${classId}`}
+          onClose={() => setIsContentReuseOpen(false)}
+          onImported={loadData}
+        />
+      )}
+      {reuseTargetSession && (
+        <SessionContentReuseDrawer
+          classId={classId}
+          sessionId={reuseTargetSession.id}
+          sessionTitle={reuseTargetSession.title}
+          onClose={() => setReuseTargetSession(null)}
+          onImported={loadData}
         />
       )}
     </div>

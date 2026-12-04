@@ -2272,3 +2272,42 @@ export const resolveMolyConflict = async (conflictId, payload) => (
   })
 );
 
+// ── Class Content Reuse (Full Class & Per-Session Flexible Import) ──
+export const fetchClassContentReuseSources = async (classId, { search } = {}) => {
+  const qs = new URLSearchParams();
+  if (search && String(search).trim()) qs.set("search", String(search).trim());
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return request(`/live-classes/${encodeURIComponent(classId)}/content-reuse/sources${suffix}`);
+};
+
+export const fetchClassContentReuseBlueprint = async (classId, sourceClassId) => (
+  request(`/live-classes/${encodeURIComponent(classId)}/content-reuse/sources/${encodeURIComponent(sourceClassId)}/blueprint`)
+);
+
+export const previewClassContentReuse = async (classId, payload) => (
+  request(`/live-classes/${encodeURIComponent(classId)}/content-reuse/preview`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  })
+);
+
+export const executeClassContentReuse = async (classId, payload) => (
+  request(`/live-classes/${encodeURIComponent(classId)}/content-reuse/execute`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+    timeoutMs: LONG_RUNNING_TIMEOUT_MS,
+  })
+);
+
+export const fetchClassContentReuseHistory = async (classId, { limit = 20 } = {}) => (
+  request(`/live-classes/${encodeURIComponent(classId)}/content-reuse/history?limit=${encodeURIComponent(limit)}`)
+);
+
+export const undoClassContentReuseJob = async (classId, jobId) => (
+  request(`/live-classes/${encodeURIComponent(classId)}/content-reuse/jobs/${encodeURIComponent(jobId)}/undo`, {
+    method: "POST",
+    body: JSON.stringify({}),
+  })
+);
+
+

@@ -2,13 +2,13 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
 import {
-  ArrowLeft, Bell, BookOpen, Binary, CalendarDays, Check, CheckCircle2, ClipboardList, Clock,
+  ArrowLeft, Bell, BookOpen, Binary, CalendarDays, Check, CheckCircle2, ClipboardList, Clock, Copy,
   Download, FileSpreadsheet, FileText, Files, FolderOpen, GraduationCap, Languages, Library, Link2, Play, RefreshCw, Search, Trash2, Trophy, UploadCloud, UserCheck, Video, X,
 } from "lucide-react";
 import {
   attachTeacherFile, batchImportSessionVocabulary, createClassAnnouncement, createSessionVocabulary, deleteClassFile,
   detachTeacherFile,
-  deleteSessionVocabulary, fetchAttendanceRoster, fetchClassAnnouncements, fetchClassDetails, fetchClassFiles,
+  deleteSessionVocabulary, fetchAttendanceRoster, fetchClassAnnouncements, fetchClassChapters, fetchClassDetails, fetchClassFiles,
   fetchLiveClassSessions, fetchReusableTeacherFiles, fetchSessionFormulas, fetchSessionVocabulary, getLiveSessionAccess, markAttendance, suggestSessionVocabulary,
   updateSessionVocabulary, uploadClassFile, createSessionFormulaApi, deleteFormulaApi,
 } from "../../api/lmsClient";
@@ -23,6 +23,7 @@ import { getAvatarUrl, handleAvatarError } from "../../../utils/avatar";
 import TeacherSessionVocabularyTab from "../components/TeacherSessionVocabularyTab";
 import TeacherSessionFormulaTab from "../components/TeacherSessionFormulaTab";
 import TeacherSessionCheckInBar from "../components/TeacherSessionCheckInBar";
+import SessionContentReuseDrawer from "../components/classWorkspace/SessionContentReuseDrawer";
 
 const primaryTabs = [
   { id: "overview", label: "Tổng quan", icon: CalendarDays },
@@ -123,6 +124,8 @@ export default function TeacherSessionWorkspacePage() {
   const [uploadProgress, setUploadProgress] = useState(null);
   const [uploadFile, setUploadFile] = useState(null);
   const [isReuseOpen, setIsReuseOpen] = useState(false);
+  const [isContentReuseDrawerOpen, setIsContentReuseDrawerOpen] = useState(false);
+  const [canManageCurriculum, setCanManageCurriculum] = useState(false);
   const [reusableFiles, setReusableFiles] = useState([]);
   const [reuseLoading, setReuseLoading] = useState(false);
   const [reuseSearch, setReuseSearch] = useState("");
@@ -298,19 +301,22 @@ export default function TeacherSessionWorkspacePage() {
         : null;
       if (!detailResponse?.data || !foundSession) throw new Error("Không tìm thấy không gian buổi học.");
 
-      const [filesResult, announcementsResult, vocabularyResult, formulaResult] = await Promise.allSettled([
+      const [filesResult, announcementsResult, vocabularyResult, formulaResult, chaptersResult] = await Promise.allSettled([
         fetchClassFiles(classId, { sessionId }),
         fetchClassAnnouncements({ classId, sessionId }),
         fetchSessionVocabulary(sessionId),
         fetchSessionFormulas(sessionId),
+        fetchClassChapters(classId),
       ]);
       const filesResponse = filesResult.status === "fulfilled" ? filesResult.value : null;
       const announcementsResponse = announcementsResult.status === "fulfilled" ? announcementsResult.value : null;
       const vocabularyResponse = vocabularyResult.status === "fulfilled" ? vocabularyResult.value : null;
       const formulaResponse = formulaResult.status === "fulfilled" ? formulaResult.value : null;
+      const chaptersResponse = chaptersResult.status === "fulfilled" ? chaptersResult.value : null;
 
       setClassData(detailResponse.data);
       setSession(foundSession);
+      setCanManageCurriculum(Boolean(chaptersResponse?.canManageCurriculum));
       setFiles(Array.isArray(filesResponse?.data) ? filesResponse.data : []);
       setAnnouncements(Array.isArray(announcementsResponse?.data) ? announcementsResponse.data : []);
       setCurrentVocabSession(vocabularyResponse?.data?.session ? {
@@ -565,6 +571,16 @@ export default function TeacherSessionWorkspacePage() {
             >
               <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" /> Điểm danh buổi này
             </button>
+            {(isAdmin || canManageCurriculum) && (
+              <button
+                type="button"
+                onClick={() => setIsContentReuseDrawerOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-blue-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm shadow-indigo-500/20 transition hover:from-indigo-700 hover:to-blue-700"
+                title="Lấy Quiz, Slide, Từ vựng, Công thức từ bất kỳ lớp cũ nào vào buổi học này"
+              >
+                <Copy className="h-3.5 w-3.5" /> Lấy từ lớp cũ
+              </button>
+            )}
           </div>
         </div>
       </section>
@@ -1117,6 +1133,15 @@ export default function TeacherSessionWorkspacePage() {
             onSearch={() => loadReusableFiles(reuseSearch)}
             onAttach={handleAttachReusableFile}
             onClose={() => setIsReuseOpen(false)}
+          />
+        )}
+        {isContentReuseDrawerOpen && (
+          <SessionContentReuseDrawer
+            classId={classId}
+            sessionId={sessionId}
+            sessionTitle={session.title}
+            onClose={() => setIsContentReuseDrawerOpen(false)}
+            onImported={loadData}
           />
         )}
       </div>
