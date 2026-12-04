@@ -483,3 +483,188 @@ test("file visibility and video upload intent enforce teacher and learner scope"
   })).statusCode, 403);
   assert.equal((await db.query("SELECT uploaded_by,title FROM video_assets WHERE id=$1", [legacy.id])).rows[0].uploaded_by, null);
 });
+
+test("cross-course MIRROR record learner can open non-preview session files inline while preserving view-only, lock, and revocation policies", async (t) => {
+  const db = new PGlite();
+  t.after(() => db.close());
+  await db.exec(await fs.readFile("database/schema.sql", "utf8"));
+  const registry = await fs.readFile("run_sql.js", "utf8");
+  const migrations = [...registry.matchAll(/"database\/migrations\/[^\"]+\.sql"/g)].map((match) => JSON.parse(match[0]));
+  for (const migration of migrations) await db.exec(await fs.readFile(migration, "utf8"));
+
+  const addUser = async (name, role) => (await db.query(
+    "INSERT INTO users(username,email,role,is_management_managed,lms_account_status) VALUES ($1,$2,$3,TRUE,'active') RETURNING id,role,is_management_managed,lms_account_status",
+    [name, `${name}@example.test`, role],
+  )).rows[0];
+  const [teacher, recordLearner, stranger] = await Promise.all([
+    addUser("mirror-teacher", "creator"),
+    addUser("mirror-record-learner", "user"),
+    addUser("mirror-stranger", "user"),
+  ]);
+
+  // Live course (id A) vs separate Record course (id B) — exact production setup
+  const liveCourse = (await db.query(
+    "INSERT INTO courses(name,slug,author_id,is_published) VALUES ('Live TTXH','live-ttxh',$1,TRUE) RETURNING id",
+    [teacher.id],
+  )).rows[0];
+  const recordCourse = (await db.query(
+    "INSERT INTO courses(name,slug,author_id,is_published) VALUES ('Record TTXH','record-ttxh',$1,TRUE) RETURNING id",
+    [teacher.id],
+  )).rows[0];
+  const liveClass = (await db.query(
+    "INSERT INTO live_classes(title,course_id,instructor_id,allow_file_download,status) VALUES ('TTXH Live',$1,$2,TRUE,'active') RETURNING id",
+    [liveCourse.id, teacher.id],
+  )).rows[0];
+  const mirrorProfile = (await db.query(
+    `INSERT INTO video_course_profiles(course_id,mode,source_live_class_id,allow_file_download,status)
+     VALUES ($1,'MIRROR',$2,FALSE,'active') RETURNING id`,
+    [recordCourse.id, liveClass.id],
+  )).rows[0];
+
+  // Learner holds an active grant ONLY on recordCourse (NOT liveCourse) + recording enrollment on liveClass
+  await db.query(
+    `INSERT INTO lms_access_grants(user_id,course_id,access_status,valid_from,source_updated_at)
+     VALUES ($1,$2,'active',NOW() - interval '1 day',NOW())`,
+    [recordLearner.id, recordCourse.id],
+  );
+  await db.query(
+    `INSERT INTO class_enrollments(user_id,live_class_id,course_id,learning_mode,status)
+     VALUES ($1,$2,$3,'recording','active')`,
+    [recordLearner.id, liveClass.id, liveCourse.id],
+  );
+
+  const session1 = (await db.query(
+    `INSERT INTO class_sessions(live_class_id,title,start_time,end_time,status,is_public_preview)
+     VALUES ($1,'Buổi 1',NOW() - interval '2 days',NOW() - interval '2 days' + interval '1 hour','ended',TRUE) RETURNING id`,
+    [liveClass.id],
+  )).rows[0];
+  const session2 = (await db.query(
+    `INSERT INTO class_sessions(live_class_id,title,start_time,end_time,status,is_public_preview)
+     VALUES ($1,'Buổi 2',NOW() - interval '1 day',NOW() - interval '1 day' + interval '1 hour','ended',FALSE) RETURNING id`,
+    [liveClass.id],
+  )).rows[0];
+  const video1 = (await db.query(
+    `INSERT INTO video_assets(title,provider,provider_library_id,provider_video_id,playback_status,duration_seconds)
+     VALUES ('Buoi 1 video','bunny_stream','test','mirror-b1','ready',120) RETURNING id`,
+  )).rows[0];
+  await db.query(
+    "INSERT INTO class_session_videos(class_session_id,video_asset_id,video_type,is_published) VALUES ($1,$2,'primary',TRUE)",
+    [session1.id, video1.id],
+  );
+
+  const session2CourseFile = (await db.query(
+    `INSERT INTO lms_learning_files
+       (live_class_id,course_id,class_session_id,uploaded_by,original_name,storage_key,mime_type,size_bytes,visibility,status)
+     VALUES ($1,$2,$3,$4,'Buoi2-Baitap.pdf','learning-files/buoi2-baitap.pdf','application/pdf',1024,'COURSE','ready')
+     RETURNING id`,
+    [liveClass.id, liveCourse.id, session2.id, teacher.id],
+  )).rows[0];
+  const session2ClassFile = (await db.query(
+    `INSERT INTO lms_learning_files
+       (live_class_id,course_id,class_session_id,uploaded_by,original_name,storage_key,mime_type,size_bytes,visibility,status)
+     VALUES ($1,$2,$3,$4,'Slide-Buoi2.pdf','learning-files/slide-buoi2.pdf','application/pdf',2048,'CLASS_ONLY','ready')
+     RETURNING id`,
+    [liveClass.id, liveCourse.id, session2.id, teacher.id],
+  )).rows[0];
+
+  process.env.DATABASE_URL = "postgresql://unused:unused@127.0.0.1:1/test";
+  const { pool } = await import("../db/connect.js");
+  pool.query = (sql, params) => db.query(sql, params);
+  pool.connect = async () => ({ query: (sql, params) => db.query(sql, params), release() {} });
+  for (const [key, value] of Object.entries({
+    R2_ACCOUNT_ID: "test", R2_ACCESS_KEY_ID: "access", R2_SECRET_ACCESS_KEY: "secret", R2_BUCKET_NAME: "bucket",
+  })) process.env[key] = value;
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(Buffer.from("%PDF-1.4 mock"), {
+    status: 200,
+    headers: { "content-type": "application/pdf", "content-length": "13" },
+  });
+  t.after(() => { globalThis.fetch = previousFetch; });
+
+  const fileRouter = (await import("./file.router.js")).default;
+  const recordQuery = {
+    classId: String(liveClass.id),
+    videoCourseId: String(recordCourse.id),
+    videoCourseProfileId: String(mirrorProfile.id),
+  };
+
+  // 1. Before completing Buổi 1 -> locked by sequential progression (NOT 403 FORBIDDEN / 404)
+  const lockedRes = await invoke(fileRouter, "get", "/files/:fileId/download", {
+    user: recordLearner,
+    params: { fileId: session2CourseFile.id },
+    query: recordQuery,
+  });
+  assert.equal(lockedRes.statusCode, 403, JSON.stringify(lockedRes.body));
+  assert.equal(lockedRes.body.errorCode, "VIDEO_UNIT_LOCKED");
+
+  // 2. Complete Buổi 1 video -> Buổi 2 COURSE & CLASS_ONLY files open inline (CHỈ XEM)
+  await db.query(
+    `INSERT INTO video_watch_progress
+       (user_id,video_asset_id,course_id,live_class_id,class_session_id,last_position_seconds,watched_seconds,completion_percent,is_completed)
+     VALUES ($1,$2,$3,$4,$5,120,120,100,TRUE)`,
+    [recordLearner.id, video1.id, recordCourse.id, liveClass.id, session1.id],
+  );
+  const courseFileInline = await invoke(fileRouter, "get", "/files/:fileId/download", {
+    user: recordLearner,
+    params: { fileId: session2CourseFile.id },
+    query: recordQuery,
+  });
+  assert.equal(courseFileInline.statusCode, 200, JSON.stringify(courseFileInline.body));
+  assert.match(courseFileInline.body, /CHỈ XEM/);
+
+  const classFileInline = await invoke(fileRouter, "get", "/files/:fileId/download", {
+    user: recordLearner,
+    params: { fileId: session2ClassFile.id },
+    query: recordQuery,
+  });
+  assert.equal(classFileInline.statusCode, 200, JSON.stringify(classFileInline.body));
+  assert.match(classFileInline.body, /CHỈ XEM/);
+
+  // 3. Same-origin /content PDF stream also succeeds for the protected viewer
+  const contentStream = await invoke(fileRouter, "get", "/files/:fileId/content", {
+    user: recordLearner,
+    params: { fileId: session2CourseFile.id },
+    query: recordQuery,
+  });
+  assert.equal(contentStream.statusCode, 200, JSON.stringify(contentStream.body));
+
+  // 4. Forced download is blocked BOTH with query params AND when query params are stripped
+  const blockedForcedDownload = await invoke(fileRouter, "get", "/files/:fileId/download", {
+    user: recordLearner,
+    params: { fileId: session2CourseFile.id },
+    query: { ...recordQuery, download: "1" },
+  });
+  assert.equal(blockedForcedDownload.statusCode, 403);
+  assert.equal(blockedForcedDownload.body.errorCode, "FILE_DOWNLOAD_DISABLED");
+
+  const blockedStrippedDownload = await invoke(fileRouter, "get", "/files/:fileId/download", {
+    user: recordLearner,
+    params: { fileId: session2CourseFile.id },
+    query: { download: "1" },
+  });
+  assert.equal(blockedStrippedDownload.statusCode, 403);
+  assert.equal(blockedStrippedDownload.body.errorCode, "FILE_DOWNLOAD_DISABLED");
+
+  // 5. Unenrolled stranger is still denied
+  const strangerRes = await invoke(fileRouter, "get", "/files/:fileId/download", {
+    user: stranger,
+    params: { fileId: session2CourseFile.id },
+    query: recordQuery,
+  });
+  assert.equal(strangerRes.statusCode, 403);
+  assert.equal(strangerRes.body.errorCode, "FORBIDDEN");
+
+  // 6. Revoked profile access is still denied
+  await db.query(
+    `INSERT INTO video_course_access_revocations(user_id,video_course_profile_id,reason,revoked_at)
+     VALUES ($1,$2,'test revoke',NOW())`,
+    [recordLearner.id, mirrorProfile.id],
+  );
+  const revokedRes = await invoke(fileRouter, "get", "/files/:fileId/download", {
+    user: recordLearner,
+    params: { fileId: session2CourseFile.id },
+    query: recordQuery,
+  });
+  assert.equal(revokedRes.statusCode, 403);
+  assert.equal(revokedRes.body.errorCode, "VIDEO_COURSE_ACCESS_REVOKED");
+});

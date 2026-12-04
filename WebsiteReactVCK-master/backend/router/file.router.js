@@ -5,7 +5,10 @@ import protectRoute from "../middleware/protectRoute.js";
 import requireTeacher from "../middleware/requireTeacher.js";
 import requirePermission from "../middleware/requirePermission.js";
 import { hasActiveStudentLmsAccess } from "../middleware/requireActiveStudentLmsAccess.js";
-import { EFFECTIVE_COURSE_GRANT_EXISTS_SQL } from "../services/externalEntitlementAccess.service.js";
+import {
+  EFFECTIVE_COURSE_GRANT_EXISTS_SQL,
+  EFFECTIVE_MIRROR_PROFILE_GRANT_EXISTS_SQL,
+} from "../services/externalEntitlementAccess.service.js";
 import { query } from "../db/connect.js";
 import { recordAuditEvent } from "../services/audit.service.js";
 import {
@@ -25,7 +28,7 @@ import {
   getR2PublicUrl,
 } from "../services/video.service.js";
 import { createCloudinaryUploadSignature } from "../services/cloudinary.service.js";
-import { isVideoCourseUnitUnlocked } from "../services/videoCourseUnitAccess.service.js";
+import { hasLiveReviewMembership, isVideoCourseUnitUnlocked } from "../services/videoCourseUnitAccess.service.js";
 import { isVideoCourseProfileAccessRevoked } from "../services/videoCourseAccessRevocation.service.js";
 import { reviewIsAvailable } from "../services/assessmentPolicy.service.js";
 import {
@@ -513,7 +516,95 @@ const courseAccess = async (courseId, user) => {
   return { error: "forbidden" };
 };
 
-const fileAccess = async (fileId, user, requestedClassId = null) => {
+const EFFECTIVE_EXTERNAL_MIRROR_ACCESS_SQL = (
+  userIdExpr = "$1",
+  liveClassIdExpr = "$2",
+  profileIdExpr = "NULL::bigint",
+) => `
+  (
+    ${liveClassIdExpr} IS NOT NULL
+    AND EXISTS (
+      SELECT 1
+      FROM external_entitlements ee_mir
+      JOIN external_identities ei_mir
+        ON (
+          ei_mir.id = ee_mir.external_identity_id
+          OR (
+            ee_mir.external_identity_id IS NULL
+            AND ei_mir.user_id = ee_mir.user_id
+            AND ei_mir.source_system = ee_mir.source_system
+            AND ei_mir.external_user_id = ee_mir.external_user_id
+          )
+        )
+      JOIN video_course_profiles vcp_ext_mir
+        ON vcp_ext_mir.status = 'active'
+       AND vcp_ext_mir.deleted_at IS NULL
+       AND vcp_ext_mir.mode = 'MIRROR'
+       AND vcp_ext_mir.source_live_class_id = ${liveClassIdExpr}
+       AND (${profileIdExpr} IS NULL OR vcp_ext_mir.id = ${profileIdExpr})
+       AND (
+         ee_mir.local_video_course_profile_id = vcp_ext_mir.id
+         OR (ee_mir.local_video_course_profile_id IS NULL AND ee_mir.local_course_id = vcp_ext_mir.course_id)
+       )
+      WHERE ee_mir.user_id = ${userIdExpr}
+        AND ei_mir.status = 'active'
+        AND ee_mir.status = 'active'
+        AND ee_mir.valid_from <= NOW()
+        AND (ee_mir.valid_until IS NULL OR ee_mir.valid_until > NOW())
+    )
+  )
+`;
+
+const EFFECTIVE_CURRICULUM_REF_GRANT_SQL = (
+  userIdExpr = "$1",
+  liveClassIdExpr = "$2",
+  profileIdExpr = "NULL::bigint",
+) => `
+  (
+    ${liveClassIdExpr} IS NOT NULL
+    AND EXISTS (
+      SELECT 1
+      FROM recording_curriculum_references rcr_file
+      JOIN video_course_profiles vcp_ref
+        ON vcp_ref.id = rcr_file.video_course_profile_id
+       AND vcp_ref.mode = 'INDEPENDENT'
+       AND vcp_ref.status = 'active'
+       AND vcp_ref.deleted_at IS NULL
+      LEFT JOIN management_class_learning_aliases alias_ref
+        ON LOWER(alias_ref.alias_class_source_id) = LOWER(vcp_ref.management_class_id)
+       AND alias_ref.status = 'active'
+      WHERE rcr_file.source_live_class_id = ${liveClassIdExpr}
+        AND (${profileIdExpr} IS NULL OR vcp_ref.id = ${profileIdExpr})
+        AND ${EFFECTIVE_COURSE_GRANT_EXISTS_SQL(userIdExpr, "vcp_ref.course_id")}
+        AND (
+          EXISTS (
+            SELECT 1 FROM class_enrollments ce_ref
+            WHERE ce_ref.user_id = ${userIdExpr} AND ce_ref.status = 'active'
+              AND (
+                ce_ref.video_course_profile_id = vcp_ref.id
+                OR (ce_ref.video_course_profile_id IS NULL
+                  AND ce_ref.learning_mode = 'recording'
+                  AND ce_ref.management_class_alias_id = alias_ref.id)
+                OR (ce_ref.video_course_profile_id IS NULL
+                  AND vcp_ref.management_class_id IS NULL
+                  AND ce_ref.course_id = vcp_ref.course_id)
+              )
+          )
+          OR EXISTS (
+            SELECT 1 FROM external_entitlements ee_ref
+            WHERE ee_ref.user_id = ${userIdExpr} AND ee_ref.status = 'active'
+              AND ee_ref.valid_from <= NOW() AND (ee_ref.valid_until IS NULL OR ee_ref.valid_until > NOW())
+              AND (
+                ee_ref.local_video_course_profile_id = vcp_ref.id
+                OR (ee_ref.local_video_course_profile_id IS NULL AND ee_ref.local_course_id = vcp_ref.course_id)
+              )
+          )
+        )
+    )
+  )
+`;
+
+const fileAccess = async (fileId, user, requestedClassId = null, requestedVideoCourseProfileId = null) => {
   const result = await query(
     `SELECT f.*, lc.instructor_id, lc.course_id AS class_course_id,
             COALESCE(lc.allow_file_download, TRUE) AS allow_file_download,
@@ -562,9 +653,11 @@ const fileAccess = async (fileId, user, requestedClassId = null) => {
   if (user.role !== "user") return { error: "forbidden" };
   if (file.visibility === "PRIVATE") return { error: "forbidden" };
   const effectiveCourseId = file.live_class_id ? file.class_course_id : file.course_id;
+  const effectiveLiveClassId = file.live_class_id || (file.visibility === "COURSE" ? requestedClassId : null);
   const access = await query(
     `SELECT 1
-     WHERE ${EFFECTIVE_COURSE_GRANT_EXISTS_SQL("$2", "$3")}
+     WHERE (
+       ${EFFECTIVE_COURSE_GRANT_EXISTS_SQL("$2", "$3")}
        AND (
          $4 = 'COURSE'
          OR ($4 = 'CLASS_ONLY' AND $1::bigint IS NOT NULL
@@ -594,8 +687,30 @@ const fileAccess = async (fileId, user, requestedClassId = null) => {
              AND l.is_published = TRUE
          )
        )
+     )
+     OR (
+       $6::bigint IS NOT NULL
+       AND ($4 = 'COURSE' OR ($4 = 'CLASS_ONLY' AND $1::bigint IS NOT NULL AND $6::bigint = $1::bigint))
+       AND EXISTS (
+         SELECT 1 FROM live_classes lc_rec
+         WHERE lc_rec.id = $6 AND lc_rec.status = 'active'
+       )
+       AND (
+         ${EFFECTIVE_MIRROR_PROFILE_GRANT_EXISTS_SQL("$2::bigint", "$6::bigint", "$7::bigint")}
+         OR ${EFFECTIVE_EXTERNAL_MIRROR_ACCESS_SQL("$2::bigint", "$6::bigint", "$7::bigint")}
+         OR ${EFFECTIVE_CURRICULUM_REF_GRANT_SQL("$2::bigint", "$6::bigint", "$7::bigint")}
+       )
+     )
      LIMIT 1`,
-    [file.live_class_id, user.id, effectiveCourseId, file.visibility, fileId],
+    [
+      file.live_class_id,
+      user.id,
+      effectiveCourseId,
+      file.visibility,
+      fileId,
+      effectiveLiveClassId,
+      requestedVideoCourseProfileId,
+    ],
   );
   if (!access.rows.length) {
     const preview = await query(
@@ -638,8 +753,8 @@ const fileAccess = async (fileId, user, requestedClassId = null) => {
   }
 
   const policyCourseId = file.course_id || file.class_course_id;
-  const policyParams = [user.id, policyCourseId];
-  const requestedClassFilter = requestedClassId ? "AND lc.id = $3" : "";
+  const policyParams = [user.id, policyCourseId, requestedVideoCourseProfileId];
+  const requestedClassFilter = requestedClassId ? "AND lc.id = $4" : "";
   if (requestedClassId) policyParams.push(requestedClassId);
   const policies = await query(
     `SELECT lc.allow_file_download
@@ -658,6 +773,9 @@ const fileAccess = async (fileId, user, requestedClassId = null) => {
              AND ee.valid_from <= NOW() AND (ee.valid_until IS NULL OR ee.valid_until > NOW())
              AND (ee.local_live_class_id = lc.id OR vcp.source_live_class_id = lc.id)
          )
+         OR ${EFFECTIVE_MIRROR_PROFILE_GRANT_EXISTS_SQL("$1::bigint", "lc.id", "$3::bigint")}
+         OR ${EFFECTIVE_EXTERNAL_MIRROR_ACCESS_SQL("$1::bigint", "lc.id", "$3::bigint")}
+         OR ${EFFECTIVE_CURRICULUM_REF_GRANT_SQL("$1::bigint", "lc.id", "$3::bigint")}
        )`,
     policyParams,
   );
@@ -1465,27 +1583,53 @@ const authorizeLearningFileRequest = async (req) => {
     return { status: 422, message: "videoCourseProfileId không hợp lệ", errorCode: "VALIDATION_ERROR" };
   }
 
-  const access = await fileAccess(fileId, req.user, requestedClassId);
+  const access = await fileAccess(fileId, req.user, requestedClassId, videoCourseProfileId);
   if (access.error === "not_found") return { status: 404, message: "Không tìm thấy tài liệu", errorCode: "NOT_FOUND" };
   if (access.error) return { status: 403, message: "Bạn chưa được cấp quyền tải tài liệu", errorCode: "FORBIDDEN" };
 
   let videoCourseAllowsDownload = true;
   let selectedVideoProfile = null;
   const fileCourseId = access.file.course_id || access.file.class_course_id;
+  const effectiveLiveClassId = access.file.live_class_id
+    || (access.file.visibility === "COURSE" ? requestedClassId : null);
   if (videoCourseProfileId) {
     const policyRes = await query(
-      `SELECT id, course_id, mode, source_live_class_id, management_class_id, allow_file_download
-       FROM video_course_profiles
-       WHERE id = $1 AND course_id = $2
-         AND ($3::bigint IS NULL OR course_id = $3)`,
-      [videoCourseProfileId, fileCourseId, videoCourseId],
+      `SELECT vcp.id, vcp.course_id, vcp.mode, vcp.source_live_class_id, vcp.management_class_id, vcp.allow_file_download
+       FROM video_course_profiles vcp
+       WHERE vcp.id = $1
+         AND vcp.deleted_at IS NULL
+         AND vcp.status <> 'archived'
+         AND ($3::bigint IS NULL OR vcp.course_id = $3)
+         AND (
+           vcp.course_id = $2
+           OR (vcp.mode = 'MIRROR' AND $4::bigint IS NOT NULL AND vcp.source_live_class_id = $4)
+           OR (vcp.mode = 'INDEPENDENT' AND $4::bigint IS NOT NULL AND EXISTS (
+             SELECT 1
+             FROM recording_curriculum_references rcr
+             WHERE rcr.video_course_profile_id = vcp.id
+               AND rcr.source_live_class_id = $4
+           ))
+         )`,
+      [videoCourseProfileId, fileCourseId, videoCourseId, effectiveLiveClassId],
     );
     if (!policyRes.rows[0]) {
       const fallbackRes = await query(
-        `SELECT id, course_id, mode, source_live_class_id, management_class_id, allow_file_download
-         FROM video_course_profiles
-         WHERE course_id = $1 ORDER BY (status = 'active') DESC, id DESC LIMIT 1`,
-        [fileCourseId || videoCourseId],
+        `SELECT vcp.id, vcp.course_id, vcp.mode, vcp.source_live_class_id, vcp.management_class_id, vcp.allow_file_download
+         FROM video_course_profiles vcp
+         WHERE vcp.deleted_at IS NULL
+           AND vcp.status <> 'archived'
+           AND (
+             vcp.course_id = $1
+             OR (vcp.mode = 'MIRROR' AND $2::bigint IS NOT NULL AND vcp.source_live_class_id = $2)
+             OR (vcp.mode = 'INDEPENDENT' AND $2::bigint IS NOT NULL AND EXISTS (
+               SELECT 1
+               FROM recording_curriculum_references rcr
+               WHERE rcr.video_course_profile_id = vcp.id
+                 AND rcr.source_live_class_id = $2
+             ))
+           )
+         ORDER BY (vcp.status = 'active') DESC, vcp.id DESC LIMIT 1`,
+        [fileCourseId || videoCourseId, effectiveLiveClassId],
       );
       if (fallbackRes.rows[0]) {
         selectedVideoProfile = fallbackRes.rows[0];
@@ -1498,16 +1642,29 @@ const authorizeLearningFileRequest = async (req) => {
       videoCourseAllowsDownload = selectedVideoProfile.allow_file_download === true;
     }
   } else if (videoCourseId) {
-    if (String(videoCourseId) !== String(fileCourseId)) {
-      return { status: 403, message: "Tài liệu không thuộc khóa học video này", errorCode: "FORBIDDEN" };
-    }
     const policyRes = await query(
-      `SELECT id, course_id, mode, source_live_class_id, management_class_id, allow_file_download
-       FROM video_course_profiles
-       WHERE course_id = $1 ORDER BY (status = 'active') DESC, id DESC`,
-      [videoCourseId],
+      `SELECT vcp.id, vcp.course_id, vcp.mode, vcp.source_live_class_id, vcp.management_class_id, vcp.allow_file_download
+       FROM video_course_profiles vcp
+       WHERE vcp.course_id = $1
+         AND vcp.deleted_at IS NULL
+         AND vcp.status <> 'archived'
+         AND (
+           vcp.course_id = $2
+           OR (vcp.mode = 'MIRROR' AND $3::bigint IS NOT NULL AND vcp.source_live_class_id = $3)
+           OR (vcp.mode = 'INDEPENDENT' AND $3::bigint IS NOT NULL AND EXISTS (
+             SELECT 1
+             FROM recording_curriculum_references rcr
+             WHERE rcr.video_course_profile_id = vcp.id
+               AND rcr.source_live_class_id = $3
+           ))
+         )
+       ORDER BY (vcp.status = 'active') DESC, vcp.id DESC`,
+      [videoCourseId, fileCourseId, effectiveLiveClassId],
     );
     if (policyRes.rows.length === 0) {
+      if (String(videoCourseId) !== String(fileCourseId)) {
+        return { status: 403, message: "Tài liệu không thuộc khóa học video này", errorCode: "FORBIDDEN" };
+      }
       return { status: 404, message: "Không tìm thấy cấu hình khóa học video", errorCode: "NOT_FOUND" };
     }
     selectedVideoProfile = policyRes.rows[0];
@@ -1517,24 +1674,49 @@ const authorizeLearningFileRequest = async (req) => {
       `SELECT vcp.id, vcp.course_id, vcp.mode, vcp.source_live_class_id,
               vcp.management_class_id, vcp.allow_file_download
        FROM video_course_profiles vcp
-       WHERE vcp.course_id = $1 AND vcp.status = 'active'
-         AND EXISTS (
-           SELECT 1
-           FROM class_enrollments ce
-           LEFT JOIN management_class_learning_aliases alias
-             ON alias.id = ce.management_class_alias_id AND alias.status = 'active'
-           WHERE ce.user_id = $2 AND ce.status = 'active' AND ce.learning_mode = 'recording'
-             AND (
-               (vcp.management_class_id IS NOT NULL
-                 AND LOWER(alias.alias_class_source_id) = LOWER(vcp.management_class_id))
-               OR (vcp.management_class_id IS NULL AND vcp.mode = 'MIRROR'
-                 AND ce.live_class_id = vcp.source_live_class_id)
-               OR (vcp.management_class_id IS NULL AND vcp.mode = 'INDEPENDENT'
-                 AND ce.course_id = vcp.course_id)
-             )
+       WHERE vcp.status = 'active'
+         AND vcp.deleted_at IS NULL
+         AND (
+           vcp.course_id = $1
+           OR (vcp.mode = 'MIRROR' AND $3::bigint IS NOT NULL AND vcp.source_live_class_id = $3)
+           OR (vcp.mode = 'INDEPENDENT' AND $3::bigint IS NOT NULL AND EXISTS (
+             SELECT 1
+             FROM recording_curriculum_references rcr
+             WHERE rcr.video_course_profile_id = vcp.id
+               AND rcr.source_live_class_id = $3
+           ))
+         )
+         AND (
+           EXISTS (
+             SELECT 1
+             FROM class_enrollments ce
+             LEFT JOIN management_class_learning_aliases alias
+               ON alias.id = ce.management_class_alias_id AND alias.status = 'active'
+             WHERE ce.user_id = $2 AND ce.status = 'active' AND ce.learning_mode = 'recording'
+               AND (
+                 ce.video_course_profile_id = vcp.id
+                 OR (ce.video_course_profile_id IS NULL AND vcp.management_class_id IS NOT NULL
+                   AND LOWER(alias.alias_class_source_id) = LOWER(vcp.management_class_id))
+                 OR (ce.video_course_profile_id IS NULL AND vcp.management_class_id IS NULL AND vcp.mode = 'MIRROR'
+                   AND vcp.source_live_class_id IS NOT NULL
+                   AND ce.live_class_id = vcp.source_live_class_id)
+                 OR (ce.video_course_profile_id IS NULL AND vcp.management_class_id IS NULL AND vcp.mode = 'INDEPENDENT'
+                   AND ce.course_id = vcp.course_id)
+               )
+           )
+           OR EXISTS (
+             SELECT 1
+             FROM external_entitlements ee
+             WHERE ee.user_id = $2 AND ee.status = 'active'
+               AND ee.valid_from <= NOW() AND (ee.valid_until IS NULL OR ee.valid_until > NOW())
+               AND (
+                 ee.local_video_course_profile_id = vcp.id
+                 OR (ee.local_video_course_profile_id IS NULL AND ee.local_course_id = vcp.course_id)
+               )
+           )
          )
        ORDER BY vcp.id`,
-      [fileCourseId, req.user.id],
+      [fileCourseId, req.user.id, effectiveLiveClassId],
     );
     if (inferredPolicy.rows.length > 0) {
       selectedVideoProfile = inferredPolicy.rows[0];
@@ -1553,7 +1735,10 @@ const authorizeLearningFileRequest = async (req) => {
     }
   }
 
-  if (req.user.role === "user") {
+  const canBypassSolutionEmbargo = Boolean(
+    selectedVideoProfile && await hasLiveReviewMembership({ query }, selectedVideoProfile, req.user.id),
+  );
+  if (req.user.role === "user" && !canBypassSolutionEmbargo) {
     const solutionQuizzes = (await query(
       `SELECT id, review_policy, available_until, due_date, activity_scope
        FROM quizzes
