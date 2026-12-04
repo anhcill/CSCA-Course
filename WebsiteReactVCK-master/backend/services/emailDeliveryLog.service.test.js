@@ -10,9 +10,11 @@ import {
   sendNotificationEmail,
 } from "./brevoEmail.service.js";
 import {
+  classifyMolyCourseSubject,
   getEmailDeliveryReportDetail,
   listEmailDeliveryReports,
   recordEmailDeliveryLog,
+  syncBrevoEmailHistory,
 } from "./emailDeliveryLog.service.js";
 import { processQuizCloseReports } from "./quizCloseReport.service.js";
 
@@ -296,4 +298,109 @@ test("processQuizCloseReports rejects mock delivery and excludes locked/internal
   assert.equal(statuses.length, 2);
   assert.ok(statuses.every((s) => s.status === "failed" && s.last_error.includes("mock mode")));
   assert.ok(realAdmin.id > 0);
+});
+
+test("classifyMolyCourseSubject and syncBrevoEmailHistory import Record course & Quiz emails without duplicates", async (t) => {
+  // Pure classifier assertions
+  assert.equal(classifyMolyCourseSubject("🎉 Welcome to MOLY.STUDIO, bắt đầu học thôi!").isMolyCourse, false);
+  const rec1 = classifyMolyCourseSubject("[Moly Course] Chúc mừng bạn đã được thêm vào lớp Khóa record toán csca");
+  assert.equal(rec1.isMolyCourse, true);
+  assert.equal(rec1.category, "enrollment");
+  assert.equal(rec1.isRecord, true);
+  assert.equal(rec1.extractedTarget, "Khóa record toán csca");
+
+  const rec2 = classifyMolyCourseSubject("[Moly Course] Chúc mừng bạn đã được mở khóa học Record: Khóa học mẫu");
+  assert.equal(rec2.category, "enrollment");
+  assert.equal(rec2.isRecord, true);
+
+  const db = await loadDatabase();
+  t.after(() => db.close());
+
+  const student = (await db.query(
+    `INSERT INTO users(username, email, role) VALUES ('hv_record', 'hv.record@example.com', 'user') RETURNING id`,
+  )).rows[0];
+  const teacher = (await db.query(
+    `INSERT INTO users(username, email, role) VALUES ('gv_record', 'gv.record@example.com', 'creator') RETURNING id`,
+  )).rows[0];
+  const recordCourse = (await db.query(
+    `INSERT INTO courses(name, title, slug, author_id, is_published)
+     VALUES ('Khóa record toán csca', 'Khóa record toán csca', 'khoa-record-toan-csca', $1, TRUE) RETURNING id`,
+    [teacher.id],
+  )).rows[0];
+
+  // Pre-seed 1 existing log with messageId so sync skips it
+  await recordEmailDeliveryLog(
+    {
+      recipientEmail: "hv.record@example.com",
+      category: "quiz_reminder_12h",
+      subject: "[Moly Course] Nhắc nhẹ: Quiz 1 sắp đến hạn rồi",
+      status: "sent",
+      providerMessageId: "<existing-msg-1@smtp-relay.mailin.fr>",
+    },
+    { db },
+  );
+
+  const fakeFetch = async (url) => {
+    const parsed = new URL(url);
+    const event = parsed.searchParams.get("event");
+    if (event === "delivered") {
+      return {
+        ok: true,
+        json: async () => ({
+          events: [
+            {
+              date: "2026-12-02T18:05:49.000Z",
+              event: "delivered",
+              email: "hv.record@example.com",
+              subject: "[Moly Course] Chúc mừng bạn đã được thêm vào lớp Khóa record toán csca",
+              messageId: "<record-msg-1@smtp-relay.mailin.fr>",
+            },
+            {
+              date: "2026-12-01T10:00:00.000Z",
+              event: "delivered",
+              email: "hv.record@example.com",
+              subject: "[Moly Course] Nhắc nhẹ: Quiz 1 sắp đến hạn rồi",
+              messageId: "<existing-msg-1@smtp-relay.mailin.fr>",
+            },
+            {
+              date: "2026-12-04T15:00:00.000Z",
+              event: "delivered",
+              email: "other@example.com",
+              subject: "🎉 Welcome to MOLY.STUDIO, bắt đầu học thôi!",
+              messageId: "<unrelated-studio@smtp-relay.mailin.fr>",
+            },
+          ],
+        }),
+      };
+    }
+    return { ok: true, json: async () => ({ events: [] }) };
+  };
+
+  const syncResult = await syncBrevoEmailHistory(db, {
+    days: 30,
+    apiKey: "xkeysib-test-brevo-sync-key-123456",
+    fetchImpl: fakeFetch,
+  });
+
+  assert.equal(syncResult.inserted, 1);
+  assert.equal(syncResult.skippedExisting, 1);
+  assert.equal(syncResult.skippedUnrelated, 1);
+  assert.equal(syncResult.byCategory.enrollment, 1);
+
+  // Verify classId='record' filter returns the synced Record course email with matched course_id and user_id
+  const recordReport = await listEmailDeliveryReports(db, { classId: "record" });
+  assert.equal(recordReport.summary.total, 1);
+  assert.equal(recordReport.logs[0].recipientUserId, Number(student.id));
+  assert.equal(recordReport.logs[0].courseId, Number(recordCourse.id));
+  assert.equal(recordReport.logs[0].isRecord, true);
+  assert.equal(recordReport.logs[0].category, "enrollment");
+
+  // Running sync a second time must be 100% idempotent
+  const secondRun = await syncBrevoEmailHistory(db, {
+    days: 30,
+    apiKey: "xkeysib-test-brevo-sync-key-123456",
+    fetchImpl: fakeFetch,
+  });
+  assert.equal(secondRun.inserted, 0);
+  assert.equal(secondRun.skippedExisting, 2);
 });

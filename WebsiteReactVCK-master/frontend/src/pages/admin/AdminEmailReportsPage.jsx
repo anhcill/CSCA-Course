@@ -7,6 +7,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  CloudDownload,
   Download,
   ExternalLink,
   Eye,
@@ -28,6 +29,7 @@ import {
   adminEmailReportsExportUrl,
   fetchAdminEmailReports,
   sendAdminTestEmailRequest,
+  syncAdminEmailReportsFromBrevo,
 } from "../../features/api/lmsClient";
 import Loading from "../../components/Loading.jsx";
 
@@ -150,9 +152,10 @@ export default function AdminEmailReportsPage() {
   });
   const [byCategory, setByCategory] = useState([]);
   const [byClass, setByClass] = useState([]);
-  const [filterOptions, setFilterOptions] = useState({ classes: [], categories: [] });
+  const [filterOptions, setFilterOptions] = useState({ classes: [], courses: [], categories: [] });
   const [providerHealth, setProviderHealth] = useState(null);
   const [pagination, setPagination] = useState({ page: 1, limit: 25, total: 0, totalPages: 1 });
+  const [syncingBrevo, setSyncingBrevo] = useState(false);
 
   // Filters
   const [page, setPage] = useState(1);
@@ -221,7 +224,7 @@ export default function AdminEmailReportsPage() {
       });
       setByCategory(Array.isArray(data.byCategory) ? data.byCategory : []);
       setByClass(Array.isArray(data.byClass) ? data.byClass : []);
-      setFilterOptions(data.filterOptions || { classes: [], categories: [] });
+      setFilterOptions(data.filterOptions || { classes: [], courses: [], categories: [] });
       setProviderHealth(data.providerHealth || null);
       setPagination(data.pagination || { page: 1, limit: 25, total: 0, totalPages: 1 });
     } catch (err) {
@@ -276,6 +279,20 @@ export default function AdminEmailReportsPage() {
     }
   };
 
+  const handleSyncFromBrevo = async () => {
+    setSyncingBrevo(true);
+    try {
+      const res = await syncAdminEmailReportsFromBrevo({ days: 90 });
+      toast.success(res?.message || "Đã đồng bộ lịch sử gửi mail từ Brevo.");
+      setPage(1);
+      await loadReports();
+    } catch (err) {
+      toast.error(err?.message || "Không thể đồng bộ lịch sử từ Brevo.");
+    } finally {
+      setSyncingBrevo(false);
+    }
+  };
+
   const exportXlsxHref = useMemo(
     () => adminEmailReportsExportUrl({ ...activeFilters, format: "xlsx" }),
     [activeFilters],
@@ -315,6 +332,16 @@ export default function AdminEmailReportsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleSyncFromBrevo}
+            disabled={syncingBrevo || loading}
+            className={BTN_SECONDARY}
+            title="Kéo lại toàn bộ lịch sử email Moly Course (bao gồm khóa Record, lớp Live, Quiz, Chấm bài...) từ Brevo 90 ngày qua"
+          >
+            <CloudDownload className={`h-3.5 w-3.5 ${syncingBrevo ? "animate-pulse text-blue-600" : ""}`} />
+            <span>{syncingBrevo ? "Đang đồng bộ Brevo..." : "Đồng bộ từ Brevo"}</span>
+          </button>
           <button type="button" onClick={openTestModal} className={BTN_PRIMARY}>
             <Send className="h-3.5 w-3.5" />
             <span>Gửi mail kiểm tra</span>
@@ -478,7 +505,7 @@ export default function AdminEmailReportsPage() {
             <div className="mb-2.5 flex items-center justify-between">
               <h2 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-600 dark:text-slate-300">
                 <BookOpen className="h-3.5 w-3.5 text-emerald-500" />
-                Top lớp nhận mail nhiều nhất
+                Top lớp / khóa Record nhận mail nhiều nhất
               </h2>
               {classFilter !== "all" && (
                 <button
@@ -486,13 +513,13 @@ export default function AdminEmailReportsPage() {
                   onClick={() => { setClassFilter("all"); setPage(1); }}
                   className="text-[11px] font-bold text-blue-600 hover:underline dark:text-sky-400"
                 >
-                  Xem tất cả lớp
+                  Xem tất cả
                 </button>
               )}
             </div>
             <div className="flex flex-wrap gap-1.5">
               {byClass.slice(0, 8).map((item) => {
-                const key = item.liveClassId ? String(item.liveClassId) : "none";
+                const key = item.filterKey || (item.liveClassId ? String(item.liveClassId) : "none");
                 const active = classFilter === key;
                 return (
                   <button
@@ -508,6 +535,15 @@ export default function AdminEmailReportsPage() {
                         : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-800"
                     }`}
                   >
+                    {item.isRecord && (
+                      <span
+                        className={`rounded px-1 text-[9px] font-black uppercase ${
+                          active ? "bg-white/25 text-white" : "bg-fuchsia-100 text-fuchsia-700 dark:bg-fuchsia-950/70 dark:text-fuchsia-300"
+                        }`}
+                      >
+                        Record
+                      </span>
+                    )}
                     <span className="truncate max-w-[180px]">{item.classTitle}</span>
                     <span
                       className={`rounded-md px-1.5 text-[10px] font-black ${
@@ -539,20 +575,34 @@ export default function AdminEmailReportsPage() {
             />
           </div>
 
-          {/* Class selector */}
+          {/* Class / Record Course selector */}
           <select
             value={classFilter}
             onChange={(e) => { setClassFilter(e.target.value); setPage(1); }}
-            aria-label="Lọc theo lớp học"
+            aria-label="Lọc theo lớp học hoặc khóa Record"
             className={INPUT_CLASS}
           >
-            <option value="all">Tất cả lớp học</option>
-            <option value="none">Hệ thống / Không gắn lớp</option>
-            {(filterOptions.classes || []).map((cls) => (
-              <option key={cls.id} value={String(cls.id)}>
-                {cls.title} {cls.courseTitle ? `(${cls.courseTitle})` : ""}
-              </option>
-            ))}
+            <option value="all">Tất cả lớp &amp; khóa học</option>
+            <option value="record">Tất cả Khóa học Record</option>
+            <option value="none">Hệ thống / Tài khoản</option>
+            {(filterOptions.classes || []).length > 0 && (
+              <optgroup label="Lớp học trực tiếp (Live)">
+                {(filterOptions.classes || []).map((cls) => (
+                  <option key={cls.id} value={String(cls.id)}>
+                    {cls.title} {cls.courseTitle ? `(${cls.courseTitle})` : ""}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            {(filterOptions.courses || []).length > 0 && (
+              <optgroup label="Khóa học Record / Khóa học">
+                {(filterOptions.courses || []).map((course) => (
+                  <option key={course.id} value={`course:${course.id}`}>
+                    {course.isRecordCourse ? "[Record] " : ""}{course.title}
+                  </option>
+                ))}
+              </optgroup>
+            )}
           </select>
 
           {/* Category selector */}
@@ -731,10 +781,17 @@ export default function AdminEmailReportsPage() {
                     <td className="px-3.5 py-3 align-top">
                       {log.classTitle ? (
                         <>
-                          <div className="max-w-[210px] font-bold text-slate-900 dark:text-white leading-snug">
-                            {log.classTitle}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {log.isRecord && (
+                              <span className="inline-block rounded-md bg-fuchsia-100 px-1.5 py-0.5 text-[10px] font-extrabold text-fuchsia-700 dark:bg-fuchsia-950/60 dark:text-fuchsia-300">
+                                Khóa Record
+                              </span>
+                            )}
+                            <span className="max-w-[210px] font-bold text-slate-900 dark:text-white leading-snug">
+                              {log.classTitle}
+                            </span>
                           </div>
-                          {log.courseTitle && (
+                          {log.courseTitle && log.courseTitle !== log.classTitle && (
                             <div className="mt-0.5 max-w-[210px] truncate text-[11px] text-slate-500 dark:text-slate-400">
                               Khóa: {log.courseTitle}
                             </div>
@@ -747,11 +804,18 @@ export default function AdminEmailReportsPage() {
                         </>
                       ) : log.courseTitle ? (
                         <>
-                          <div className="max-w-[210px] font-bold text-slate-900 dark:text-white">
-                            {log.courseTitle}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {log.isRecord && (
+                              <span className="inline-block rounded-md bg-fuchsia-100 px-1.5 py-0.5 text-[10px] font-extrabold text-fuchsia-700 dark:bg-fuchsia-950/60 dark:text-fuchsia-300">
+                                Khóa Record
+                              </span>
+                            )}
+                            <span className="max-w-[210px] font-bold text-slate-900 dark:text-white">
+                              {log.courseTitle}
+                            </span>
                           </div>
                           <span className="mt-0.5 inline-block text-[10px] font-semibold text-slate-400">
-                            Cấp khóa học
+                            {log.isRecord ? "Khóa Record độc lập" : "Cấp khóa học"}
                           </span>
                         </>
                       ) : (

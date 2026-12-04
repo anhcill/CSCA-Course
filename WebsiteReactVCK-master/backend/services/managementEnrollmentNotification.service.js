@@ -110,7 +110,9 @@ export const notifyApprovedManagementEnrollment = async ({
   };
   const delivery = await emailSender(emailPayload, {
     category: "enrollment",
-    eventType: "class.membership_approved",
+    eventType: isRecording
+      ? (isIndependentRecord ? "course.record_granted" : "class.record_granted")
+      : "class.membership_approved",
     triggerSource: "web",
     recipientUserId: membership.user_id || null,
     recipientRole: "student",
@@ -122,7 +124,16 @@ export const notifyApprovedManagementEnrollment = async ({
     entityId: membership.id,
     entityTitle: membership.class_title || membership.course_title || null,
     actionUrl: classUrl,
-    reasonLabel: "Admin duyệt ghi danh học viên vào lớp học",
+    reasonLabel: isRecording
+      ? (isIndependentRecord
+        ? "Admin duyệt mở quyền khóa học Record độc lập"
+        : "Admin duyệt thêm học viên vào khóa học Record")
+      : "Admin duyệt ghi danh học viên vào lớp học",
+    metadata: {
+      learningMode: membership.learning_mode || "live",
+      isIndependentRecord,
+      membershipId: membership.id,
+    },
   });
   if (!isRealDeliverySuccess(delivery)) {
     throw new Error(
@@ -300,8 +311,13 @@ export const notifyCourseAccessGranted = async ({
         reasonLabel: grantSource === "moly_purchase"
           ? "Mở quyền khóa học Record sau thanh toán Moly"
           : grantSource === "admin_direct"
-            ? "Admin thêm học viên vào lớp Record"
+            ? "Admin thêm học viên vào khóa học Record"
             : "Đồng bộ mở quyền khóa học Record",
+        metadata: {
+          learningMode: "recording",
+          isIndependentRecord,
+          grantSource,
+        },
       },
     );
     if (!isRealDeliverySuccess(delivery)) {
@@ -349,6 +365,10 @@ export const notifyCourseAccessGranted = async ({
         reasonLabel: grantSource === "admin_direct"
           ? "Admin thêm học viên trực tiếp vào lớp học"
           : "Mở quyền truy cập lớp học trực tiếp",
+        metadata: {
+          learningMode: "live",
+          grantSource,
+        },
       },
     );
     if (!isRealDeliverySuccess(delivery)) {

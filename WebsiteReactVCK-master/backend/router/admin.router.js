@@ -39,6 +39,7 @@ import {
   fetchEmailDeliveryReportsForExport,
   getEmailDeliveryReportDetail,
   listEmailDeliveryReports,
+  syncBrevoEmailHistory,
 } from "../services/emailDeliveryLog.service.js";
 import {
   getBrevoHealthStatus,
@@ -2736,6 +2737,38 @@ router.post("/email-reports/test-send", ...adminOnly, async (req, res) => {
     });
   } catch (error) {
     return handleDbError(res, error, "Không thể gửi email kiểm tra");
+  }
+});
+
+router.post("/email-reports/sync-brevo", ...adminOnly, async (req, res) => {
+  try {
+    const days = Number.parseInt(req.body?.days, 10) || 90;
+    const summary = await syncBrevoEmailHistory(pool, {
+      days,
+      actorUserId: req.user.id,
+    });
+    await recordAuditEvent({
+      actorId: req.user.id,
+      action: "admin.email_history_synced",
+      entityType: "email_delivery",
+      entityId: req.user.id,
+      afterState: summary,
+      metadata: { ip: req.ip },
+    });
+    return res.json({
+      success: true,
+      data: summary,
+      message: summary.inserted > 0
+        ? `Đã đồng bộ thêm ${summary.inserted} email từ Brevo (${summary.days} ngày gần nhất)`
+        : `Lịch sử email đã đầy đủ (không có bản ghi mới trong ${summary.days} ngày gần nhất)`,
+    });
+  } catch (error) {
+    return sendError(
+      res,
+      502,
+      error?.message || "Không thể đồng bộ lịch sử gửi mail từ Brevo",
+      "BREVO_SYNC_FAILED",
+    );
   }
 });
 

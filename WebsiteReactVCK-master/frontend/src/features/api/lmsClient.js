@@ -2343,5 +2343,13 @@ export const sendAdminTestEmailRequest = async ({ email, note = "" } = {}) => (
   })
 );
 
+export const syncAdminEmailReportsFromBrevo = async ({ days = 90 } = {}) => (
+  request("/admin/email-reports/sync-brevo", {
+    method: "POST",
+    body: JSON.stringify({ days }),
+    timeoutMs: LONG_RUNNING_TIMEOUT_MS,
+  })
+);
+
 
 
