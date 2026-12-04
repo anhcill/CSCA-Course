@@ -6,6 +6,7 @@ import {
   ContentReuseError,
   canUserReadSourceClass,
   canUserReuseIntoClass,
+  deliverReusedContentNotifications,
   executeContentReuse,
   getSourceClassBlueprint,
   listContentReuseHistory,
@@ -43,6 +44,7 @@ export const createClassContentReuseRouter = ({
   authMiddleware = protectRoute,
   roleMiddleware = requireRole("admin", "creator"),
   onCurriculumMutated = safeRecordLiveClassCurriculumMutation,
+  contentNotifier = deliverReusedContentNotifications,
 } = {}) => {
   const router = express.Router();
 
@@ -139,15 +141,32 @@ export const createClassContentReuseRouter = ({
 
       client = await db.getClient();
       await client.query("BEGIN");
-      const data = await executeContentReuse(client, {
+      const rawResult = await executeContentReuse(client, {
         targetClassId,
         payload: req.body,
         actorId: req.user?.id || null,
       });
       await client.query("COMMIT");
 
+      const { _createdQuizzes, _createdAssignments, _quizOptions, ...data } = rawResult;
+
       if (!data.idempotent && typeof onCurriculumMutated === "function") {
         await onCurriculumMutated({ liveClassId: targetClassId, eventType: "curriculum.upserted" }).catch(() => {});
+      }
+
+      if (!data.idempotent && typeof contentNotifier === "function") {
+        const notifications = await contentNotifier(db, {
+          targetClassId,
+          jobId: data.jobId,
+          actorId: req.user?.id || null,
+          createdQuizzes: _createdQuizzes || [],
+          createdAssignments: _createdAssignments || [],
+          quizOptions: _quizOptions || {},
+        }).catch((notifyErr) => {
+          console.error("[classContentReuse] post-commit notification warning:", notifyErr?.message || notifyErr);
+          return null;
+        });
+        if (notifications) data.notifications = notifications;
       }
 
       return res.status(data.idempotent ? 200 : 201).json({ success: true, data });

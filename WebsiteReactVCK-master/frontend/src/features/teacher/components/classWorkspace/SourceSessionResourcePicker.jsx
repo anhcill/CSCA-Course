@@ -8,6 +8,7 @@ import {
   FunctionSquare,
   Languages,
   Search,
+  SlidersHorizontal,
   Square,
   Video,
 } from "lucide-react";
@@ -37,10 +38,13 @@ export default function SourceSessionResourcePicker({
   sourceSession,
   resources,
   onChangeResources,
+  quizOverrides = {},
+  onChangeQuizOverride = null,
   compact = false,
 }) {
   const [vocabSearch, setVocabSearch] = useState("");
   const [showIndividualVocabs, setShowIndividualVocabs] = useState(false);
+  const [editingQuizIds, setEditingQuizIds] = useState({});
 
   const availableTabs = useMemo(() => {
     if (!sourceSession) return [];
@@ -211,36 +215,126 @@ export default function SourceSessionResourcePicker({
 
         {/* QUIZZES */}
         {resolvedTab === "quizzes" && (
-          <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+          <div className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
             {(items.quizzes || []).map((q) => {
               const allIds = items.quizzes.map((x) => x.id);
               const checked = activeCfg.enabled && (activeCfg.itemIds === null || activeCfg.itemIds.includes(q.id));
+              const ov = quizOverrides?.[String(q.id)] || {};
+              const hasOverride = Object.values(ov).some((v) => v !== "" && v !== null && v !== undefined);
+              const isEditingThis = Boolean(editingQuizIds[q.id]);
+
               return (
-                <label
+                <div
                   key={q.id}
-                  className={`flex items-start gap-2.5 rounded-xl border p-2 cursor-pointer transition text-xs ${
+                  className={`rounded-xl border p-2 transition text-xs ${
                     checked
                       ? "border-violet-200 bg-violet-50/50 dark:border-violet-800/70 dark:bg-violet-950/30"
                       : "border-slate-100 hover:bg-slate-50 dark:border-slate-700/50 dark:hover:bg-slate-800"
                   }`}
                 >
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={() => toggleItemInList("quizzes", allIds, q.id)}
-                    className="mt-0.5 rounded border-slate-300 text-violet-600 focus:ring-violet-500"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <div className="font-bold text-slate-800 dark:text-slate-100">{q.title}</div>
-                    <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
-                      <span>{q.questionCount} câu hỏi</span>
-                      {q.durationMinutes > 0 && <span>· {q.durationMinutes} phút</span>}
-                      <span>· {q.status === "PUBLISHED" ? "Đang mở" : "Nháp"}</span>
-                      {q.hasPaperFile && <span className="text-sky-600 dark:text-sky-400">· Có đề PDF</span>}
-                      {q.hasSolutionFile && <span className="text-emerald-600 dark:text-emerald-400">· Có lời giải</span>}
-                    </div>
+                  <div className="flex items-start justify-between gap-2">
+                    <label className="flex items-start gap-2.5 cursor-pointer min-w-0 flex-1">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleItemInList("quizzes", allIds, q.id)}
+                        className="mt-0.5 rounded border-slate-300 text-violet-600 focus:ring-violet-500"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="font-bold text-slate-800 dark:text-slate-100 flex flex-wrap items-center gap-1.5">
+                          <span>{ov.title || q.title}</span>
+                          {hasOverride && (
+                            <span className="rounded-md bg-violet-600 px-1.5 py-0.5 text-[9.5px] font-bold text-white">
+                              Đã tùy chỉnh riêng
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                          <span>{q.questionCount} câu</span>
+                          <span>· {ov.durationMinutes || q.durationMinutes || 0} phút</span>
+                          <span>· Tối đa {ov.attemptLimit || q.attemptLimit || 1} lượt</span>
+                          <span>· Đạt {q.passingScore || 0}%</span>
+                          <span>· {q.activityScope === "session" ? "Tại lớp" : "BTVN"}</span>
+                          {q.hasPaperFile && <span className="text-sky-600 dark:text-sky-400">· Đề PDF</span>}
+                          {q.hasSolutionFile && <span className="text-emerald-600 dark:text-emerald-400">· Lời giải</span>}
+                        </div>
+                      </div>
+                    </label>
+
+                    {checked && typeof onChangeQuizOverride === "function" && (
+                      <button
+                        type="button"
+                        onClick={() => setEditingQuizIds((prev) => ({ ...prev, [q.id]: !prev[q.id] }))}
+                        className={`shrink-0 inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10.5px] font-bold transition ${
+                          isEditingThis || hasOverride
+                            ? "border-violet-400 bg-violet-100 text-violet-800 dark:border-violet-700 dark:bg-violet-900/60 dark:text-violet-200"
+                            : "border-slate-200 bg-white text-slate-600 hover:border-violet-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                        }`}
+                      >
+                        <SlidersHorizontal className="h-3 w-3" />
+                        <span>{isEditingThis ? "Đóng" : "Chỉnh riêng"}</span>
+                      </button>
+                    )}
                   </div>
-                </label>
+
+                  {checked && isEditingThis && typeof onChangeQuizOverride === "function" && (
+                    <div className="mt-2.5 pt-2.5 border-t border-violet-200/70 dark:border-violet-800/60 grid sm:grid-cols-2 gap-2 text-[11px]">
+                      <div className="sm:col-span-2">
+                        <label className="block font-bold text-slate-600 dark:text-slate-300 mb-0.5">
+                          Đổi tiêu đề Quiz mới (để trống = giữ nguyên)
+                        </label>
+                        <input
+                          type="text"
+                          value={ov.title || ""}
+                          onChange={(e) => onChangeQuizOverride(q.id, { ...ov, title: e.target.value })}
+                          placeholder={q.title}
+                          className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-bold text-slate-600 dark:text-slate-300 mb-0.5">Số lượt làm riêng</label>
+                        <select
+                          value={ov.attemptLimit || ""}
+                          onChange={(e) => onChangeQuizOverride(q.id, { ...ov, attemptLimit: e.target.value })}
+                          className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs"
+                        >
+                          <option value="">Theo cấu hình chung</option>
+                          {[1, 2, 3, 4, 5].map((n) => <option key={n} value={String(n)}>Tối đa {n} lượt</option>)}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block font-bold text-slate-600 dark:text-slate-300 mb-0.5">Thời lượng riêng (phút)</label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={600}
+                          value={ov.durationMinutes || ""}
+                          onChange={(e) => onChangeQuizOverride(q.id, { ...ov, durationMinutes: e.target.value })}
+                          placeholder={`Mặc định (${q.durationMinutes}p)`}
+                          className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-bold text-slate-600 dark:text-slate-300 mb-0.5">Giờ mở riêng</label>
+                        <input
+                          type="datetime-local"
+                          value={ov.availableFrom || ""}
+                          onChange={(e) => onChangeQuizOverride(q.id, { ...ov, availableFrom: e.target.value })}
+                          className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-bold text-slate-600 dark:text-slate-300 mb-0.5">Giờ đóng / Hạn nộp riêng</label>
+                        <input
+                          type="datetime-local"
+                          value={ov.availableUntil || ""}
+                          onChange={(e) => onChangeQuizOverride(q.id, { ...ov, availableUntil: e.target.value })}
+                          className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
               );
             })}
           </div>

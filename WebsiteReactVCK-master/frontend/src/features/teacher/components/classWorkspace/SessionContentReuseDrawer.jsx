@@ -4,7 +4,6 @@ import {
   CheckCircle2,
   Copy,
   Loader2,
-  Plus,
   Sparkles,
   X,
 } from "lucide-react";
@@ -14,17 +13,20 @@ import {
   fetchClassContentReuseSources,
 } from "../../../api/lmsClient";
 import SourceSessionResourcePicker from "./SourceSessionResourcePicker";
+import QuizReuseSettingsPanel from "./QuizReuseSettingsPanel";
 import {
   LAST_SOURCE_CLASS_STORAGE_KEY,
   RESOURCE_PRESETS,
   buildReusePayload,
+  createDefaultQuizConfig,
   createDefaultResourceFlags,
   createSourceResourceState,
 } from "./contentReuseUtils";
 
 /**
  * Single-session Slide-over Drawer: lets Admin / authorized teacher import
- * quizzes, slides, vocabularies, formulas, assignments, theory, or videos
+ * quizzes (with full schedule, attempt limit, policy overrides & student/teacher emails),
+ * slides, vocabularies, formulas, assignments, theory, or videos
  * from 1..N source sessions of any old class directly into THIS session.
  */
 export default function SessionContentReuseDrawer({
@@ -43,8 +45,8 @@ export default function SessionContentReuseDrawer({
 
   // Selected 1..N source sessions & their granular resource configs
   const [selectedSources, setSelectedSources] = useState([]);
-  const [quizStatusMode, setQuizStatusMode] = useState("draft");
-  const [quizDateMode, setQuizDateMode] = useState("clear");
+  const [quizConfig, setQuizConfig] = useState(() => createDefaultQuizConfig({ singleSession: true }));
+  const [quizOverrides, setQuizOverrides] = useState({});
   const [conflictPolicy, setConflictPolicy] = useState("append_skip_duplicates");
   const [submitting, setSubmitting] = useState(false);
 
@@ -83,7 +85,6 @@ export default function SessionContentReuseDrawer({
         if (typeof window !== "undefined") {
           window.sessionStorage?.setItem(LAST_SOURCE_CLASS_STORAGE_KEY, String(selectedSourceClassId));
         }
-        // Auto-select suggested source session(s) for THIS target sessionId!
         const suggestion = (bp?.suggestedMappings || []).find(
           (m) => Number(m.targetSessionId) === Number(sessionId),
         );
@@ -95,6 +96,7 @@ export default function SessionContentReuseDrawer({
             resources: createSourceResourceState(defaultFlags),
           })),
         );
+        setQuizOverrides({});
       })
       .catch((err) => {
         if (!cancelled) {
@@ -113,6 +115,11 @@ export default function SessionContentReuseDrawer({
     for (const s of blueprint?.sourceSessions || []) m.set(Number(s.id), s);
     return m;
   }, [blueprint]);
+
+  const currentTargetSession = useMemo(
+    () => (blueprint?.targetSessions || []).find((s) => Number(s.id) === Number(sessionId)) || null,
+    [blueprint, sessionId],
+  );
 
   const addSourceSession = (sid) => {
     const id = Number(sid);
@@ -135,14 +142,21 @@ export default function SessionContentReuseDrawer({
     })));
   };
 
+  const handleChangeQuizOverride = (quizId, nextOverride) => {
+    setQuizOverrides((prev) => ({
+      ...prev,
+      [String(quizId)]: nextOverride,
+    }));
+  };
+
   const handleImport = async () => {
     const payload = buildReusePayload({
       sourceClassId: selectedSourceClassId,
       mode: "single_session",
       conflictPolicy,
       syncChapters: false,
-      quizStatusMode,
-      quizDateMode,
+      quizConfig,
+      quizOverrides,
       rowMappings: [
         {
           targetSessionId: Number(sessionId),
@@ -159,6 +173,7 @@ export default function SessionContentReuseDrawer({
     try {
       const res = await executeClassContentReuse(classId, payload);
       const sum = res?.data?.summary || {};
+      const notif = res?.data?.notifications || null;
       const parts = [];
       if (sum.quizzes?.create) parts.push(`${sum.quizzes.create} Quiz`);
       if (sum.files?.create) parts.push(`${sum.files.create} Slide/File`);
@@ -166,9 +181,15 @@ export default function SessionContentReuseDrawer({
       if (sum.formulas?.create) parts.push(`${sum.formulas.create} Công thức`);
       if (sum.assignments?.create) parts.push(`${sum.assignments.create} Bài tập`);
       if (sum.theory?.create || sum.theory?.update) parts.push("Lý thuyết");
+
+      const mailParts = [];
+      if (notif?.studentEmailCount > 0) mailParts.push(`${notif.studentEmailCount} mail HV`);
+      if (notif?.teacherEmailCount > 0) mailParts.push(`${notif.teacherEmailCount} mail GV`);
+      const mailSuffix = mailParts.length > 0 ? ` · Đã gửi ${mailParts.join(", ")}` : "";
+
       toast.success(
         parts.length > 0
-          ? `Đã nhập vào buổi này: ${parts.join(", ")}!`
+          ? `Đã nhập vào buổi này: ${parts.join(", ")}${mailSuffix}!`
           : "Hoàn tất (các mục đã tồn tại đều được giữ nguyên).",
       );
       if (typeof onImported === "function") await onImported();
@@ -320,6 +341,8 @@ export default function SessionContentReuseDrawer({
                             : item
                         )));
                       }}
+                      quizOverrides={quizOverrides}
+                      onChangeQuizOverride={handleChangeQuizOverride}
                       compact
                     />
                   </div>
@@ -328,44 +351,21 @@ export default function SessionContentReuseDrawer({
             </div>
           )}
 
-          {/* 4. Compact Options */}
-          <div className="grid sm:grid-cols-3 gap-2.5 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-3.5 text-xs">
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">Trạng thái Quiz</label>
-              <select
-                value={quizStatusMode}
-                onChange={(e) => setQuizStatusMode(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-semibold"
-              >
-                <option value="draft">Nháp (DRAFT)</option>
-                <option value="keep">Giữ nguyên</option>
-                <option value="published">Công bố ngay</option>
-              </select>
+          {/* 4. Full Quiz Settings (Schedule, Attempt Limit, Policies & Student/Teacher Emails) */}
+          <div className="space-y-1.5">
+            <div className="text-xs font-extrabold text-[#102f63] dark:text-white">
+              3. Cấu hình Quiz, Lịch mở/đóng, Số lượt làm &amp; Gửi Email
             </div>
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">Hạn nộp</label>
-              <select
-                value={quizDateMode}
-                onChange={(e) => setQuizDateMode(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-semibold"
-              >
-                <option value="clear">Xóa hạn cũ</option>
-                <option value="shift_by_session">Dịch theo buổi này</option>
-                <option value="keep">Giữ nguyên</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">Khi bị trùng</label>
-              <select
-                value={conflictPolicy}
-                onChange={(e) => setConflictPolicy(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-semibold"
-              >
-                <option value="append_skip_duplicates">Bỏ qua mục trùng</option>
-                <option value="append_all">Thêm tất cả</option>
-                <option value="replace_selected_types">Thay thế loại chọn</option>
-              </select>
-            </div>
+            <QuizReuseSettingsPanel
+              quizConfig={quizConfig}
+              onChangeQuizConfig={setQuizConfig}
+              conflictPolicy={conflictPolicy}
+              onChangeConflictPolicy={setConflictPolicy}
+              targetSession={currentTargetSession}
+              studentCount={blueprint?.targetClass?.activeStudentCount}
+              teacherCount={blueprint?.targetClass?.activeTeacherCount}
+              compact
+            />
           </div>
         </div>
 

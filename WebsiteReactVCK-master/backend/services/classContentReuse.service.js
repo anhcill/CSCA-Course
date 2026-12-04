@@ -1,5 +1,14 @@
 import crypto from "crypto";
 import { recordAuditEvent } from "./audit.service.js";
+import { broadcastToClass, createNotification } from "./notification.service.js";
+import {
+  notifyAssignmentPublished,
+  notifyHomeworkQuizPublished,
+} from "./assignmentDeadlineNotification.service.js";
+import {
+  sendHomeworkAssignedEmail,
+  sendNotificationEmail,
+} from "./brevoEmail.service.js";
 
 export const RESOURCE_TYPES = Object.freeze([
   "quizzes",
@@ -18,7 +27,11 @@ export const CONFLICT_POLICIES = Object.freeze([
 ]);
 
 export const QUIZ_STATUS_MODES = Object.freeze(["draft", "published", "keep"]);
-export const DATE_MODES = Object.freeze(["clear", "shift_by_session", "keep"]);
+export const DATE_MODES = Object.freeze(["clear", "shift_by_session", "relative_to_session", "custom", "keep"]);
+export const OPEN_ANCHORS = Object.freeze(["now", "session_start", "session_end"]);
+export const REVIEW_POLICIES = Object.freeze(["after_submit", "after_close", "never"]);
+export const SCORE_POLICIES = Object.freeze(["best", "latest", "first"]);
+export const ACTIVITY_SCOPES = Object.freeze(["homework", "session"]);
 
 export class ContentReuseError extends Error {
   constructor(status, errorCode, message, details = null) {
@@ -258,40 +271,72 @@ const shiftDateByDelta = (value, deltaMs) => {
   return new Date(ts + deltaMs);
 };
 
-const computeQuizDates = (sourceQuiz, sourceSession, targetSession, dateMode) => {
-  if (dateMode === "clear") {
-    return { dueDate: null, availableFrom: null, availableUntil: null };
+const parseOptionalDate = (value, fieldLabel) => {
+  if (value === null || value === undefined || value === "") return null;
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) {
+    throw new ContentReuseError(422, "VALIDATION_ERROR", `Thời gian không hợp lệ ở trường ${fieldLabel}.`);
   }
-  if (dateMode === "keep") {
-    return {
-      dueDate: sourceQuiz.due_date || null,
-      availableFrom: sourceQuiz.available_from || null,
-      availableUntil: sourceQuiz.available_until || null,
-    };
-  }
-  // shift_by_session
-  const srcStart = sourceSession?.start_time ? new Date(sourceSession.start_time).getTime() : NaN;
-  const tgtStart = targetSession?.start_time ? new Date(targetSession.start_time).getTime() : NaN;
-  if (!Number.isFinite(srcStart) || !Number.isFinite(tgtStart)) {
-    return { dueDate: null, availableFrom: null, availableUntil: null };
-  }
-  const deltaMs = tgtStart - srcStart;
-  const dueDate = shiftDateByDelta(sourceQuiz.due_date, deltaMs);
-  let availableFrom = shiftDateByDelta(sourceQuiz.available_from, deltaMs);
-  let availableUntil = shiftDateByDelta(sourceQuiz.available_until, deltaMs);
-  if (availableFrom && availableUntil && availableUntil.getTime() <= availableFrom.getTime()) {
-    availableUntil = null;
-  }
-  return { dueDate, availableFrom, availableUntil };
+  return parsed;
 };
 
-const computeAssignmentDueDate = (sourceAssignment, sourceSession, targetSession, dateMode) => {
-  if (dateMode === "clear") return null;
-  if (dateMode === "keep") return sourceAssignment.due_date || null;
-  const srcStart = sourceSession?.start_time ? new Date(sourceSession.start_time).getTime() : NaN;
-  const tgtStart = targetSession?.start_time ? new Date(targetSession.start_time).getTime() : NaN;
-  if (!Number.isFinite(srcStart) || !Number.isFinite(tgtStart)) return null;
-  return shiftDateByDelta(sourceAssignment.due_date, tgtStart - srcStart);
+const parseOptionalBoundedInt = (value, { min, max, label }) => {
+  if (value === null || value === undefined || value === "") return null;
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed < min || parsed > max) {
+    throw new ContentReuseError(422, "VALIDATION_ERROR", `${label} phải là số nguyên từ ${min} đến ${max}.`);
+  }
+  return parsed;
+};
+
+const parseOptionalBoundedNumber = (value, { min, max, label }) => {
+  if (value === null || value === undefined || value === "") return null;
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed < min || parsed > max) {
+    throw new ContentReuseError(422, "VALIDATION_ERROR", `${label} phải nằm trong khoảng ${min} đến ${max}.`);
+  }
+  return parsed;
+};
+
+const parseOptionalTimeHHMM = (value, fallback = "23:59") => {
+  if (value === null || value === undefined || value === "") return fallback;
+  const str = String(value).trim();
+  if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(str)) {
+    throw new ContentReuseError(422, "VALIDATION_ERROR", "Giờ đóng đề (dueTimeVn) phải theo định dạng HH:mm.");
+  }
+  return str;
+};
+
+const buildVnDateAfterDays = (baseDate, addDays, timeHHMM = "23:59") => {
+  const base = baseDate ? new Date(baseDate) : new Date();
+  if (Number.isNaN(base.getTime())) return null;
+  const vnParts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(base);
+  const byType = Object.fromEntries(vnParts.map((p) => [p.type, p.value]));
+  const utcDay = new Date(Date.UTC(Number(byType.year), Number(byType.month) - 1, Number(byType.day)));
+  utcDay.setUTCDate(utcDay.getUTCDate() + Number(addDays || 0));
+  const y = utcDay.getUTCFullYear();
+  const m = String(utcDay.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(utcDay.getUTCDate()).padStart(2, "0");
+  return new Date(`${y}-${m}-${d}T${timeHHMM}:00+07:00`);
+};
+
+const formatVnDateTime = (value) => {
+  if (!value) return "Chưa đặt";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "Chưa đặt";
+  return d.toLocaleString("vi-VN", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 };
 
 const resolveQuizStatus = (sourceStatus, statusMode) => {
@@ -299,6 +344,212 @@ const resolveQuizStatus = (sourceStatus, statusMode) => {
   if (statusMode === "published") return "PUBLISHED";
   const normalized = String(sourceStatus || "DRAFT").toUpperCase();
   return ["DRAFT", "PUBLISHED", "ARCHIVED"].includes(normalized) ? normalized : "DRAFT";
+};
+
+export const resolveQuizConfiguration = (sourceQuiz, sourceSession, targetSession, quizOptions = {}) => {
+  const override = quizOptions.quizOverrides?.[String(sourceQuiz.id)] || null;
+
+  const title = (override?.title && String(override.title).trim())
+    ? String(override.title).trim().slice(0, 255)
+    : sourceQuiz.title;
+
+  const status = override?.status
+    ? resolveQuizStatus(sourceQuiz.status, override.status)
+    : resolveQuizStatus(sourceQuiz.status, quizOptions.statusMode || "draft");
+
+  const activityScope = override?.activityScope
+    ?? quizOptions.activityScope
+    ?? sourceQuiz.activity_scope
+    ?? "homework";
+
+  const attemptLimit = override?.attemptLimit
+    ?? quizOptions.attemptLimit
+    ?? Number(sourceQuiz.attempt_limit || 1);
+
+  const attemptScorePolicy = override?.attemptScorePolicy
+    ?? quizOptions.attemptScorePolicy
+    ?? sourceQuiz.attempt_score_policy
+    ?? "best";
+
+  const durationMinutes = override?.durationMinutes
+    ?? quizOptions.durationMinutes
+    ?? Number(sourceQuiz.duration_minutes || 30);
+
+  const passingScore = override?.passingScore
+    ?? quizOptions.passingScore
+    ?? Number(sourceQuiz.passing_score ?? 60);
+
+  const reviewPolicy = override?.reviewPolicy
+    ?? quizOptions.reviewPolicy
+    ?? sourceQuiz.review_policy
+    ?? "after_submit";
+
+  const shuffleQuestions = override?.shuffleQuestions !== undefined && override?.shuffleQuestions !== null
+    ? Boolean(override.shuffleQuestions)
+    : (quizOptions.shuffleQuestions !== undefined && quizOptions.shuffleQuestions !== null
+      ? Boolean(quizOptions.shuffleQuestions)
+      : Boolean(sourceQuiz.shuffle_questions));
+
+  // Resolve schedule (per-quiz override takes precedence over global dateMode)
+  let availableFrom = null;
+  let availableUntil = null;
+  let dueDate = null;
+
+  const hasPerQuizDates = Boolean(
+    override && (
+      override.availableFrom !== undefined
+      || override.availableUntil !== undefined
+      || override.dueDate !== undefined
+    ),
+  );
+
+  if (hasPerQuizDates) {
+    availableFrom = override.availableFrom ? new Date(override.availableFrom) : null;
+    availableUntil = override.availableUntil ? new Date(override.availableUntil) : null;
+    dueDate = override.dueDate ? new Date(override.dueDate) : null;
+    if (dueDate && !availableUntil) availableUntil = new Date(dueDate.getTime());
+    if (availableUntil && !dueDate && activityScope === "homework") dueDate = new Date(availableUntil.getTime());
+  } else {
+    const dateMode = quizOptions.dateMode || "clear";
+    if (dateMode === "clear") {
+      availableFrom = null;
+      availableUntil = null;
+      dueDate = null;
+    } else if (dateMode === "keep") {
+      availableFrom = sourceQuiz.available_from ? new Date(sourceQuiz.available_from) : null;
+      availableUntil = sourceQuiz.available_until ? new Date(sourceQuiz.available_until) : null;
+      dueDate = sourceQuiz.due_date ? new Date(sourceQuiz.due_date) : null;
+    } else if (dateMode === "custom") {
+      availableFrom = quizOptions.availableFrom ? new Date(quizOptions.availableFrom) : null;
+      availableUntil = quizOptions.availableUntil ? new Date(quizOptions.availableUntil) : null;
+      dueDate = quizOptions.dueDate ? new Date(quizOptions.dueDate) : null;
+      if (dueDate && !availableUntil) availableUntil = new Date(dueDate.getTime());
+      if (availableUntil && !dueDate && activityScope === "homework") dueDate = new Date(availableUntil.getTime());
+    } else if (dateMode === "relative_to_session") {
+      const openAnchor = quizOptions.openAnchor || "session_end";
+      const dueAfterDays = Number(quizOptions.dueAfterDays ?? 5);
+      const dueTimeVn = quizOptions.dueTimeVn || "23:59";
+      const tgtStart = targetSession?.start_time ? new Date(targetSession.start_time) : new Date();
+      const tgtEnd = targetSession?.end_time ? new Date(targetSession.end_time) : tgtStart;
+
+      if (openAnchor === "now") availableFrom = new Date();
+      else if (openAnchor === "session_start") availableFrom = tgtStart;
+      else availableFrom = tgtEnd;
+
+      let computedClose = buildVnDateAfterDays(tgtStart, dueAfterDays, dueTimeVn);
+      if (computedClose && availableFrom && computedClose.getTime() <= availableFrom.getTime()) {
+        computedClose = buildVnDateAfterDays(availableFrom, Math.max(1, dueAfterDays), dueTimeVn);
+      }
+      availableUntil = computedClose;
+      dueDate = activityScope === "homework" ? computedClose : null;
+    } else if (dateMode === "shift_by_session") {
+      const srcStart = sourceSession?.start_time ? new Date(sourceSession.start_time).getTime() : NaN;
+      const tgtStart = targetSession?.start_time ? new Date(targetSession.start_time).getTime() : NaN;
+      if (Number.isFinite(srcStart) && Number.isFinite(tgtStart)) {
+        const deltaMs = tgtStart - srcStart;
+        dueDate = shiftDateByDelta(sourceQuiz.due_date, deltaMs);
+        availableFrom = shiftDateByDelta(sourceQuiz.available_from, deltaMs);
+        availableUntil = shiftDateByDelta(sourceQuiz.available_until, deltaMs);
+        if (availableFrom && availableUntil && availableUntil.getTime() <= availableFrom.getTime()) {
+          availableUntil = null;
+        }
+      }
+    }
+  }
+
+  // Validate schedule invariants (matching quizAuthoring.router.js & DB CHECK constraints)
+  let scheduleError = null;
+  if (availableFrom && availableUntil && availableUntil.getTime() <= availableFrom.getTime()) {
+    scheduleError = `Quiz "${title}": Thời gian đóng đề phải sau thời gian mở đề.`;
+  } else if (availableUntil && dueDate && availableUntil.getTime() > dueDate.getTime()) {
+    scheduleError = `Quiz "${title}": Thời gian đóng đề không thể sau hạn nộp.`;
+  }
+
+  return {
+    title,
+    status,
+    activityScope,
+    attemptLimit,
+    attemptScorePolicy,
+    durationMinutes,
+    passingScore,
+    reviewPolicy,
+    shuffleQuestions,
+    availableFrom,
+    availableUntil,
+    dueDate,
+    scheduleError,
+  };
+};
+
+const computeAssignmentDueDate = (sourceAssignment, sourceSession, targetSession, assignmentOptions = {}) => {
+  const dateMode = assignmentOptions.dateMode || "clear";
+  if (dateMode === "clear") return null;
+  if (dateMode === "keep") return sourceAssignment.due_date || null;
+  if (dateMode === "custom") return assignmentOptions.dueDate ? new Date(assignmentOptions.dueDate) : null;
+  if (dateMode === "relative_to_session") {
+    const tgtStart = targetSession?.start_time ? new Date(targetSession.start_time) : new Date();
+    return buildVnDateAfterDays(tgtStart, Number(assignmentOptions.dueAfterDays ?? 5), assignmentOptions.dueTimeVn || "23:59");
+  }
+  const srcStart = sourceSession?.start_time ? new Date(sourceSession.start_time).getTime() : NaN;
+  const tgtStart = targetSession?.start_time ? new Date(targetSession.start_time).getTime() : NaN;
+  if (!Number.isFinite(srcStart) || !Number.isFinite(tgtStart)) return null;
+  return shiftDateByDelta(sourceAssignment.due_date, tgtStart - srcStart);
+};
+
+const normalizeQuizOverrideEntry = (raw = {}, sourceQuizId) => {
+  if (!raw || typeof raw !== "object") return null;
+  const out = {};
+  if (raw.title !== undefined && raw.title !== null && String(raw.title).trim()) {
+    out.title = String(raw.title).trim().slice(0, 255);
+  }
+  if (raw.status !== undefined && raw.status !== null && raw.status !== "") {
+    const st = String(raw.status).toLowerCase();
+    if (!QUIZ_STATUS_MODES.includes(st)) {
+      throw new ContentReuseError(422, "VALIDATION_ERROR", `Trạng thái không hợp lệ ở quiz #${sourceQuizId}.`);
+    }
+    out.status = st;
+  }
+  if (raw.attemptLimit !== undefined && raw.attemptLimit !== null && raw.attemptLimit !== "") {
+    out.attemptLimit = parseOptionalBoundedInt(raw.attemptLimit, { min: 1, max: 5, label: `Số lượt làm quiz #${sourceQuizId}` });
+  }
+  if (raw.attemptScorePolicy !== undefined && raw.attemptScorePolicy !== null && raw.attemptScorePolicy !== "") {
+    if (!SCORE_POLICIES.includes(raw.attemptScorePolicy)) {
+      throw new ContentReuseError(422, "VALIDATION_ERROR", `Chính sách tính điểm không hợp lệ ở quiz #${sourceQuizId}.`);
+    }
+    out.attemptScorePolicy = raw.attemptScorePolicy;
+  }
+  if (raw.durationMinutes !== undefined && raw.durationMinutes !== null && raw.durationMinutes !== "") {
+    out.durationMinutes = parseOptionalBoundedInt(raw.durationMinutes, { min: 1, max: 600, label: `Thời lượng quiz #${sourceQuizId}` });
+  }
+  if (raw.passingScore !== undefined && raw.passingScore !== null && raw.passingScore !== "") {
+    out.passingScore = parseOptionalBoundedNumber(raw.passingScore, { min: 0, max: 100, label: `Điểm đạt quiz #${sourceQuizId}` });
+  }
+  if (raw.reviewPolicy !== undefined && raw.reviewPolicy !== null && raw.reviewPolicy !== "") {
+    if (!REVIEW_POLICIES.includes(raw.reviewPolicy)) {
+      throw new ContentReuseError(422, "VALIDATION_ERROR", `Chính sách xem đáp án không hợp lệ ở quiz #${sourceQuizId}.`);
+    }
+    out.reviewPolicy = raw.reviewPolicy;
+  }
+  if (raw.activityScope !== undefined && raw.activityScope !== null && raw.activityScope !== "") {
+    if (!ACTIVITY_SCOPES.includes(raw.activityScope)) {
+      throw new ContentReuseError(422, "VALIDATION_ERROR", `Phạm vi bài không hợp lệ ở quiz #${sourceQuizId}.`);
+    }
+    out.activityScope = raw.activityScope;
+  }
+  if (raw.shuffleQuestions !== undefined && raw.shuffleQuestions !== null) {
+    out.shuffleQuestions = Boolean(raw.shuffleQuestions);
+  }
+  if (raw.availableFrom !== undefined) {
+    out.availableFrom = parseOptionalDate(raw.availableFrom, `giờ mở quiz #${sourceQuizId}`)?.toISOString() || null;
+  }
+  if (raw.availableUntil !== undefined) {
+    out.availableUntil = parseOptionalDate(raw.availableUntil, `giờ đóng quiz #${sourceQuizId}`)?.toISOString() || null;
+  }
+  if (raw.dueDate !== undefined) {
+    out.dueDate = parseOptionalDate(raw.dueDate, `hạn nộp quiz #${sourceQuizId}`)?.toISOString() || null;
+  }
+  return Object.keys(out).length > 0 ? out : null;
 };
 
 const normalizeResourceFilter = (rawConfig) => {
@@ -328,15 +579,99 @@ export const normalizeReuseRequestPayload = (raw = {}) => {
     ? raw.mode
     : "full_class";
 
-  const quizStatusMode = QUIZ_STATUS_MODES.includes(raw.quizOptions?.statusMode)
-    ? raw.quizOptions.statusMode
+  const rawQuizOpts = raw.quizOptions && typeof raw.quizOptions === "object" ? raw.quizOptions : {};
+  const quizStatusMode = QUIZ_STATUS_MODES.includes(rawQuizOpts.statusMode)
+    ? rawQuizOpts.statusMode
     : "draft";
-  const quizDateMode = DATE_MODES.includes(raw.quizOptions?.dateMode)
-    ? raw.quizOptions.dateMode
+  const quizDateMode = DATE_MODES.includes(rawQuizOpts.dateMode)
+    ? rawQuizOpts.dateMode
     : "clear";
-  const assignmentDateMode = DATE_MODES.includes(raw.assignmentOptions?.dateMode)
-    ? raw.assignmentOptions.dateMode
+
+  const openAnchor = OPEN_ANCHORS.includes(rawQuizOpts.openAnchor)
+    ? rawQuizOpts.openAnchor
+    : "session_end";
+  const dueAfterDays = parseOptionalBoundedInt(rawQuizOpts.dueAfterDays, { min: 1, max: 60, label: "Số ngày hạn nộp" }) ?? 5;
+  const dueTimeVn = parseOptionalTimeHHMM(rawQuizOpts.dueTimeVn, "23:59");
+  const customAvailableFrom = parseOptionalDate(rawQuizOpts.availableFrom, "Giờ mở đề")?.toISOString() || null;
+  const customAvailableUntil = parseOptionalDate(rawQuizOpts.availableUntil, "Giờ đóng đề")?.toISOString() || null;
+  const customDueDate = parseOptionalDate(rawQuizOpts.dueDate, "Hạn nộp")?.toISOString() || null;
+
+  const attemptLimit = parseOptionalBoundedInt(rawQuizOpts.attemptLimit, { min: 1, max: 5, label: "Số lượt làm Quiz" });
+  const durationMinutes = parseOptionalBoundedInt(rawQuizOpts.durationMinutes, { min: 1, max: 600, label: "Thời lượng làm Quiz (phút)" });
+  const passingScore = parseOptionalBoundedNumber(rawQuizOpts.passingScore, { min: 0, max: 100, label: "Điểm đạt (%)" });
+
+  let attemptScorePolicy = null;
+  if (rawQuizOpts.attemptScorePolicy !== undefined && rawQuizOpts.attemptScorePolicy !== null && rawQuizOpts.attemptScorePolicy !== "") {
+    if (!SCORE_POLICIES.includes(rawQuizOpts.attemptScorePolicy)) {
+      throw new ContentReuseError(422, "VALIDATION_ERROR", "Chính sách tính điểm Quiz không hợp lệ.");
+    }
+    attemptScorePolicy = rawQuizOpts.attemptScorePolicy;
+  }
+
+  let reviewPolicy = null;
+  if (rawQuizOpts.reviewPolicy !== undefined && rawQuizOpts.reviewPolicy !== null && rawQuizOpts.reviewPolicy !== "") {
+    if (!REVIEW_POLICIES.includes(rawQuizOpts.reviewPolicy)) {
+      throw new ContentReuseError(422, "VALIDATION_ERROR", "Chính sách xem đáp án Quiz không hợp lệ.");
+    }
+    reviewPolicy = rawQuizOpts.reviewPolicy;
+  }
+
+  let activityScope = null;
+  if (rawQuizOpts.activityScope !== undefined && rawQuizOpts.activityScope !== null && rawQuizOpts.activityScope !== "") {
+    if (!ACTIVITY_SCOPES.includes(rawQuizOpts.activityScope)) {
+      throw new ContentReuseError(422, "VALIDATION_ERROR", "Loại Quiz (homework/session) không hợp lệ.");
+    }
+    activityScope = rawQuizOpts.activityScope;
+  }
+
+  const shuffleQuestions = rawQuizOpts.shuffleQuestions === true || rawQuizOpts.shuffleQuestions === false
+    ? rawQuizOpts.shuffleQuestions
+    : null;
+
+  const notifyStudents = rawQuizOpts.notifyStudents !== false;
+  const notifyTeachers = rawQuizOpts.notifyTeachers !== false;
+
+  const quizOverrides = {};
+  if (rawQuizOpts.quizOverrides && typeof rawQuizOpts.quizOverrides === "object") {
+    for (const [k, v] of Object.entries(rawQuizOpts.quizOverrides)) {
+      const qid = toPositiveInt(k);
+      if (!qid) continue;
+      const cleaned = normalizeQuizOverrideEntry(v, qid);
+      if (cleaned) quizOverrides[String(qid)] = cleaned;
+    }
+  }
+
+  const rawAssignOpts = raw.assignmentOptions && typeof raw.assignmentOptions === "object" ? raw.assignmentOptions : {};
+  const assignmentDateMode = DATE_MODES.includes(rawAssignOpts.dateMode)
+    ? rawAssignOpts.dateMode
     : quizDateMode;
+  const assignmentOptions = {
+    dateMode: assignmentDateMode,
+    dueDate: parseOptionalDate(rawAssignOpts.dueDate, "Hạn nộp bài tập")?.toISOString() || customDueDate || customAvailableUntil,
+    dueAfterDays: parseOptionalBoundedInt(rawAssignOpts.dueAfterDays, { min: 1, max: 60, label: "Số ngày hạn nộp bài tập" }) ?? dueAfterDays,
+    dueTimeVn: parseOptionalTimeHHMM(rawAssignOpts.dueTimeVn, dueTimeVn),
+  };
+
+  const quizOptions = {
+    statusMode: quizStatusMode,
+    dateMode: quizDateMode,
+    openAnchor,
+    dueAfterDays,
+    dueTimeVn,
+    availableFrom: customAvailableFrom,
+    availableUntil: customAvailableUntil,
+    dueDate: customDueDate,
+    attemptLimit,
+    attemptScorePolicy,
+    durationMinutes,
+    passingScore,
+    reviewPolicy,
+    activityScope,
+    shuffleQuestions,
+    notifyStudents,
+    notifyTeachers,
+    quizOverrides,
+  };
 
   const syncChapters = Boolean(raw.syncChapters);
   const rawMappings = Array.isArray(raw.mappings) ? raw.mappings : [];
@@ -399,8 +734,8 @@ export const normalizeReuseRequestPayload = (raw = {}) => {
     mode,
     conflictPolicy,
     syncChapters,
-    quizOptions: { statusMode: quizStatusMode, dateMode: quizDateMode },
-    assignmentOptions: { dateMode: assignmentDateMode },
+    quizOptions,
+    assignmentOptions,
     mappings,
   };
 };
@@ -661,7 +996,9 @@ export const getSourceClassBlueprint = async (db, { targetClassId, sourceClassId
   if (srcSessionIds.length > 0) {
     srcQuizzesRes = await db.query(
       `SELECT q.id, q.class_session_id, q.title, q.status, q.activity_scope,
-              q.duration_minutes, q.passing_score, q.due_date, q.available_from, q.available_until,
+              q.duration_minutes, q.passing_score, q.attempt_limit, q.attempt_score_policy,
+              q.review_policy, q.shuffle_questions,
+              q.due_date, q.available_from, q.available_until,
               q.paper_file_id, q.solution_file_id,
               (SELECT COUNT(*)::int FROM quiz_questions qq WHERE qq.quiz_id = q.id) AS question_count,
               (SELECT COUNT(*)::int FROM quiz_question_groups qg WHERE qg.quiz_id = q.id) AS group_count
@@ -759,11 +1096,17 @@ export const getSourceClassBlueprint = async (db, { targetClassId, sourceClassId
       id: Number(q.id),
       title: q.title,
       status: q.status,
-      activityScope: q.activity_scope,
+      activityScope: q.activity_scope || "homework",
       durationMinutes: Number(q.duration_minutes || 0),
       passingScore: Number(q.passing_score || 0),
+      attemptLimit: Number(q.attempt_limit || 1),
+      attemptScorePolicy: q.attempt_score_policy || "best",
+      reviewPolicy: q.review_policy || "after_submit",
+      shuffleQuestions: Boolean(q.shuffle_questions),
       questionCount: Number(q.question_count || 0),
       groupCount: Number(q.group_count || 0),
+      availableFrom: q.available_from || null,
+      availableUntil: q.available_until || null,
       dueDate: q.due_date || null,
       hasPaperFile: Boolean(q.paper_file_id),
       hasSolutionFile: Boolean(q.solution_file_id),
@@ -895,6 +1238,27 @@ export const getSourceClassBlueprint = async (db, { targetClassId, sourceClassId
   const nonDefaultTargetChapters = tgtChaptersRes.rows.filter((c) => !c.is_system_default);
   const suggestedMappings = suggestSessionMappings(sourceSessions, targetSessions);
 
+  // Audience counts on target class (students + teachers) so UI shows how many people will get emails when publishing quizzes
+  let activeStudentCount = 0;
+  let activeTeacherCount = 0;
+  const enrollTblRes = await db.query("SELECT to_regclass('public.class_enrollments') AS tbl");
+  if (enrollTblRes.rows[0]?.tbl) {
+    const stuCntRes = await db.query(
+      `SELECT COUNT(DISTINCT user_id)::int AS cnt FROM class_enrollments WHERE live_class_id = $1 AND status = 'active'`,
+      [targetClassId],
+    );
+    activeStudentCount = Number(stuCntRes.rows[0]?.cnt || 0);
+  }
+  const teaCntRes = await db.query(
+    `SELECT COUNT(DISTINCT uid)::int AS cnt FROM (
+       SELECT instructor_id AS uid FROM live_classes WHERE id = $1 AND instructor_id IS NOT NULL
+       UNION
+       SELECT teacher_id AS uid FROM class_teachers WHERE live_class_id = $1 AND status = 'active'
+     ) t`,
+    [targetClassId],
+  );
+  activeTeacherCount = Number(teaCntRes.rows[0]?.cnt || 0);
+
   return {
     sourceClass: {
       id: Number(sourceClass.id),
@@ -911,6 +1275,8 @@ export const getSourceClassBlueprint = async (db, { targetClassId, sourceClassId
       teacherDisplayName: targetClass.teacher_display_name || null,
       chapterCount: tgtChaptersRes.rows.length,
       hasOnlyDefaultChapter: nonDefaultTargetChapters.length === 0,
+      activeStudentCount,
+      activeTeacherCount,
     },
     sourceChapters: srcChaptersRes.rows.map((c) => ({
       id: Number(c.id),
@@ -1233,13 +1599,40 @@ const loadExecutionPlan = async (client, targetClassId, rawPayload) => {
         const idSet = resCfg.quizzes.itemIds ? new Set(resCfg.quizzes.itemIds) : null;
         for (const q of all) {
           if (idSet && !idSet.has(Number(q.id))) continue;
-          const key = normalizeKey(q.title);
+          const resolved = resolveQuizConfiguration(q, sourceSession, targetSession, payload.quizOptions);
+          const key = normalizeKey(resolved.title);
           if (skipDuplicates && existingQuizTitles.has(key)) {
             plan.quizzesSkipped += 1;
             continue;
           }
+          if (resolved.scheduleError) {
+            blockingErrors.push({
+              code: "INVALID_QUIZ_SCHEDULE",
+              targetSessionId: tid,
+              sourceQuizId: Number(q.id),
+              message: resolved.scheduleError,
+            });
+          }
+          if (resolved.status === "PUBLISHED") {
+            const closeTs = (resolved.availableUntil || resolved.dueDate)?.getTime() || null;
+            if (closeTs && closeTs <= Date.now()) {
+              warnings.push({
+                code: "QUIZ_SCHEDULE_IN_PAST",
+                targetSessionId: tid,
+                sourceQuizId: Number(q.id),
+                message: `Quiz "${resolved.title}" đang có hạn đóng (${formatVnDateTime(closeTs)}) nằm trong quá khứ — hãy chọn chế độ đặt lịch mới để học viên làm được bài.`,
+              });
+            } else if (!closeTs && resolved.activityScope === "homework") {
+              warnings.push({
+                code: "QUIZ_NO_DEADLINE",
+                targetSessionId: tid,
+                sourceQuizId: Number(q.id),
+                message: `Quiz "${resolved.title}" được công bố nhưng chưa đặt hạn nộp (nên đặt lịch đóng để hệ thống tự gửi nhắc hạn 12h và báo cáo kết quả cho giảng viên).`,
+              });
+            }
+          }
           existingQuizTitles.add(key);
-          plan.quizzesToCreate.push({ quiz: q, sourceSession });
+          plan.quizzesToCreate.push({ quiz: q, sourceSession, resolved });
         }
       }
 
@@ -1416,6 +1809,32 @@ const loadExecutionPlan = async (client, targetClassId, rawPayload) => {
 // ───────────────────────────────────────────────────────────────
 export const previewContentReuse = async (db, { targetClassId, payload }) => {
   const plan = await loadExecutionPlan(db, targetClassId, payload);
+
+  let studentCount = 0;
+  let teacherCount = 0;
+  const enrollTblRes = await db.query("SELECT to_regclass('public.class_enrollments') AS tbl");
+  if (enrollTblRes.rows[0]?.tbl) {
+    const stuRes = await db.query(
+      `SELECT COUNT(DISTINCT user_id)::int AS cnt FROM class_enrollments WHERE live_class_id = $1 AND status = 'active'`,
+      [targetClassId],
+    );
+    studentCount = Number(stuRes.rows[0]?.cnt || 0);
+  }
+  const teaRes = await db.query(
+    `SELECT COUNT(DISTINCT uid)::int AS cnt FROM (
+       SELECT instructor_id AS uid FROM live_classes WHERE id = $1 AND instructor_id IS NOT NULL
+       UNION
+       SELECT teacher_id AS uid FROM class_teachers WHERE live_class_id = $1 AND status = 'active'
+     ) t`,
+    [targetClassId],
+  );
+  teacherCount = Number(teaRes.rows[0]?.cnt || 0);
+
+  const publishedQuizzesCount = plan.sessionPlans.reduce(
+    (sum, sp) => sum + sp.quizzesToCreate.filter((item) => item.resolved.status === "PUBLISHED").length,
+    0,
+  );
+
   return {
     canExecute: plan.blockingErrors.length === 0,
     sourceClass: { id: Number(plan.sourceClass.id), title: plan.sourceClass.title },
@@ -1423,13 +1842,46 @@ export const previewContentReuse = async (db, { targetClassId, payload }) => {
     conflictPolicy: plan.payload.conflictPolicy,
     quizOptions: plan.payload.quizOptions,
     syncChapters: plan.payload.syncChapters,
-    totals: plan.totals,
+    totals: {
+      ...plan.totals,
+      quizzes: {
+        ...plan.totals.quizzes,
+        published: publishedQuizzesCount,
+      },
+    },
+    estimatedNotifications: {
+      publishedQuizzes: publishedQuizzesCount,
+      willNotifyStudents: Boolean(plan.payload.quizOptions.notifyStudents && (publishedQuizzesCount > 0 || plan.totals.assignments.create > 0)),
+      willNotifyTeachers: Boolean(plan.payload.quizOptions.notifyTeachers && publishedQuizzesCount > 0),
+      studentCount,
+      teacherCount,
+    },
     warnings: plan.warnings,
     blockingErrors: plan.blockingErrors,
     sessions: plan.sessionPlans.map((sp) => ({
       targetSessionId: Number(sp.targetSession.id),
       targetSessionTitle: sp.targetSession.title,
-      quizzes: { create: sp.quizzesToCreate.length, skip: sp.quizzesSkipped, replace: sp.quizzesToReplace },
+      quizzes: {
+        create: sp.quizzesToCreate.length,
+        skip: sp.quizzesSkipped,
+        replace: sp.quizzesToReplace,
+        items: sp.quizzesToCreate.map(({ quiz, resolved }) => ({
+          sourceQuizId: Number(quiz.id),
+          title: resolved.title,
+          status: resolved.status,
+          activityScope: resolved.activityScope,
+          attemptLimit: resolved.attemptLimit,
+          attemptScorePolicy: resolved.attemptScorePolicy,
+          durationMinutes: resolved.durationMinutes,
+          passingScore: resolved.passingScore,
+          reviewPolicy: resolved.reviewPolicy,
+          shuffleQuestions: resolved.shuffleQuestions,
+          availableFrom: resolved.availableFrom?.toISOString() || null,
+          availableUntil: resolved.availableUntil?.toISOString() || null,
+          dueDate: resolved.dueDate?.toISOString() || null,
+          questionCount: Number(quiz.question_count || 0),
+        })),
+      },
       assignments: { create: sp.assignmentsToCreate.length, skip: sp.assignmentsSkipped, replace: sp.assignmentsToReplace },
       vocabularies: { create: sp.vocabulariesToCreate.length, skip: sp.vocabulariesSkipped, replace: sp.vocabulariesToReplace },
       formulas: { create: sp.formulasToCreate.length, skip: sp.formulasSkipped, replace: sp.formulasToReplace },
@@ -1525,6 +1977,8 @@ export const executeContentReuse = async (client, { targetClassId, payload, acto
     previousSessionChapters: [],
     replaceUsed: normalized.conflictPolicy === "replace_selected_types",
   };
+  const createdQuizzes = [];
+  const createdAssignments = [];
 
   const targetCourseId = plan.targetClass.course_id || null;
   const targetInstructorId = actorId || plan.targetClass.instructor_id || null;
@@ -1592,15 +2046,7 @@ export const executeContentReuse = async (client, { targetClassId, payload, acto
     }
 
     // ── B. Deep-Clone Quizzes (+ question_groups + questions) ──
-    for (const { quiz: q, sourceSession } of sp.quizzesToCreate) {
-      const nextStatus = resolveQuizStatus(q.status, normalized.quizOptions.statusMode);
-      const { dueDate, availableFrom, availableUntil } = computeQuizDates(
-        q,
-        sourceSession,
-        sp.targetSession,
-        normalized.quizOptions.dateMode,
-      );
-
+    for (const { quiz: q, resolved } of sp.quizzesToCreate) {
       const newQuizRes = await client.query(
         `INSERT INTO quizzes (
            title, course_id, lesson_id, duration_minutes, passing_score,
@@ -1618,29 +2064,49 @@ export const executeContentReuse = async (client, { targetClassId, payload, acto
          )
          RETURNING id`,
         [
-          q.title,
+          resolved.title,
           targetCourseId,
-          q.duration_minutes,
-          q.passing_score,
+          resolved.durationMinutes,
+          resolved.passingScore,
           q.description ?? null,
-          nextStatus,
-          Boolean(q.shuffle_questions),
+          resolved.status,
+          Boolean(resolved.shuffleQuestions),
           targetInstructorId,
           q.paper_file_id ?? null,
           q.solution_file_id ?? null,
           targetClassId,
           tid,
-          q.activity_scope || "homework",
-          dueDate,
-          q.attempt_limit ?? 1,
-          availableFrom,
-          availableUntil,
-          q.review_policy || "after_submit",
-          q.attempt_score_policy || "best",
+          resolved.activityScope,
+          resolved.dueDate,
+          resolved.attemptLimit,
+          resolved.availableFrom,
+          resolved.availableUntil,
+          resolved.reviewPolicy,
+          resolved.attemptScorePolicy,
         ],
       );
       const newQuizId = Number(newQuizRes.rows[0].id);
       manifest.quizIds.push(newQuizId);
+      createdQuizzes.push({
+        id: newQuizId,
+        title: resolved.title,
+        description: q.description ?? "",
+        status: resolved.status,
+        activityScope: resolved.activityScope,
+        durationMinutes: resolved.durationMinutes,
+        passingScore: resolved.passingScore,
+        attemptLimit: resolved.attemptLimit,
+        attemptScorePolicy: resolved.attemptScorePolicy,
+        reviewPolicy: resolved.reviewPolicy,
+        availableFrom: resolved.availableFrom?.toISOString() || null,
+        availableUntil: resolved.availableUntil?.toISOString() || null,
+        dueDate: resolved.dueDate?.toISOString() || null,
+        questionCount: Number(q.question_count || 0),
+        courseId: targetCourseId ? Number(targetCourseId) : null,
+        liveClassId: Number(targetClassId),
+        classSessionId: tid,
+        sessionTitle: sp.targetSession.title,
+      });
 
       // Clone question groups and maintain old -> new group_id mapping
       const groupsRes = await client.query(
@@ -1721,7 +2187,7 @@ export const executeContentReuse = async (client, { targetClassId, payload, acto
         a,
         sourceSession,
         sp.targetSession,
-        normalized.assignmentOptions.dateMode,
+        normalized.assignmentOptions,
       );
       const newAssignRes = await client.query(
         `INSERT INTO assignments (
@@ -1745,6 +2211,12 @@ export const executeContentReuse = async (client, { targetClassId, payload, acto
       );
       const newAssignId = Number(newAssignRes.rows[0].id);
       manifest.assignmentIds.push(newAssignId);
+      createdAssignments.push({
+        id: newAssignId,
+        title: a.title,
+        dueDate: dueDate ? new Date(dueDate).toISOString() : null,
+        classSessionId: tid,
+      });
 
       const rubricRes = await client.query(
         `SELECT criteria_json, version FROM assignment_rubrics WHERE assignment_id = $1`,
@@ -2065,7 +2537,281 @@ export const executeContentReuse = async (client, { targetClassId, payload, acto
     summary: job.summary_json,
     warnings: plan.warnings,
     createdAt: job.created_at,
+    _createdQuizzes: createdQuizzes,
+    _createdAssignments: createdAssignments,
+    _quizOptions: normalized.quizOptions,
   };
+};
+
+// ───────────────────────────────────────────────────────────────
+// 4B. Post-Commit Notifications & Emails (Students + Teachers)
+// Matches normal quiz publishing + adds teacher notification/email
+// ───────────────────────────────────────────────────────────────
+const escapeHtml = (value = "") => String(value || "")
+  .replace(/&/g, "&amp;")
+  .replace(/</g, "&lt;")
+  .replace(/>/g, "&gt;")
+  .replace(/"/g, "&quot;")
+  .replace(/'/g, "&#39;");
+
+export const deliverReusedContentNotifications = async (db, {
+  targetClassId,
+  jobId,
+  actorId = null,
+  createdQuizzes = [],
+  createdAssignments = [],
+  quizOptions = {},
+  broadcastToClassFn = broadcastToClass,
+  createNotificationFn = createNotification,
+  homeworkQuizNotifierFn = notifyHomeworkQuizPublished,
+  assignmentNotifierFn = notifyAssignmentPublished,
+  homeworkEmailSenderFn = sendHomeworkAssignedEmail,
+  notificationEmailSenderFn = sendNotificationEmail,
+} = {}) => {
+  const publishedQuizzes = (createdQuizzes || []).filter((q) => q.status === "PUBLISHED");
+  const notifyStudents = quizOptions?.notifyStudents !== false;
+  const notifyTeachers = quizOptions?.notifyTeachers !== false;
+
+  const stats = {
+    publishedQuizCount: publishedQuizzes.length,
+    studentInAppCount: 0,
+    studentEmailCount: 0,
+    teacherInAppCount: 0,
+    teacherEmailCount: 0,
+    assignmentNotifiedCount: 0,
+  };
+
+  if (publishedQuizzes.length === 0 && (createdAssignments || []).length === 0) {
+    return stats;
+  }
+
+  const classMetaRes = await db.query(
+    `SELECT lc.id, lc.title AS class_title, lc.course_id, lc.instructor_id,
+            lc.teacher_display_name,
+            COALESCE(c.title, c.name) AS course_title,
+            u.username AS instructor_username
+     FROM live_classes lc
+     LEFT JOIN courses c ON c.id = lc.course_id
+     LEFT JOIN users u ON u.id = lc.instructor_id
+     WHERE lc.id = $1`,
+    [targetClassId],
+  );
+  const classMeta = classMetaRes.rows[0] || { id: targetClassId, class_title: `Lớp #${targetClassId}` };
+  const frontendUrl = (process.env.FRONTEND_URL || "http://localhost:5173").replace(/\/$/, "");
+  const instructorName = classMeta.teacher_display_name || classMeta.instructor_username || null;
+
+  // ── 1. Student Notifications & Emails for Published Quizzes ──
+  if (notifyStudents && publishedQuizzes.length > 0) {
+    for (const q of publishedQuizzes) {
+      const deadlineText = q.dueDate || q.availableUntil
+        ? formatVnDateTime(q.dueDate || q.availableUntil)
+        : "";
+      const created = await broadcastToClassFn({
+        liveClassId: targetClassId,
+        title: `Quiz mới: ${q.title}`,
+        message: q.activityScope === "homework"
+          ? `Bạn có bài tập về nhà mới${deadlineText ? `. Hạn nộp: ${deadlineText}.` : "."}`
+          : `Bài kiểm tra tại buổi học đã sẵn sàng${deadlineText ? `. Đóng lúc: ${deadlineText}.` : "."}`,
+        eventType: "quiz.published",
+        linkUrl: `/lms/quiz/${q.id}`,
+        data: {
+          quizId: q.id,
+          courseId: q.courseId,
+          liveClassId: targetClassId,
+          classSessionId: q.classSessionId,
+          activityScope: q.activityScope,
+        },
+        actorId,
+        dedupePrefix: `quiz:${q.id}:published`,
+      }).catch((err) => {
+        console.error("[classContentReuse] broadcastToClass warning:", err?.message || err);
+        return [];
+      });
+      stats.studentInAppCount += Array.isArray(created) ? created.length : 0;
+    }
+
+    // Student Emails: 1..3 quizzes -> exact per-quiz Brevo homework card; >3 -> 1 clean consolidated digest email per student
+    if (publishedQuizzes.length <= 3) {
+      for (const q of publishedQuizzes) {
+        if (q.activityScope === "homework") {
+          const emailRes = await homeworkQuizNotifierFn({
+            quizId: q.id,
+            actorId,
+            db,
+            emailSender: homeworkEmailSenderFn,
+          }).catch((err) => {
+            console.error("[classContentReuse] homeworkQuizNotifier warning:", err?.message || err);
+            return { emailed: 0 };
+          });
+          stats.studentEmailCount += Number(emailRes?.emailed || 0);
+        } else {
+          // Session quiz published via reuse: email enrolled students too
+          const enrollTblRes = await db.query("SELECT to_regclass('public.class_enrollments') AS tbl");
+          if (enrollTblRes.rows[0]?.tbl) {
+            const stuRes = await db.query(
+              `SELECT DISTINCT u.id AS user_id, u.email, u.username
+               FROM class_enrollments ce
+               JOIN users u ON u.id = ce.user_id
+               WHERE ce.live_class_id = $1 AND ce.status = 'active'
+                 AND u.email IS NOT NULL AND TRIM(u.email) <> ''`,
+              [targetClassId],
+            );
+            for (const stu of stuRes.rows) {
+              try {
+                const delivery = await homeworkEmailSenderFn({
+                  email: stu.email,
+                  username: stu.username || stu.email,
+                  homeworkKind: "quiz",
+                  assignmentType: "quiz",
+                  title: q.title,
+                  description: q.description || "",
+                  dueDate: q.dueDate || q.availableUntil || null,
+                  classTitle: classMeta.class_title,
+                  courseTitle: classMeta.course_title || null,
+                  sessionTitle: q.sessionTitle || null,
+                  instructorName,
+                  durationMinutes: q.durationMinutes,
+                  attemptLimit: q.attemptLimit,
+                  passingScore: q.passingScore,
+                  actionUrl: `${frontendUrl}/lms/quiz/${q.id}`,
+                });
+                if (delivery?.success === true) stats.studentEmailCount += 1;
+              } catch (err) {
+                console.error(`[classContentReuse] session quiz email failed for ${stu.email}:`, err?.message || err);
+              }
+            }
+          }
+        }
+      }
+    } else {
+      // Consolidated digest email per active student when > 3 quizzes are published in one batch
+      const enrollTblRes = await db.query("SELECT to_regclass('public.class_enrollments') AS tbl");
+      if (enrollTblRes.rows[0]?.tbl) {
+        const stuRes = await db.query(
+          `SELECT DISTINCT u.id AS user_id, u.email, u.username
+           FROM class_enrollments ce
+           JOIN users u ON u.id = ce.user_id
+           WHERE ce.live_class_id = $1 AND ce.status = 'active'
+             AND u.email IS NOT NULL AND TRIM(u.email) <> ''`,
+          [targetClassId],
+        );
+        const listHtml = publishedQuizzes
+          .map((q) => {
+            const closeText = q.dueDate || q.availableUntil ? formatVnDateTime(q.dueDate || q.availableUntil) : "Không giới hạn";
+            return `<li><strong>${escapeHtml(q.title)}</strong> (${escapeHtml(q.sessionTitle || "")}) — ${q.durationMinutes} phút · tối đa ${q.attemptLimit} lượt · Hạn: <strong>${escapeHtml(closeText)}</strong> — <a href="${frontendUrl}/lms/quiz/${q.id}">Mở làm bài</a></li>`;
+          })
+          .join("");
+        const digestMsg = `Lớp <strong>${escapeHtml(classMeta.class_title)}</strong> vừa mở <strong>${publishedQuizzes.length} bài Quiz mới</strong>:<ul style="margin:12px 0;padding-left:18px;line-height:1.8;">${listHtml}</ul>`;
+        for (const stu of stuRes.rows) {
+          try {
+            const delivery = await notificationEmailSenderFn({
+              email: stu.email,
+              username: stu.username || stu.email,
+              title: `${publishedQuizzes.length} Quiz mới - Lớp ${classMeta.class_title}`,
+              message: digestMsg,
+              actionUrl: `${frontendUrl}/lms/assignments`,
+              actionText: "Xem danh sách Quiz ngay →",
+            });
+            if (delivery?.success === true) stats.studentEmailCount += 1;
+          } catch (err) {
+            console.error(`[classContentReuse] student digest email failed for ${stu.email}:`, err?.message || err);
+          }
+        }
+      }
+    }
+  }
+
+  // ── 2. Student Notifications & Emails for Newly Cloned Assignments ──
+  if (notifyStudents && (createdAssignments || []).length > 0) {
+    for (const a of createdAssignments) {
+      const delivered = await assignmentNotifierFn({
+        assignmentId: a.id,
+        actorId,
+        db,
+        emailSender: homeworkEmailSenderFn,
+        notificationCreator: createNotificationFn,
+      }).catch((err) => {
+        console.error("[classContentReuse] assignmentNotifier warning:", err?.message || err);
+        return 0;
+      });
+      stats.assignmentNotifiedCount += Number(delivered || 0);
+    }
+  }
+
+  // ── 3. Teacher In-App Notification + Email for Target Class Teachers ──
+  if (notifyTeachers && publishedQuizzes.length > 0) {
+    const teacherRes = await db.query(
+      `WITH candidate_teachers AS (
+         SELECT instructor_id AS user_id FROM live_classes WHERE id = $1 AND instructor_id IS NOT NULL
+         UNION
+         SELECT teacher_id AS user_id FROM class_teachers WHERE live_class_id = $1 AND status = 'active'
+       )
+       SELECT DISTINCT u.id AS user_id, u.email, u.username
+       FROM candidate_teachers ct
+       JOIN users u ON u.id = ct.user_id
+       WHERE u.email IS NOT NULL AND TRIM(u.email) <> ''`,
+      [targetClassId],
+    );
+
+    const seenEmails = new Set();
+    const teachers = [];
+    for (const t of teacherRes.rows) {
+      const normEmail = String(t.email || "").trim().toLowerCase();
+      if (!normEmail || seenEmails.has(normEmail)) continue;
+      seenEmails.add(normEmail);
+      teachers.push(t);
+    }
+
+    const teacherLink = `/lms/teacher/quizzes?classId=${targetClassId}`;
+    const teacherActionUrl = `${frontendUrl}${teacherLink}`;
+    const quizRowsHtml = publishedQuizzes
+      .map((q) => {
+        const openTxt = q.availableFrom ? formatVnDateTime(q.availableFrom) : "Mở ngay";
+        const closeTxt = q.dueDate || q.availableUntil ? formatVnDateTime(q.dueDate || q.availableUntil) : "Chưa đặt hạn";
+        return `<li><strong>${escapeHtml(q.title)}</strong> (${escapeHtml(q.sessionTitle || "")})<br/><span style="color:#64748b;font-size:12px;">${q.questionCount} câu · ${q.durationMinutes} phút · Tối đa ${q.attemptLimit} lượt · Mở: ${escapeHtml(openTxt)} · Đóng/Hạn: <strong>${escapeHtml(closeTxt)}</strong></span></li>`;
+      })
+      .join("");
+    const teacherTitle = publishedQuizzes.length === 1
+      ? `Quiz mới đã công bố: ${publishedQuizzes[0].title} (${classMeta.class_title})`
+      : `${publishedQuizzes.length} Quiz mới đã công bố cho lớp ${classMeta.class_title}`;
+    const teacherHtmlMessage = `Hệ thống vừa nhập và công bố <strong>${publishedQuizzes.length} bài Quiz</strong> cho lớp <strong>${escapeHtml(classMeta.class_title)}</strong>:<ul style="margin:12px 0;padding-left:18px;line-height:1.8;">${quizRowsHtml}</ul><p style="font-size:12px;color:#64748b;margin-top:8px;">Báo cáo kết quả tổng hợp sẽ tự động gửi về email sau khi đề đóng (với các Quiz đã đặt hạn đóng).</p>`;
+
+    for (const teacher of teachers) {
+      const notif = await createNotificationFn({
+        userId: teacher.user_id,
+        title: teacherTitle,
+        message: publishedQuizzes.length === 1
+          ? `Quiz "${publishedQuizzes[0].title}" đã được công bố cho lớp ${classMeta.class_title} (${publishedQuizzes[0].attemptLimit} lượt làm).`
+          : `${publishedQuizzes.length} bài Quiz đã được nhập và công bố cho lớp ${classMeta.class_title}.`,
+        eventType: "quiz.published",
+        linkUrl: teacherLink,
+        data: {
+          liveClassId: targetClassId,
+          jobId,
+          quizIds: publishedQuizzes.map((q) => q.id),
+        },
+        actorId,
+        dedupeKey: `content_reuse:${jobId}:teacher:${teacher.user_id}`,
+      }).catch(() => null);
+      if (notif) stats.teacherInAppCount += 1;
+
+      try {
+        const delivery = await notificationEmailSenderFn({
+          email: teacher.email,
+          username: teacher.username || teacher.email,
+          title: teacherTitle,
+          message: teacherHtmlMessage,
+          actionUrl: teacherActionUrl,
+          actionText: "Mở quản lý Quiz của lớp →",
+        });
+        if (delivery?.success === true) stats.teacherEmailCount += 1;
+      } catch (err) {
+        console.error(`[classContentReuse] teacher email failed for ${teacher.email}:`, err?.message || err);
+      }
+    }
+  }
+
+  return stats;
 };
 
 // ───────────────────────────────────────────────────────────────

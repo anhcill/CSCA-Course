@@ -85,6 +85,41 @@ export const RESOURCE_PRESETS = [
   },
 ];
 
+export const createDefaultQuizConfig = ({ singleSession = false } = {}) => ({
+  statusMode: "draft", // draft | published | keep
+  dateMode: singleSession ? "custom" : "relative_to_session", // custom | relative_to_session | shift_by_session | clear | keep
+  openAnchor: "session_end", // now | session_start | session_end
+  dueAfterDays: 5,
+  dueTimeVn: "23:59",
+  availableFrom: "",
+  availableUntil: "",
+  dueDate: "",
+  separateDueDate: false,
+  attemptLimit: "", // "" = keep source, or "1".."5"
+  attemptScorePolicy: "", // "" = keep source, or best | latest | first
+  durationMinutes: "", // "" = keep source
+  passingScore: "", // "" = keep source
+  reviewPolicy: "", // "" = keep source, or after_submit | after_close | never
+  activityScope: "", // "" = keep source, or homework | session
+  shuffleQuestions: "", // "" = keep source, or "true" | "false"
+  notifyStudents: true,
+  notifyTeachers: true,
+});
+
+export const toLocalDateTimeInputValue = (value) => {
+  if (!value) return "";
+  const d = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+
+export const localInputToIso = (value) => {
+  if (!value || !String(value).trim()) return null;
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+};
+
 export const createDefaultResourceFlags = () => Object.fromEntries(
   RESOURCE_META.map((m) => [m.key, m.defaultEnabled]),
 );
@@ -147,13 +182,40 @@ export const getTotalAvailableForResource = (sourceSession, resourceKey) => {
   return Number(sourceSession.counts?.[resourceKey] || 0);
 };
 
+const serializeQuizOverrides = (overrides = {}) => {
+  const out = {};
+  for (const [qid, raw] of Object.entries(overrides || {})) {
+    if (!raw || typeof raw !== "object") continue;
+    const entry = {};
+    if (raw.title && String(raw.title).trim()) entry.title = String(raw.title).trim();
+    if (raw.status) entry.status = raw.status;
+    if (raw.attemptLimit !== "" && raw.attemptLimit !== undefined && raw.attemptLimit !== null) {
+      entry.attemptLimit = Number(raw.attemptLimit);
+    }
+    if (raw.durationMinutes !== "" && raw.durationMinutes !== undefined && raw.durationMinutes !== null) {
+      entry.durationMinutes = Number(raw.durationMinutes);
+    }
+    if (raw.passingScore !== "" && raw.passingScore !== undefined && raw.passingScore !== null) {
+      entry.passingScore = Number(raw.passingScore);
+    }
+    if (raw.availableFrom) entry.availableFrom = localInputToIso(raw.availableFrom);
+    if (raw.availableUntil) {
+      entry.availableUntil = localInputToIso(raw.availableUntil);
+      if (!raw.dueDate) entry.dueDate = entry.availableUntil;
+    }
+    if (raw.dueDate) entry.dueDate = localInputToIso(raw.dueDate);
+    if (Object.keys(entry).length > 0) out[String(qid)] = entry;
+  }
+  return out;
+};
+
 export const buildReusePayload = ({
   sourceClassId,
   mode,
   conflictPolicy,
   syncChapters,
-  quizStatusMode,
-  quizDateMode,
+  quizConfig,
+  quizOverrides = {},
   rowMappings,
 }) => {
   const mappings = [];
@@ -192,6 +254,13 @@ export const buildReusePayload = ({
     }
   }
 
+  const q = quizConfig || createDefaultQuizConfig();
+  const customAvailableFrom = q.dateMode === "custom" ? localInputToIso(q.availableFrom) : null;
+  const customAvailableUntil = q.dateMode === "custom" ? localInputToIso(q.availableUntil) : null;
+  const customDueDate = q.dateMode === "custom"
+    ? (q.separateDueDate ? localInputToIso(q.dueDate) : customAvailableUntil)
+    : null;
+
   return {
     sourceClassId: Number(sourceClassId),
     operationKey: `reuse-${sourceClassId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
@@ -199,11 +268,30 @@ export const buildReusePayload = ({
     conflictPolicy,
     syncChapters: Boolean(syncChapters),
     quizOptions: {
-      statusMode: quizStatusMode,
-      dateMode: quizDateMode,
+      statusMode: q.statusMode || "draft",
+      dateMode: q.dateMode || "clear",
+      openAnchor: q.openAnchor || "session_end",
+      dueAfterDays: Number(q.dueAfterDays) > 0 ? Number(q.dueAfterDays) : 5,
+      dueTimeVn: q.dueTimeVn || "23:59",
+      availableFrom: customAvailableFrom,
+      availableUntil: customAvailableUntil,
+      dueDate: customDueDate,
+      attemptLimit: q.attemptLimit ? Number(q.attemptLimit) : null,
+      attemptScorePolicy: q.attemptScorePolicy || null,
+      durationMinutes: q.durationMinutes ? Number(q.durationMinutes) : null,
+      passingScore: q.passingScore !== "" && q.passingScore !== null && q.passingScore !== undefined ? Number(q.passingScore) : null,
+      reviewPolicy: q.reviewPolicy || null,
+      activityScope: q.activityScope || null,
+      shuffleQuestions: q.shuffleQuestions === "true" ? true : (q.shuffleQuestions === "false" ? false : null),
+      notifyStudents: q.notifyStudents !== false,
+      notifyTeachers: q.notifyTeachers !== false,
+      quizOverrides: serializeQuizOverrides(quizOverrides),
     },
     assignmentOptions: {
-      dateMode: quizDateMode,
+      dateMode: q.dateMode || "clear",
+      dueDate: customDueDate || customAvailableUntil,
+      dueAfterDays: Number(q.dueAfterDays) > 0 ? Number(q.dueAfterDays) : 5,
+      dueTimeVn: q.dueTimeVn || "23:59",
     },
     mappings,
   };

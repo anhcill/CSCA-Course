@@ -6,6 +6,7 @@ import express from "express";
 import { PGlite } from "@electric-sql/pglite";
 import {
   ContentReuseError,
+  deliverReusedContentNotifications,
   executeContentReuse,
   getSourceClassBlueprint,
   listContentReuseHistory,
@@ -50,6 +51,16 @@ const createTestDb = async () => {
       teacher_id BIGINT NOT NULL REFERENCES users(id),
       status VARCHAR(32) NOT NULL DEFAULT 'active',
       can_manage_curriculum BOOLEAN NOT NULL DEFAULT FALSE
+    );
+    CREATE TABLE class_enrollments (
+      id BIGSERIAL PRIMARY KEY,
+      live_class_id BIGINT NOT NULL REFERENCES live_classes(id),
+      user_id BIGINT NOT NULL REFERENCES users(id),
+      status VARCHAR(32) NOT NULL DEFAULT 'active'
+    );
+    CREATE TABLE student_profiles (
+      user_id BIGINT PRIMARY KEY REFERENCES users(id),
+      full_name VARCHAR(255)
     );
     CREATE TABLE class_chapters (
       id BIGSERIAL PRIMARY KEY,
@@ -321,7 +332,8 @@ const createTestDb = async () => {
 };
 
 const seedSampleClasses = async (db) => {
-  await db.query(`INSERT INTO users (id, username, email, role) VALUES (1, 'admin', 'admin@moly.vn', 'admin'), (2, 'teacher_a', 'ta@moly.vn', 'creator'), (3, 'teacher_b', 'tb@moly.vn', 'creator')`);
+  await db.query(`INSERT INTO users (id, username, email, role) VALUES (1, 'admin', 'admin@moly.vn', 'admin'), (2, 'teacher_a', 'ta@moly.vn', 'creator'), (3, 'teacher_b', 'tb@moly.vn', 'creator'), (10, 'student_1', 'sv1@moly.vn', 'user'), (11, 'student_2', 'sv2@moly.vn', 'user')`);
+  await db.query(`INSERT INTO student_profiles (user_id, full_name) VALUES (10, 'Nguyễn Văn A'), (11, 'Trần Thị B')`);
   await db.query(`INSERT INTO courses (id, name, title) VALUES (2, 'Toán CSCA', 'Toán CSCA')`);
   await db.query(`
     INSERT INTO live_classes (id, title, course_id, instructor_id, status)
@@ -332,6 +344,10 @@ const seedSampleClasses = async (db) => {
   await db.query(`
     INSERT INTO class_teachers (live_class_id, teacher_id, status, can_manage_curriculum)
     VALUES (5, 2, 'active', TRUE), (9, 2, 'active', TRUE), (9, 3, 'active', FALSE)
+  `);
+  await db.query(`
+    INSERT INTO class_enrollments (live_class_id, user_id, status)
+    VALUES (9, 10, 'active'), (9, 11, 'active')
   `);
 
   await db.query(`
@@ -871,4 +887,157 @@ test("HTTP router enforces role & curriculum permissions and serves end-to-end r
     method: "POST",
   });
   assert.equal(undoRes.status, 200);
+});
+
+test("quiz custom schedule, relative schedule, attemptLimit/policy overrides, per-quiz override, and student+teacher email notifications", async (t) => {
+  const db = await createTestDb();
+  t.after(() => db.close());
+  await seedSampleClasses(db);
+
+  // 1. Validation blocks invalid schedule (availableUntil <= availableFrom)
+  const invalidPreview = await previewContentReuse(db, {
+    targetClassId: 9,
+    payload: {
+      sourceClassId: 5,
+      quizOptions: {
+        statusMode: "published",
+        dateMode: "custom",
+        availableFrom: "2026-12-15T10:00:00.000Z",
+        availableUntil: "2026-12-14T10:00:00.000Z",
+      },
+      mappings: [
+        { targetSessionId: 167, sources: [{ sourceSessionId: 121, resources: { quizzes: { enabled: true } } }] },
+      ],
+    },
+  });
+  assert.equal(invalidPreview.canExecute, false);
+  assert.equal(invalidPreview.blockingErrors[0].code, "INVALID_QUIZ_SCHEDULE");
+
+  // 2. Custom schedule + attemptLimit=3 + policy overrides + per-quiz override
+  const execRes = await executeContentReuse(db, {
+    targetClassId: 9,
+    actorId: 1,
+    payload: {
+      sourceClassId: 5,
+      operationKey: "test-quiz-full-config-1",
+      quizOptions: {
+        statusMode: "published",
+        dateMode: "custom",
+        availableFrom: "2026-12-06T01:00:00.000Z",
+        availableUntil: "2026-12-12T16:59:00.000Z",
+        dueDate: "2026-12-12T16:59:00.000Z",
+        attemptLimit: 3,
+        attemptScorePolicy: "latest",
+        durationMinutes: 60,
+        passingScore: 75,
+        reviewPolicy: "after_close",
+        shuffleQuestions: true,
+        notifyStudents: true,
+        notifyTeachers: true,
+        quizOverrides: {
+          "301": {
+            title: "BTVN Tập hợp & BĐT (Khóa T1)",
+            attemptLimit: 4,
+          },
+        },
+      },
+      mappings: [
+        { targetSessionId: 167, sources: [{ sourceSessionId: 121, resources: { quizzes: { enabled: true } } }] },
+      ],
+    },
+  });
+
+  const qRow = (await db.query("SELECT * FROM quizzes WHERE class_session_id = 167")).rows[0];
+  assert.equal(qRow.title, "BTVN Tập hợp & BĐT (Khóa T1)");
+  assert.equal(qRow.status, "PUBLISHED");
+  assert.equal(Number(qRow.attempt_limit), 4);
+  assert.equal(qRow.attempt_score_policy, "latest");
+  assert.equal(Number(qRow.duration_minutes), 60);
+  assert.equal(Number(qRow.passing_score), 75);
+  assert.equal(qRow.review_policy, "after_close");
+  assert.equal(qRow.shuffle_questions, true);
+  assert.equal(new Date(qRow.available_from).toISOString(), "2026-12-06T01:00:00.000Z");
+  assert.equal(new Date(qRow.available_until).toISOString(), "2026-12-12T16:59:00.000Z");
+  assert.equal(new Date(qRow.due_date).toISOString(), "2026-12-12T16:59:00.000Z");
+
+  // 3. Verify post-commit notification & email delivery for BOTH Students and Teachers!
+  const studentBroadcasts = [];
+  const studentEmails = [];
+  const teacherNotifs = [];
+  const teacherEmails = [];
+
+  const notifyStats = await deliverReusedContentNotifications(db, {
+    targetClassId: 9,
+    jobId: execRes.jobId,
+    actorId: 1,
+    createdQuizzes: execRes._createdQuizzes,
+    createdAssignments: execRes._createdAssignments,
+    quizOptions: execRes._quizOptions,
+    broadcastToClassFn: async (args) => {
+      studentBroadcasts.push(args);
+      return [{ id: 1 }, { id: 2 }];
+    },
+    homeworkEmailSenderFn: async (args) => {
+      studentEmails.push(args);
+      return { success: true };
+    },
+    createNotificationFn: async (args) => {
+      teacherNotifs.push(args);
+      return { id: 99 };
+    },
+    notificationEmailSenderFn: async (args) => {
+      teacherEmails.push(args);
+      return { success: true };
+    },
+  });
+
+  assert.equal(notifyStats.publishedQuizCount, 1);
+  assert.equal(studentBroadcasts.length, 1);
+  assert.equal(studentBroadcasts[0].linkUrl, `/lms/quiz/${qRow.id}`);
+  assert.equal(studentEmails.length, 2); // sv1@moly.vn + sv2@moly.vn
+  assert.equal(studentEmails[0].attemptLimit, 4);
+  assert.equal(studentEmails[0].durationMinutes, 60);
+  assert.equal(teacherNotifs.length, 2); // teacher_a + teacher_b on class 9
+  assert.equal(teacherEmails.length, 2); // ta@moly.vn + tb@moly.vn
+  assert.match(teacherEmails[0].message, /BTVN Tập hợp &amp; BĐT \(Khóa T1\)/);
+  assert.match(teacherEmails[0].message, /Tối đa 4 lượt/);
+
+  // 4. Relative-to-session schedule computes exact VN 23:59 close +5 days after session date (Dec 8 -> Dec 13 23:59 +07:00 = Dec 13 16:59Z)
+  const relRes = await executeContentReuse(db, {
+    targetClassId: 9,
+    actorId: 1,
+    payload: {
+      sourceClassId: 5,
+      operationKey: "test-quiz-relative-schedule",
+      quizOptions: {
+        statusMode: "draft",
+        dateMode: "relative_to_session",
+        openAnchor: "session_end",
+        dueAfterDays: 5,
+        dueTimeVn: "23:59",
+        attemptLimit: 2,
+      },
+      mappings: [
+        { targetSessionId: 168, sources: [{ sourceSessionId: 88, resources: { quizzes: { enabled: true } } }] },
+      ],
+    },
+  });
+  const q168 = (await db.query("SELECT * FROM quizzes WHERE class_session_id = 168")).rows[0];
+  assert.equal(q168.status, "DRAFT");
+  assert.equal(Number(q168.attempt_limit), 2);
+  assert.equal(new Date(q168.available_from).toISOString(), "2026-12-08T15:00:00.000Z"); // session_end of 168
+  assert.equal(new Date(q168.due_date).toISOString(), "2026-12-13T16:59:00.000Z"); // Dec 13 23:59 +07:00
+
+  // DRAFT quizzes send ZERO notifications/emails
+  const draftNotify = await deliverReusedContentNotifications(db, {
+    targetClassId: 9,
+    jobId: relRes.jobId,
+    actorId: 1,
+    createdQuizzes: relRes._createdQuizzes,
+    createdAssignments: [],
+    quizOptions: relRes._quizOptions,
+    broadcastToClassFn: async () => { throw new Error("Should not notify for DRAFT"); },
+    notificationEmailSenderFn: async () => { throw new Error("Should not email teacher for DRAFT"); },
+  });
+  assert.equal(draftNotify.publishedQuizCount, 0);
 });

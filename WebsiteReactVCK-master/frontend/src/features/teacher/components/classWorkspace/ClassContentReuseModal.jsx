@@ -29,11 +29,13 @@ import {
   undoClassContentReuseJob,
 } from "../../../api/lmsClient";
 import SourceSessionResourcePicker from "./SourceSessionResourcePicker";
+import QuizReuseSettingsPanel from "./QuizReuseSettingsPanel";
 import {
   LAST_SOURCE_CLASS_STORAGE_KEY,
   RESOURCE_META,
   RESOURCE_PRESETS,
   buildReusePayload,
+  createDefaultQuizConfig,
   createDefaultResourceFlags,
   createSourceResourceState,
   formatShortDate,
@@ -63,8 +65,8 @@ export default function ClassContentReuseModal({
   const [selectedSourceClassId, setSelectedSourceClassId] = useState("");
   const [defaultFlags, setDefaultFlags] = useState(createDefaultResourceFlags);
   const [conflictPolicy, setConflictPolicy] = useState("append_skip_duplicates");
-  const [quizStatusMode, setQuizStatusMode] = useState("draft");
-  const [quizDateMode, setQuizDateMode] = useState("clear");
+  const [quizConfig, setQuizConfig] = useState(() => createDefaultQuizConfig({ singleSession: false }));
+  const [quizOverrides, setQuizOverrides] = useState({});
   const [syncChapters, setSyncChapters] = useState(false);
 
   // Step 2: Blueprint & Mapping Matrix
@@ -158,6 +160,7 @@ export default function ClassContentReuseModal({
       if (bp) {
         setSyncChapters(Boolean(bp.targetClass?.hasOnlyDefaultChapter));
         setRowMappings(buildRowsFromSuggestions(bp, flagsToUse));
+        setQuizOverrides({});
         if (typeof window !== "undefined") {
           window.sessionStorage?.setItem(LAST_SOURCE_CLASS_STORAGE_KEY, String(srcId));
         }
@@ -333,8 +336,8 @@ export default function ClassContentReuseModal({
       mode,
       conflictPolicy,
       syncChapters,
-      quizStatusMode,
-      quizDateMode,
+      quizConfig,
+      quizOverrides,
       rowMappings,
     });
     if (payload.mappings.length === 0) {
@@ -712,73 +715,35 @@ export default function ClassContentReuseModal({
                   </p>
                 </div>
 
-                {/* Quiz & Conflict Options */}
-                <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-800/50 p-4 space-y-3 text-xs">
-                  <div>
-                    <label className="block font-bold text-slate-700 dark:text-slate-200 mb-1">
-                      Trạng thái Quiz sau khi sao chép
-                    </label>
-                    <select
-                      value={quizStatusMode}
-                      onChange={(e) => setQuizStatusMode(e.target.value)}
-                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-xs font-semibold"
-                    >
-                      <option value="draft">Để Nháp (DRAFT) — Admin rà lại rồi mở (Khuyên dùng)</option>
-                      <option value="keep">Giữ nguyên trạng thái như lớp cũ</option>
-                      <option value="published">Công bố ngay (PUBLISHED)</option>
-                    </select>
-                  </div>
+                {/* Full Quiz Options (Schedule, Attempt Limit, Policies, Student & Teacher Emails) */}
+                <QuizReuseSettingsPanel
+                  quizConfig={quizConfig}
+                  onChangeQuizConfig={setQuizConfig}
+                  conflictPolicy={conflictPolicy}
+                  onChangeConflictPolicy={setConflictPolicy}
+                  studentCount={blueprint?.targetClass?.activeStudentCount}
+                  teacherCount={blueprint?.targetClass?.activeTeacherCount}
+                />
 
+                <label className="flex items-start gap-2.5 rounded-2xl border border-blue-100 bg-blue-50/50 dark:border-blue-900/60 dark:bg-blue-950/30 p-3 cursor-pointer text-xs">
+                  <input
+                    type="checkbox"
+                    checked={syncChapters}
+                    onChange={(e) => setSyncChapters(e.target.checked)}
+                    className="mt-0.5 rounded border-slate-300 text-blue-600"
+                  />
                   <div>
-                    <label className="block font-bold text-slate-700 dark:text-slate-200 mb-1">
-                      Xử lý ngày mở / hạn nộp của Quiz & Bài tập
-                    </label>
-                    <select
-                      value={quizDateMode}
-                      onChange={(e) => setQuizDateMode(e.target.value)}
-                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-xs font-semibold"
-                    >
-                      <option value="clear">Xóa hạn nộp cũ (không bị quá hạn — Khuyên dùng)</option>
-                      <option value="shift_by_session">Tự động dịch hạn tương ứng theo ngày buổi học mới</option>
-                      <option value="keep">Giữ nguyên ngày giờ cũ</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block font-bold text-slate-700 dark:text-slate-200 mb-1">
-                      Nếu buổi đích đã có sẵn học liệu
-                    </label>
-                    <select
-                      value={conflictPolicy}
-                      onChange={(e) => setConflictPolicy(e.target.value)}
-                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-xs font-semibold"
-                    >
-                      <option value="append_skip_duplicates">Bổ sung & tự bỏ qua mục trùng (An toàn nhất)</option>
-                      <option value="append_all">Bổ sung tất cả (kể cả trùng tên)</option>
-                      <option value="replace_selected_types">Thay thế các loại đã chọn ở buổi đích</option>
-                    </select>
-                  </div>
-
-                  <label className="flex items-start gap-2.5 rounded-xl border border-blue-100 bg-blue-50/50 dark:border-blue-900/60 dark:bg-blue-950/30 p-2.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={syncChapters}
-                      onChange={(e) => setSyncChapters(e.target.checked)}
-                      className="mt-0.5 rounded border-slate-300 text-blue-600"
-                    />
-                    <div>
-                      <div className="font-bold text-[#102f63] dark:text-sky-200 flex items-center gap-1.5">
-                        <span>Tự động chia Chương (class_chapters) theo lớp nguồn</span>
-                        {blueprint?.targetClass?.hasOnlyDefaultChapter && (
-                          <span className="rounded-md bg-blue-600 px-1.5 py-0.5 text-[10px] text-white">Gợi ý</span>
-                        )}
-                      </div>
-                      <p className="text-[11px] text-slate-600 dark:text-slate-400">
-                        Tạo các chương tương ứng và tự gán buổi lớp mới vào chương thay vì gom chung 1 mục.
-                      </p>
+                    <div className="font-bold text-[#102f63] dark:text-sky-200 flex items-center gap-1.5">
+                      <span>Tự động chia Chương (class_chapters) theo lớp nguồn</span>
+                      {blueprint?.targetClass?.hasOnlyDefaultChapter && (
+                        <span className="rounded-md bg-blue-600 px-1.5 py-0.5 text-[10px] text-white">Gợi ý</span>
+                      )}
                     </div>
-                  </label>
-                </div>
+                    <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                      Tạo các chương tương ứng và tự gán buổi lớp mới vào chương thay vì gom chung 1 mục.
+                    </p>
+                  </div>
+                </label>
               </div>
             </div>
           )}
@@ -1051,6 +1016,8 @@ export default function ClassContentReuseModal({
                                         sourceSession={srcObj}
                                         resources={s.resources}
                                         onChangeResources={(nextRes) => updateRowSourceResources(row.targetSessionId, s.sourceSessionId, nextRes)}
+                                        quizOverrides={quizOverrides}
+                                        onChangeQuizOverride={(quizId, nextOv) => setQuizOverrides((prev) => ({ ...prev, [String(quizId)]: nextOv }))}
                                         compact
                                       />
                                     </div>
@@ -1106,6 +1073,11 @@ export default function ClassContentReuseModal({
                     {(executeResult.summary?.chapters?.create || 0) > 0 && (
                       <span className="rounded-xl bg-white dark:bg-slate-800 px-3 py-1.5 text-slate-700 dark:text-slate-200 shadow-2xs">
                         +{executeResult.summary.chapters.create} Chương mới
+                      </span>
+                    )}
+                    {executeResult.notifications?.publishedQuizCount > 0 && (
+                      <span className="rounded-xl bg-white dark:bg-slate-800 px-3 py-1.5 text-emerald-700 dark:text-emerald-300 shadow-2xs">
+                        Thông báo/Email: {executeResult.notifications.studentEmailCount} mail HV · {executeResult.notifications.teacherEmailCount} mail GV
                       </span>
                     )}
                   </div>
@@ -1174,29 +1146,58 @@ export default function ClassContentReuseModal({
                     ))}
                   </div>
 
+                  {/* Estimated Email & Notification Banner */}
+                  {previewData.estimatedNotifications?.publishedQuizzes > 0 && (
+                    <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 dark:border-emerald-800 dark:bg-emerald-950/30 p-3.5 text-xs text-emerald-900 dark:text-emerald-200 flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <strong>Công bố {previewData.estimatedNotifications.publishedQuizzes} Quiz:</strong>{" "}
+                        {previewData.estimatedNotifications.willNotifyStudents
+                          ? `Sẽ gửi thông báo & email tới ${previewData.estimatedNotifications.studentCount} học viên`
+                          : "Không gửi email học viên"}{" "}
+                        ·{" "}
+                        {previewData.estimatedNotifications.willNotifyTeachers
+                          ? `Gửi xác nhận tới ${previewData.estimatedNotifications.teacherCount} giảng viên`
+                          : "Không gửi email giảng viên"}
+                      </div>
+                    </div>
+                  )}
+
                   {/* Per-session Preview Table */}
                   <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800">
                     <table className="w-full text-left text-xs">
                       <thead className="bg-slate-50 dark:bg-slate-800/80 text-[11px] font-extrabold text-slate-600 dark:text-slate-300">
                         <tr>
                           <th className="px-3.5 py-2.5">Buổi đích</th>
-                          <th className="px-2.5 py-2.5 text-center">Quiz</th>
+                          <th className="px-2.5 py-2.5">Quiz (Trạng thái · Lượt · Lịch đóng)</th>
                           <th className="px-2.5 py-2.5 text-center">Slide</th>
                           <th className="px-2.5 py-2.5 text-center">Từ vựng</th>
                           <th className="px-2.5 py-2.5 text-center">Công thức</th>
-                          <th className="px-2.5 py-2.5 text-center">Bài tập</th>
                           <th className="px-2.5 py-2.5">Chương gán</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                         {previewData.sessions.map((s) => (
-                          <tr key={s.targetSessionId} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                          <tr key={s.targetSessionId} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 align-top">
                             <td className="px-3.5 py-2 font-bold text-[#102f63] dark:text-white">{s.targetSessionTitle}</td>
-                            <td className="px-2.5 py-2 text-center font-semibold">{s.quizzes.create > 0 ? `+${s.quizzes.create}` : "—"}</td>
+                            <td className="px-2.5 py-2">
+                              {s.quizzes.items?.length > 0 ? (
+                                <div className="space-y-1">
+                                  {s.quizzes.items.map((qi, idx) => (
+                                    <div key={idx} className="text-[11px]">
+                                      <span className="font-bold text-violet-700 dark:text-violet-300">{qi.title}</span>
+                                      <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                                        {qi.status} · {qi.attemptLimit} lượt · {qi.durationMinutes}p · Hạn: {qi.dueDate || qi.availableUntil ? formatShortDate(qi.dueDate || qi.availableUntil) : "Không đặt"}
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
+                              ) : (
+                                <span className="text-slate-400">—</span>
+                              )}
+                            </td>
                             <td className="px-2.5 py-2 text-center font-semibold">{s.files.create > 0 ? `+${s.files.create}` : "—"}</td>
                             <td className="px-2.5 py-2 text-center font-semibold">{s.vocabularies.create > 0 ? `+${s.vocabularies.create}` : "—"}</td>
                             <td className="px-2.5 py-2 text-center font-semibold">{s.formulas.create > 0 ? `+${s.formulas.create}` : "—"}</td>
-                            <td className="px-2.5 py-2 text-center font-semibold">{s.assignments.create > 0 ? `+${s.assignments.create}` : "—"}</td>
                             <td className="px-2.5 py-2 text-[11px] text-slate-500 dark:text-slate-400">{s.chapterTitle || "Giữ nguyên"}</td>
                           </tr>
                         ))}
@@ -1225,7 +1226,7 @@ export default function ClassContentReuseModal({
               )}
               {step === 3 && previewData && (
                 <span>
-                  Chế độ: <strong>{conflictPolicy === "append_skip_duplicates" ? "Bổ sung & bỏ qua trùng" : conflictPolicy === "append_all" ? "Bổ sung tất cả" : "Thay thế loại đã chọn"}</strong> · Quiz: <strong>{quizStatusMode.toUpperCase()}</strong>
+                  Chế độ: <strong>{conflictPolicy === "append_skip_duplicates" ? "Bổ sung & bỏ qua trùng" : conflictPolicy === "append_all" ? "Bổ sung tất cả" : "Thay thế loại đã chọn"}</strong> · Quiz: <strong>{quizConfig.statusMode.toUpperCase()}</strong>{quizConfig.attemptLimit ? ` (${quizConfig.attemptLimit} lượt)` : ""}
                 </span>
               )}
             </div>
