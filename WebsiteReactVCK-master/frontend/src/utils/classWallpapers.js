@@ -108,18 +108,18 @@ export const CSCA_WALLPAPERS = [
 // Subject / course / class cover cards continue using CSCA_WALLPAPERS via getClassCoverImage().
 export const LMS_WALLPAPERS = [
   {
-    id: "moly-campus-01",
-    title: "Khuôn Viên Đại Học Ven Biển",
-    subtitle: "Hoàng hôn rực rỡ nhìn từ trên cao",
-    url: "https://res.cloudinary.com/dvrgrmais/image/upload/v1791447868/moly-ecosystem-showcase/2026-10-08/campus/campus-01.jpg",
-    cloudinaryUrl: "https://res.cloudinary.com/dvrgrmais/image/upload/v1791447868/moly-ecosystem-showcase/2026-10-08/campus/campus-01.jpg",
-  },
-  {
     id: "moly-campus-05",
     title: "Đại Học Vũ Hán · Hoàng Hôn",
     subtitle: "Mái ngói xanh cổ kính & mùa hoa anh đào",
     url: "https://res.cloudinary.com/dvrgrmais/image/upload/v1791447871/moly-ecosystem-showcase/2026-10-08/campus/campus-05.jpg",
     cloudinaryUrl: "https://res.cloudinary.com/dvrgrmais/image/upload/v1791447871/moly-ecosystem-showcase/2026-10-08/campus/campus-05.jpg",
+  },
+  {
+    id: "moly-campus-01",
+    title: "Khuôn Viên Đại Học Ven Biển",
+    subtitle: "Hoàng hôn rực rỡ nhìn từ trên cao",
+    url: "https://res.cloudinary.com/dvrgrmais/image/upload/v1791447868/moly-ecosystem-showcase/2026-10-08/campus/campus-01.jpg",
+    cloudinaryUrl: "https://res.cloudinary.com/dvrgrmais/image/upload/v1791447868/moly-ecosystem-showcase/2026-10-08/campus/campus-01.jpg",
   },
   {
     id: "moly-campus-14",
@@ -151,8 +151,15 @@ export const LMS_WALLPAPERS = [
   },
 ];
 
+export const LMS_WALLPAPER_STORAGE_KEY = "csca_lms_wallpaper";
+export const LMS_WALLPAPER_USER_SELECTED_KEY = "csca_lms_wallpaper_user_selected";
+
 export const DEFAULT_LMS_WALLPAPER = LMS_WALLPAPERS[0].url;
-export const DARK_LMS_WALLPAPER_PREVIEW = LMS_WALLPAPERS[1].url;
+export const DARK_LMS_WALLPAPER_PREVIEW = LMS_WALLPAPERS[0].url;
+
+const PREVIOUS_AUTO_DEFAULT_WALLPAPERS = new Set([
+  "https://res.cloudinary.com/dvrgrmais/image/upload/v1791447868/moly-ecosystem-showcase/2026-10-08/campus/campus-01.jpg",
+]);
 
 const RETIRED_LMS_WALLPAPERS = new Set([
   "/wallpapers/morning-mist-campus.webp",
@@ -160,17 +167,36 @@ const RETIRED_LMS_WALLPAPERS = new Set([
   ...CSCA_WALLPAPERS.flatMap((w) => [w.url, w.cloudinaryUrl].filter(Boolean)),
 ]);
 
-export function normalizeLmsWallpaper(value) {
+export function normalizeLmsWallpaper(value, { userSelected } = {}) {
   const wallpaper = typeof value === "string" ? value.trim() : "";
+  const isUserSelected = typeof userSelected === "boolean"
+    ? userSelected
+    : (typeof window !== "undefined" && window.localStorage?.getItem(LMS_WALLPAPER_USER_SELECTED_KEY) === "true");
   if (
     !wallpaper ||
     RETIRED_LMS_WALLPAPERS.has(wallpaper) ||
     wallpaper.startsWith("/wallpapers/") ||
-    wallpaper.includes("/csca/wallpapers/")
+    wallpaper.includes("/csca/wallpapers/") ||
+    (!isUserSelected && PREVIOUS_AUTO_DEFAULT_WALLPAPERS.has(wallpaper))
   ) {
     return DEFAULT_LMS_WALLPAPER;
   }
   return wallpaper;
+}
+
+export function saveUserLmsWallpaper(url) {
+  const next = normalizeLmsWallpaper(url, { userSelected: true });
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(LMS_WALLPAPER_STORAGE_KEY, next);
+      window.localStorage.setItem(LMS_WALLPAPER_USER_SELECTED_KEY, "true");
+      document.documentElement.style.setProperty("--csca-loading-wallpaper", `url("${next.replace(/["\\]/g, "")}")`);
+    } catch {
+      // ignore storage errors
+    }
+    window.dispatchEvent(new CustomEvent("csca_wallpaper_changed", { detail: next }));
+  }
+  return next;
 }
 
 /**

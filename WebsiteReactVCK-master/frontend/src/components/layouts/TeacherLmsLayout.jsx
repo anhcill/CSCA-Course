@@ -34,7 +34,7 @@ import { useTheme } from '../../context/ThemeContext';
 import useLogout from '../../hooks/useLogout';
 import { getAvatarUrl, handleAvatarError } from '../../utils/avatar';
 import { PermissionDeniedState } from '../common/StateView';
-import { DEFAULT_LMS_WALLPAPER, LMS_WALLPAPERS, normalizeLmsWallpaper } from '../../utils/classWallpapers';
+import { DEFAULT_LMS_WALLPAPER, LMS_WALLPAPERS, normalizeLmsWallpaper, saveUserLmsWallpaper } from '../../utils/classWallpapers';
 import { fetchMyLmsPermissions } from '../../features/api/lmsClient';
 
 const TEACHER_NAV = [
@@ -437,8 +437,7 @@ export default function TeacherLmsLayout({ children }) {
     const nextIndex = (currentIndex + 1) % LMS_WALLPAPERS.length;
     const nextWp = LMS_WALLPAPERS[nextIndex].cloudinaryUrl || LMS_WALLPAPERS[nextIndex].url;
     setCurrentWallpaper(nextWp);
-    localStorage.setItem('csca_lms_wallpaper', nextWp);
-    window.dispatchEvent(new CustomEvent('csca_wallpaper_changed', { detail: nextWp }));
+    saveUserLmsWallpaper(nextWp);
   };
 
   useEffect(() => { setMobileOpen(false); }, [location.pathname]);

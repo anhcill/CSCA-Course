@@ -32,7 +32,7 @@ import { useAuthContext } from "../../context/AuthContext";
 import { useTheme } from "../../context/ThemeContext";
 import useLogout from "../../hooks/useLogout";
 import { getAvatarUrl, handleAvatarError } from "../../utils/avatar";
-import { DEFAULT_LMS_WALLPAPER, LMS_WALLPAPERS, normalizeLmsWallpaper } from "../../utils/classWallpapers";
+import { DEFAULT_LMS_WALLPAPER, LMS_WALLPAPERS, normalizeLmsWallpaper, saveUserLmsWallpaper } from "../../utils/classWallpapers";
 
 const STUDENT_NAV = [
   { label: "Tổng quan", path: "/lms/dashboard", icon: LayoutDashboard, end: true },
@@ -418,8 +418,7 @@ export default function StudentLmsLayout({ children }) {
     const nextIndex = (currentIndex + 1) % LMS_WALLPAPERS.length;
     const nextWp = LMS_WALLPAPERS[nextIndex].cloudinaryUrl || LMS_WALLPAPERS[nextIndex].url;
     setCurrentWallpaper(nextWp);
-    localStorage.setItem("csca_lms_wallpaper", nextWp);
-    window.dispatchEvent(new CustomEvent("csca_wallpaper_changed", { detail: nextWp }));
+    saveUserLmsWallpaper(nextWp);
   };
 
   useEffect(() => setMobileOpen(false), [location.pathname]);

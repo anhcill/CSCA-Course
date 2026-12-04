@@ -16,27 +16,39 @@
     <script>
       (() => {
         try {
-          const savedTheme = localStorage.getItem("darkMode");
-          const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
-          if (savedTheme === "true" || (savedTheme === null && prefersDark)) {
-            document.documentElement.classList.add("dark");
+          const pathname = window.location.pathname || "/";
+          const isLms =
+            pathname === "/lms" ||
+            pathname.startsWith("/lms/") ||
+            pathname === "/admin" ||
+            pathname.startsWith("/admin/") ||
+            pathname.startsWith("/video-courses/");
+          if (isLms) {
+            const savedLmsTheme = localStorage.getItem("csca_lms_dark_mode");
+            const useDark = savedLmsTheme === null ? true : savedLmsTheme === "true";
+            document.documentElement.classList.toggle("dark", useDark);
           } else {
-            document.documentElement.classList.remove("dark");
+            const savedTheme = localStorage.getItem("darkMode");
+            const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+            document.documentElement.classList.toggle("dark", savedTheme === "true" || (savedTheme === null && prefersDark));
           }
         } catch {}
       })();
     </script>
     <script>
       (() => {
-        const fallback = "https://res.cloudinary.com/dvrgrmais/image/upload/v1791447868/moly-ecosystem-showcase/2026-10-08/campus/campus-01.jpg";
-        const isRetired = (value) =>
+        const fallback = "https://res.cloudinary.com/dvrgrmais/image/upload/v1791447871/moly-ecosystem-showcase/2026-10-08/campus/campus-05.jpg";
+        const previousAutoDefault = "https://res.cloudinary.com/dvrgrmais/image/upload/v1791447868/moly-ecosystem-showcase/2026-10-08/campus/campus-01.jpg";
+        const isRetired = (value, userSelected) =>
           !value ||
           value === "/student-campus-spring.webp" ||
           value.startsWith("/wallpapers/") ||
-          value.includes("/csca/wallpapers/");
+          value.includes("/csca/wallpapers/") ||
+          (!userSelected && value === previousAutoDefault);
         try {
           const saved = localStorage.getItem("csca_lms_wallpaper");
-          const wallpaper = !isRetired(saved) ? saved : fallback;
+          const userSelected = localStorage.getItem("csca_lms_wallpaper_user_selected") === "true";
+          const wallpaper = !isRetired(saved, userSelected) ? saved : fallback;
           if (wallpaper !== saved) localStorage.setItem("csca_lms_wallpaper", wallpaper);
           document.documentElement.style.setProperty("--csca-loading-wallpaper", `url("${wallpaper.replace(/["\\]/g, "")}")`);
         } catch {

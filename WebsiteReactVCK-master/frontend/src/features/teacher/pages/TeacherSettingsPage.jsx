@@ -50,6 +50,7 @@ import {
   LMS_WALLPAPERS,
   getClassCoverImage,
   normalizeLmsWallpaper,
+  saveUserLmsWallpaper,
 } from "../../../utils/classWallpapers";
 
 const DEFAULT_WALLPAPERS = LMS_WALLPAPERS;
@@ -247,12 +248,12 @@ export default function TeacherSettingsPage() {
   const handleSelectTheme = (themeKey) => {
     if (themeKey === "dark") {
       if (!isDarkMode) toggleTheme();
-      toast.success("Đã bật Chế độ Tối (Dark mode)");
+      toast.success("Đã bật Chế độ Tối (Mặc định LMS)");
       return;
     }
     if (themeKey === "light") {
       if (isDarkMode) toggleTheme();
-      toast.success("Đã sử dụng Giao diện Sáng mặc định");
+      toast.success("Đã bật Giao diện Sáng");
       return;
     }
     if (themeKey === "system") {
@@ -286,8 +287,7 @@ export default function TeacherSettingsPage() {
 
   const handleSelectWallpaper = (wp) => {
     setCurrentWallpaper(wp.url);
-    localStorage.setItem("csca_lms_wallpaper", wp.url);
-    window.dispatchEvent(new CustomEvent("csca_wallpaper_changed", { detail: wp.url }));
+    saveUserLmsWallpaper(wp.url);
     toast.success(`Đã đổi hình nền: ${wp.title}`);
   };
 
@@ -1107,7 +1107,7 @@ export default function TeacherSettingsPage() {
                   <Sun className="h-4 w-4 text-amber-500" />
                   <div>
                     <p className="text-xs font-bold text-slate-900 dark:text-white">Sáng</p>
-                    <p className="text-[10px] text-slate-500 dark:text-slate-400">Mặc định hệ thống</p>
+                    <p className="text-[10px] text-slate-500 dark:text-slate-400">Nền Đại học Vũ Hán</p>
                   </div>
                 </div>
               </div>
@@ -1137,7 +1137,7 @@ export default function TeacherSettingsPage() {
                   <Moon className="h-4 w-4 text-indigo-400" />
                   <div>
                     <p className="text-xs font-bold text-slate-900 dark:text-white">Tối</p>
-                    <p className="text-[10px] text-slate-500 dark:text-slate-400">Dễ nhìn ban đêm</p>
+                    <p className="text-[10px] text-slate-500 dark:text-slate-400">Mặc định LMS · Dễ nhìn</p>
                   </div>
                 </div>
               </div>
