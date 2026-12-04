@@ -7,7 +7,10 @@ import requirePermission from "../middleware/requirePermission.js";
 import { recordAuditEvent } from "../services/audit.service.js";
 import { assertGradebookOpen } from "../services/lmsWorkflow.service.js";
 import { broadcastToClass } from "../services/notification.service.js";
-import { notifyHomeworkQuizPublished } from "../services/assignmentDeadlineNotification.service.js";
+import {
+  notifyHomeworkQuizPublished,
+  notifyTeachersQuizPublished,
+} from "../services/assignmentDeadlineNotification.service.js";
 import {
   QuizAuthoringValidationError,
   flattenQuizAuthoringItems,
@@ -475,6 +478,7 @@ export const createQuizAuthoringRouter = ({
   ocrExtractor = extractQuizImageOcrText,
   ocrRateLimiter = createQuizOcrRateLimiter(),
   homeworkQuizNotifier = notifyHomeworkQuizPublished,
+  teacherQuizNotifier = notifyTeachersQuizPublished,
 } = {}) => {
   const router = express.Router();
   const secured = [...authMiddlewares, authoringEnabled];
@@ -559,6 +563,14 @@ export const createQuizAuthoringRouter = ({
             actorId: req.user.id,
             db,
           }).catch((error) => console.error("Homework quiz email notification warning:", error.message));
+        }
+
+        if (typeof teacherQuizNotifier === "function") {
+          await teacherQuizNotifier({
+            quizId: result.rows[0].id,
+            actorId: req.user.id,
+            db,
+          }).catch((error) => console.error("Teacher quiz email notification warning:", error.message));
         }
       }
 
@@ -701,6 +713,14 @@ export const createQuizAuthoringRouter = ({
             actorId: req.user.id,
             db,
           }).catch((error) => console.error("Homework quiz email notification warning:", error.message));
+        }
+
+        if (typeof teacherQuizNotifier === "function") {
+          await teacherQuizNotifier({
+            quizId,
+            actorId: req.user.id,
+            db,
+          }).catch((error) => console.error("Teacher quiz email notification warning:", error.message));
         }
       }
       return res.json({ success: true, data: serializeQuiz(published), message: "Đã xuất bản đề" });

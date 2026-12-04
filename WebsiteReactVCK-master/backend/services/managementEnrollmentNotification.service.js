@@ -1,15 +1,18 @@
 import { query } from "../db/connect.js";
 import {
+  getEffectiveFrontendUrl,
+  isDeliverableEmail,
+  isRealDeliverySuccess,
   sendClassEnrollmentApprovedEmail,
   sendCourseEnrollmentEmail,
 } from "./brevoEmail.service.js";
 
-const SYNTHETIC_EMAIL_SUFFIXES = [".invalid", ".local", ".internal"];
+export { isDeliverableEmail };
 
-export const isDeliverableEmail = (rawEmail) => {
-  const normalized = String(rawEmail || "").trim().toLowerCase();
-  if (!normalized || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)) return false;
-  return !SYNTHETIC_EMAIL_SUFFIXES.some((suffix) => normalized.endsWith(suffix));
+const resolveGrantTriggerSource = (grantSource) => {
+  if (grantSource === "moly_purchase") return "moly_webhook";
+  if (grantSource === "internal_entitlement") return "management_sync";
+  return "web";
 };
 
 export const notifyApprovedManagementEnrollment = async ({
@@ -19,8 +22,12 @@ export const notifyApprovedManagementEnrollment = async ({
   frontendUrl = process.env.FRONTEND_URL || "http://localhost:5173",
 }) => {
   const result = await db.query(
-    `SELECT ce.id, ce.status, ce.management_approval_status, ce.learning_mode,
-            u.email, COALESCE(NULLIF(sp.full_name, ''), u.username, u.email) AS student_name,
+    `SELECT ce.id, ce.user_id, ce.status, ce.management_approval_status, ce.learning_mode,
+            u.email,
+            COALESCE(u.is_locked, FALSE) AS is_locked,
+            COALESCE(u.is_internal_test_account, FALSE) AS is_internal_test_account,
+            COALESCE(ce.is_internal_test, FALSE) AS ce_is_internal_test,
+            COALESCE(NULLIF(sp.full_name, ''), u.username, u.email) AS student_name,
             lc.id AS class_id,
             COALESCE(record_alias.title, lc.title, c.title, c.name) AS class_title,
             COALESCE(ce.course_id, record_alias.course_id, lc.course_id) AS course_id,
@@ -73,11 +80,14 @@ export const notifyApprovedManagementEnrollment = async ({
   if (!membership
       || membership.management_approval_status !== "approved"
       || membership.status !== "active"
+      || membership.is_locked
+      || membership.is_internal_test_account
+      || membership.ce_is_internal_test
       || !isDeliverableEmail(membership.email)) {
     return { sent: false, reason: "not_active_or_missing_email" };
   }
 
-  const baseUrl = String(frontendUrl).replace(/\/$/, "");
+  const baseUrl = getEffectiveFrontendUrl(frontendUrl);
   const isRecording = String(membership.learning_mode || "").toLowerCase() === "recording";
   const isIndependentRecord = isRecording
     && String(membership.recording_profile_mode || "").toUpperCase() === "INDEPENDENT";
@@ -98,9 +108,28 @@ export const notifyApprovedManagementEnrollment = async ({
     learningMode: membership.learning_mode || "live",
     ...(isIndependentRecord ? { isIndependentRecord: true } : {}),
   };
-  const delivery = await emailSender(emailPayload);
-  if (!delivery?.success) {
-    throw new Error(delivery?.error || "Nhà cung cấp email từ chối gửi thư xác nhận ghi danh");
+  const delivery = await emailSender(emailPayload, {
+    category: "enrollment",
+    eventType: "class.membership_approved",
+    triggerSource: "web",
+    recipientUserId: membership.user_id || null,
+    recipientRole: "student",
+    liveClassId: membership.class_id || null,
+    classTitle: membership.class_title || null,
+    courseId: membership.course_id || null,
+    courseTitle: membership.course_title || null,
+    entityType: "class_enrollment",
+    entityId: membership.id,
+    entityTitle: membership.class_title || membership.course_title || null,
+    actionUrl: classUrl,
+    reasonLabel: "Admin duyệt ghi danh học viên vào lớp học",
+  });
+  if (!isRealDeliverySuccess(delivery)) {
+    throw new Error(
+      delivery?.mock
+        ? "Nhà cung cấp email đang ở chế độ mock"
+        : delivery?.error || "Nhà cung cấp email từ chối gửi thư xác nhận ghi danh",
+    );
   }
   return { sent: true, messageId: delivery.messageId || null, membership };
 };
@@ -228,8 +257,9 @@ export const notifyCourseAccessGranted = async ({
     recordProfile = profileRes.rows[0] || null;
   }
 
-  const baseUrl = String(frontendUrl).replace(/\/$/, "");
+  const baseUrl = getEffectiveFrontendUrl(frontendUrl);
   const isRecording = normalizedMode === "recording" || (!liveClass && Boolean(recordProfile));
+  const triggerSource = resolveGrantTriggerSource(grantSource);
 
   if (isRecording) {
     const isIndependentRecord = String(recordProfile?.mode || "").toUpperCase() === "INDEPENDENT";
@@ -241,19 +271,45 @@ export const notifyCourseAccessGranted = async ({
       || recordProfile?.source_instructor_name
       || course.author_name
       || null;
-    const delivery = await emailSender({
-      email: learner.email,
-      username: learner.student_name,
-      className,
-      courseName: course.course_title,
-      instructorName,
-      classUrl,
-      learningMode: "recording",
-      isIndependentRecord,
-      grantSource,
-    });
-    if (!delivery?.success) {
-      throw new Error(delivery?.error || "Nhà cung cấp email từ chối gửi thư xác nhận mở khóa học Record");
+    const delivery = await emailSender(
+      {
+        email: learner.email,
+        username: learner.student_name,
+        className,
+        courseName: course.course_title,
+        instructorName,
+        classUrl,
+        learningMode: "recording",
+        isIndependentRecord,
+        grantSource,
+      },
+      {
+        category: "enrollment",
+        eventType: isIndependentRecord ? "course.record_granted" : "class.record_granted",
+        triggerSource,
+        recipientUserId: learner.id,
+        recipientRole: "student",
+        liveClassId: liveClass?.id || null,
+        classTitle: className,
+        courseId: course.id,
+        courseTitle: course.course_title,
+        entityType: "course",
+        entityId: course.id,
+        entityTitle: className,
+        actionUrl: classUrl,
+        reasonLabel: grantSource === "moly_purchase"
+          ? "Mở quyền khóa học Record sau thanh toán Moly"
+          : grantSource === "admin_direct"
+            ? "Admin thêm học viên vào lớp Record"
+            : "Đồng bộ mở quyền khóa học Record",
+      },
+    );
+    if (!isRealDeliverySuccess(delivery)) {
+      throw new Error(
+        delivery?.mock
+          ? "Nhà cung cấp email đang ở chế độ mock"
+          : delivery?.error || "Nhà cung cấp email từ chối gửi thư xác nhận mở khóa học Record",
+      );
     }
     return {
       sent: true,
@@ -265,18 +321,42 @@ export const notifyCourseAccessGranted = async ({
 
   if (liveClass) {
     const classUrl = `${baseUrl}/lms/courses/${course.id}/classes/${liveClass.id}`;
-    const delivery = await emailSender({
-      email: learner.email,
-      username: learner.student_name,
-      className: liveClass.title,
-      courseName: course.course_title,
-      instructorName: liveClass.instructor_name || course.author_name || null,
-      classUrl,
-      learningMode: "live",
-      grantSource,
-    });
-    if (!delivery?.success) {
-      throw new Error(delivery?.error || "Nhà cung cấp email từ chối gửi thư xác nhận thêm vào lớp");
+    const delivery = await emailSender(
+      {
+        email: learner.email,
+        username: learner.student_name,
+        className: liveClass.title,
+        courseName: course.course_title,
+        instructorName: liveClass.instructor_name || course.author_name || null,
+        classUrl,
+        learningMode: "live",
+        grantSource,
+      },
+      {
+        category: "enrollment",
+        eventType: "class.access_granted",
+        triggerSource,
+        recipientUserId: learner.id,
+        recipientRole: "student",
+        liveClassId: liveClass.id,
+        classTitle: liveClass.title,
+        courseId: course.id,
+        courseTitle: course.course_title,
+        entityType: "class_enrollment",
+        entityId: liveClass.id,
+        entityTitle: liveClass.title,
+        actionUrl: classUrl,
+        reasonLabel: grantSource === "admin_direct"
+          ? "Admin thêm học viên trực tiếp vào lớp học"
+          : "Mở quyền truy cập lớp học trực tiếp",
+      },
+    );
+    if (!isRealDeliverySuccess(delivery)) {
+      throw new Error(
+        delivery?.mock
+          ? "Nhà cung cấp email đang ở chế độ mock"
+          : delivery?.error || "Nhà cung cấp email từ chối gửi thư xác nhận thêm vào lớp",
+      );
     }
     return {
       sent: true,
@@ -287,14 +367,36 @@ export const notifyCourseAccessGranted = async ({
   }
 
   const courseUrl = `${baseUrl}/learning/${encodeURIComponent(course.slug || String(course.id))}`;
-  const delivery = await courseEmailSender({
-    email: learner.email,
-    username: learner.student_name,
-    courseName: course.course_title,
-    courseUrl,
-  });
-  if (!delivery?.success) {
-    throw new Error(delivery?.error || "Nhà cung cấp email từ chối gửi thư xác nhận đăng ký khóa học");
+  const delivery = await courseEmailSender(
+    {
+      email: learner.email,
+      username: learner.student_name,
+      courseName: course.course_title,
+      courseUrl,
+    },
+    {
+      category: "enrollment",
+      eventType: "course.access_granted",
+      triggerSource,
+      recipientUserId: learner.id,
+      recipientRole: "student",
+      courseId: course.id,
+      courseTitle: course.course_title,
+      entityType: "course",
+      entityId: course.id,
+      entityTitle: course.course_title,
+      actionUrl: courseUrl,
+      reasonLabel: grantSource === "moly_purchase"
+        ? "Mở quyền khóa học sau thanh toán Moly"
+        : "Đồng bộ mở quyền truy cập khóa học",
+    },
+  );
+  if (!isRealDeliverySuccess(delivery)) {
+    throw new Error(
+      delivery?.mock
+        ? "Nhà cung cấp email đang ở chế độ mock"
+        : delivery?.error || "Nhà cung cấp email từ chối gửi thư xác nhận đăng ký khóa học",
+    );
   }
   return {
     sent: true,

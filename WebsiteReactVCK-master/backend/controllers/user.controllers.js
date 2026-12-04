@@ -11,6 +11,7 @@ import {
 } from "../utils/googleOAuth.js";
 import { getUserDtoById, toUserDto } from "../utils/userDto.js";
 import {
+  isRealDeliverySuccess,
   sendSignupOtpEmail,
   sendWelcomeEmail,
   sendPasswordResetOtpEmail,
@@ -298,12 +299,22 @@ export const signup = async (req, res) => {
       expiresAt: Date.now() + 5 * 60 * 1000
     });
 
-    // Email delivery is still an infrastructure task. Never log a usable code
-    // unless an operator explicitly enables local-only debugging.
+    // Email delivery is critical for OTP flows: verify actual delivery rather than silently claiming success.
+    let otpDelivery = null;
     try {
-      await sendSignupOtpEmail({ email, username, otpCode });
+      otpDelivery = await sendSignupOtpEmail({ email, username, otpCode });
     } catch (emailErr) {
-      console.error("[SIGNUP EMAIL WARNING]", emailErr.message);
+      console.error("[SIGNUP EMAIL ERROR]", emailErr.message);
+      otpDelivery = { success: false, error: emailErr.message };
+    }
+    if (!isRealDeliverySuccess(otpDelivery)) {
+      console.error("[SIGNUP EMAIL FAILED]", otpDelivery?.mock ? "mock mode in production" : otpDelivery?.error || "unknown error");
+      global.pendingRegistrations.delete(email);
+      await query("DELETE FROM user_otps WHERE email = $1 AND purpose = 'signup'", [email]).catch(() => {});
+      return res.status(503).json({
+        success: false,
+        message: "Không thể gửi email mã xác thực lúc này. Vui lòng kiểm tra lại địa chỉ email hoặc thử lại sau ít phút.",
+      });
     }
     if (process.env.NODE_ENV !== "production") {
       console.log(`[AUTH_DEV_OTP] Signup OTP for ${email}: ${otpCode}`);
@@ -355,9 +366,10 @@ export const completeSignup = async (req, res) => {
     }
 
     // Tạo user trong PostgreSQL
-    await query(
+    const insertedUser = await query(
       `INSERT INTO users (username, email, password_hash, gender, avatar_url, email_verified)
-       VALUES ($1, $2, $3, $4, $5, TRUE)`,
+       VALUES ($1, $2, $3, $4, $5, TRUE)
+       RETURNING id`,
       [pendingData.username, pendingData.email, pendingData.hashedPassword,
        pendingData.gender, pendingData.avatarUrl]
     );
@@ -368,10 +380,16 @@ export const completeSignup = async (req, res) => {
     // Xóa pending data
     global.pendingRegistrations.delete(email);
 
-    sendWelcomeEmail({
-      email: pendingData.email,
-      username: pendingData.username,
-    }).catch((err) => console.error("[WELCOME EMAIL WARNING]", err.message));
+    sendWelcomeEmail(
+      {
+        email: pendingData.email,
+        username: pendingData.username,
+      },
+      {
+        recipientUserId: insertedUser.rows[0]?.id || null,
+        recipientRole: "student",
+      },
+    ).catch((err) => console.error("[WELCOME EMAIL WARNING]", err.message));
 
     return res.status(201).json({
       success: true,
@@ -924,7 +942,7 @@ export const requestPasswordReset = async (req, res) => {
       return res.status(400).json({ success: false, message: "Vui lòng nhập email" });
     }
 
-    const { rows } = await query('SELECT id FROM users WHERE email = $1', [email]);
+    const { rows } = await query('SELECT id, role FROM users WHERE email = $1', [email]);
     if (rows.length > 0) {
       const resetCode = crypto.randomInt(100000, 1000000).toString();
       await query('DELETE FROM password_resets WHERE email = $1', [email]);
@@ -933,10 +951,26 @@ export const requestPasswordReset = async (req, res) => {
          VALUES ($1, $2, NOW() + INTERVAL '5 minutes')`,
         [email, resetCode]
       );
+      let resetDelivery = null;
       try {
-        await sendPasswordResetOtpEmail({ email, resetCode });
+        resetDelivery = await sendPasswordResetOtpEmail(
+          { email, resetCode },
+          {
+            recipientUserId: rows[0].id,
+            recipientRole: rows[0].role === "admin" ? "admin" : rows[0].role === "creator" ? "teacher" : "student",
+          },
+        );
       } catch (emailErr) {
-        console.error("[PASSWORD RESET EMAIL WARNING]", emailErr.message);
+        console.error("[PASSWORD RESET EMAIL ERROR]", emailErr.message);
+        resetDelivery = { success: false, error: emailErr.message };
+      }
+      if (!isRealDeliverySuccess(resetDelivery)) {
+        console.error("[PASSWORD RESET EMAIL FAILED]", resetDelivery?.mock ? "mock mode in production" : resetDelivery?.error || "unknown error");
+        await query("DELETE FROM password_resets WHERE email = $1", [email]).catch(() => {});
+        return res.status(503).json({
+          success: false,
+          message: "Không thể gửi email đặt lại mật khẩu lúc này. Vui lòng thử lại sau ít phút.",
+        });
       }
       if (process.env.NODE_ENV !== "production") {
         console.log(`[AUTH_DEV_OTP] Password reset code for ${email}: ${resetCode}`);
@@ -967,6 +1001,7 @@ export const resetPassword = async (req, res) => {
       return res.status(400).json({ success: false, message: "Thiếu thông tin" });
     }
 
+    let updatedUser = null;
     const client = await getClient();
     try {
       await client.query("BEGIN");
@@ -984,13 +1019,14 @@ export const resetPassword = async (req, res) => {
       const salt = await bcrypt.genSalt(10);
       const hashedPassword = await bcrypt.hash(newPassword, salt);
       const userResult = await client.query(
-        'UPDATE users SET password_hash = $1 WHERE email = $2 RETURNING id',
+        'UPDATE users SET password_hash = $1 WHERE email = $2 RETURNING id, username, role',
         [hashedPassword, email],
       );
       if (userResult.rows.length === 0) {
         await client.query("ROLLBACK");
         return res.status(400).json({ success: false, message: "Mã xác thực không hợp lệ hoặc đã hết hạn" });
       }
+      updatedUser = userResult.rows[0];
       const usedResult = await client.query(
         'UPDATE password_resets SET used = TRUE WHERE id = $1 AND used = FALSE RETURNING id',
         [resetResult.rows[0].id],
@@ -1013,7 +1049,13 @@ export const resetPassword = async (req, res) => {
       client.release();
     }
 
-    sendPasswordChangedNotificationEmail({ email }).catch((err) =>
+    sendPasswordChangedNotificationEmail(
+      { email, username: updatedUser?.username },
+      {
+        recipientUserId: updatedUser?.id || null,
+        recipientRole: updatedUser?.role === "admin" ? "admin" : updatedUser?.role === "creator" ? "teacher" : "student",
+      },
+    ).catch((err) =>
       console.error("[PASSWORD CHANGED EMAIL WARNING]", err.message)
     );
 

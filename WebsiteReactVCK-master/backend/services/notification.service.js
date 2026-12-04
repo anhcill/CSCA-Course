@@ -23,7 +23,7 @@ export const createNotification = async ({
         "SELECT id FROM notifications WHERE user_id = $1 AND dedupe_key = $2",
         [userId, dedupeKey]
       );
-      if (existing.rows.length > 0) return existing.rows[0];
+      if (existing.rows.length > 0) return { ...existing.rows[0], _deduped: true };
     }
 
     const result = await query(

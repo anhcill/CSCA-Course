@@ -28,13 +28,25 @@ const createTestDb = async () => {
     CREATE TABLE users (
       id BIGSERIAL PRIMARY KEY,
       username VARCHAR(100),
+      management_display_name VARCHAR(255),
       email VARCHAR(150),
-      role VARCHAR(32) NOT NULL DEFAULT 'user'
+      role VARCHAR(32) NOT NULL DEFAULT 'user',
+      is_locked BOOLEAN NOT NULL DEFAULT FALSE,
+      is_internal_test_account BOOLEAN NOT NULL DEFAULT FALSE
     );
     CREATE TABLE courses (
       id BIGSERIAL PRIMARY KEY,
       name VARCHAR(255),
-      title VARCHAR(255)
+      title VARCHAR(255),
+      is_management_managed BOOLEAN NOT NULL DEFAULT FALSE
+    );
+    CREATE TABLE lms_access_grants (
+      id BIGSERIAL PRIMARY KEY,
+      user_id BIGINT NOT NULL REFERENCES users(id),
+      course_id BIGINT NOT NULL REFERENCES courses(id),
+      access_status VARCHAR(32) NOT NULL DEFAULT 'active',
+      valid_from TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      valid_until TIMESTAMPTZ
     );
     CREATE TABLE live_classes (
       id BIGSERIAL PRIMARY KEY,
@@ -56,7 +68,8 @@ const createTestDb = async () => {
       id BIGSERIAL PRIMARY KEY,
       live_class_id BIGINT NOT NULL REFERENCES live_classes(id),
       user_id BIGINT NOT NULL REFERENCES users(id),
-      status VARCHAR(32) NOT NULL DEFAULT 'active'
+      status VARCHAR(32) NOT NULL DEFAULT 'active',
+      is_internal_test BOOLEAN NOT NULL DEFAULT FALSE
     );
     CREATE TABLE student_profiles (
       user_id BIGINT PRIMARY KEY REFERENCES users(id),
@@ -999,8 +1012,9 @@ test("quiz custom schedule, relative schedule, attemptLimit/policy overrides, pe
   assert.equal(studentEmails[0].durationMinutes, 60);
   assert.equal(teacherNotifs.length, 2); // teacher_a + teacher_b on class 9
   assert.equal(teacherEmails.length, 2); // ta@moly.vn + tb@moly.vn
-  assert.match(teacherEmails[0].message, /BTVN Tập hợp &amp; BĐT \(Khóa T1\)/);
-  assert.match(teacherEmails[0].message, /Tối đa 4 lượt/);
+  assert.match(teacherEmails[0].message, /BTVN Tập hợp & BĐT \(Khóa T1\)/);
+  assert.match(teacherEmails[0].htmlBody, /BTVN Tập hợp &amp; BĐT \(Khóa T1\)/);
+  assert.match(teacherEmails[0].htmlBody, /Tối đa 4 lượt/);
 
   // 4. Relative-to-session schedule computes exact VN 23:59 close +5 days after session date (Dec 8 -> Dec 13 23:59 +07:00 = Dec 13 16:59Z)
   const relRes = await executeContentReuse(db, {

@@ -119,11 +119,15 @@ test("notifyHomeworkQuizPublished sends email ONLY for homework quizzes and skip
         };
       }
       if (sql.includes("FROM class_enrollments ce")) {
-        assert.doesNotMatch(sql, /is_internal_test/);
+        assert.match(sql, /ce\.is_internal_test/);
+        assert.match(sql, /u\.is_internal_test_account/);
+        assert.match(sql, /u\.is_locked/);
         return {
           rows: [
-            { user_id: 101, email: "student1@example.com", username: "student1", display_name: "Nguyễn Văn A" },
-            { user_id: 102, email: "test-account@example.com", username: "test-account", display_name: "Tài khoản Test" },
+            { user_id: 101, email: "student1@example.com", username: "student1", display_name: "Nguyễn Văn A", is_internal_test: false, is_internal_test_account: false, is_locked: false },
+            { user_id: 102, email: "test-account@example.com", username: "test-account", display_name: "Tài khoản Test", is_internal_test: true, is_internal_test_account: true, is_locked: false },
+            { user_id: 103, email: "locked@example.com", username: "locked", display_name: "Tài khoản Khóa", is_internal_test: false, is_internal_test_account: false, is_locked: true },
+            { user_id: 104, email: "fake@external.moly.invalid", username: "fake", display_name: "Email giả", is_internal_test: false, is_internal_test_account: false, is_locked: false },
           ],
         };
       }
@@ -145,7 +149,7 @@ test("notifyHomeworkQuizPublished sends email ONLY for homework quizzes and skip
   assert.equal(sessionResult.emailed, 0);
   assert.equal(sentEmails.length, 0);
 
-  // 2. Homework quiz (activity_scope = 'homework') -> MUST send email
+  // 2. Homework quiz (activity_scope = 'homework') -> MUST send email ONLY to real active unlocked learner
   const homeworkResult = await notifyHomeworkQuizPublished({
     quizId: 77,
     actorId: 1,
@@ -156,8 +160,9 @@ test("notifyHomeworkQuizPublished sends email ONLY for homework quizzes and skip
     },
   });
   assert.equal(homeworkResult.skipped, false);
-  assert.equal(homeworkResult.emailed, 2);
-  assert.equal(sentEmails.length, 2);
+  assert.equal(homeworkResult.emailed, 1);
+  assert.equal(sentEmails.length, 1);
+  assert.equal(sentEmails[0].email, "student1@example.com");
   assert.equal(sentEmails[0].homeworkKind, "quiz");
   assert.equal(sentEmails[0].title, "Quiz về nhà Hàm số mũ & Logarit");
   assert.equal(sentEmails[0].classTitle, "CSCA-MATH-K12");
@@ -165,8 +170,6 @@ test("notifyHomeworkQuizPublished sends email ONLY for homework quizzes and skip
   assert.equal(sentEmails[0].attemptLimit, 2);
   assert.equal(sentEmails[0].passingScore, 70);
   assert.match(sentEmails[0].actionUrl, /\/lms\/quiz\/77$/);
-  assert.equal(sentEmails[1].email, "test-account@example.com");
-  assert.equal(sentEmails[1].username, "Tài khoản Test");
 
   const rejectedResult = await notifyHomeworkQuizPublished({
     quizId: 77,
@@ -175,6 +178,49 @@ test("notifyHomeworkQuizPublished sends email ONLY for homework quizzes and skip
     emailSender: async () => ({ success: false, error: "provider rejected" }),
   });
   assert.equal(rejectedResult.emailed, 0);
+});
+
+test("notifyAssignmentPublished never re-sends duplicate emails when notifications were already deduped", async () => {
+  const sentEmails = [];
+  const fakeDb = {
+    query: async (sql) => {
+      if (sql.includes("FROM assignments a") && sql.includes("a.assignment_type")) {
+        return {
+          rows: [{
+            id: 99,
+            title: "Bài tập Chương 1",
+            description: "Làm bài tập",
+            assignment_type: "homework",
+            max_score: 10,
+            due_date: "2026-10-30T16:59:00.000Z",
+            course_id: 5,
+            live_class_id: 12,
+            class_session_id: 99,
+            course_title: "Toán CSCA",
+            class_title: "Toán 01",
+            session_title: "Buổi 1",
+            instructor_name: "Thầy Minh",
+          }],
+        };
+      }
+      if (sql.includes("WITH target AS")) return { rows: [{ user_id: 101 }] };
+      if (sql.includes("FROM users u")) {
+        return { rows: [{ user_id: 101, email: "student1@example.com", username: "student1", display_name: "A", is_internal_test_account: false, is_locked: false }] };
+      }
+      return { rows: [] };
+    },
+  };
+
+  const delivered = await notifyAssignmentPublished({
+    assignmentId: 99,
+    actorId: 1,
+    db: fakeDb,
+    notificationCreator: async ({ userId }) => ({ id: userId, _deduped: true }),
+    emailSender: async (payload) => { sentEmails.push(payload); return { success: true }; },
+  });
+
+  assert.equal(delivered, 0);
+  assert.equal(sentEmails.length, 0);
 });
 
 test("sendHomeworkAssignedEmail runs in sandbox mode when BREVO_API_KEY is unset", async () => {

@@ -4,7 +4,11 @@ import protectRoute from "../middleware/protectRoute.js";
 import requireRole from "../middleware/requireRole.js";
 import { requireStudentOrAdminPreview } from "../middleware/requireActiveStudentLmsAccess.js";
 import { EFFECTIVE_COURSE_GRANT_EXISTS_SQL } from "../services/externalEntitlementAccess.service.js";
-import { sendCourseEnrollmentEmail } from "../services/brevoEmail.service.js";
+import {
+  getEffectiveFrontendUrl,
+  isDeliverableEmail,
+  sendCourseEnrollmentEmail,
+} from "../services/brevoEmail.service.js";
 import { getDeterministicClassCover } from "../utils/classWallpapers.js";
 
 const router = express.Router();
@@ -100,15 +104,32 @@ router.post("/", protectRoute, async (req, res) => {
       [userId, courseId],
     );
 
-    if (req.user?.email) {
+    if (req.user?.email && isDeliverableEmail(req.user.email)) {
       const course = courseResult.rows[0];
-      const frontendUrl = (process.env.FRONTEND_URL || "http://localhost:5173").replace(/\/$/, "");
-      sendCourseEnrollmentEmail({
-        email: req.user.email,
-        username: req.user.username,
-        courseName: course.name,
-        courseUrl: `${frontendUrl}/learning/${course.slug || courseId}`,
-      }).catch((err) => console.error("[ENROLLMENT EMAIL WARNING]", err.message));
+      const frontendUrl = getEffectiveFrontendUrl();
+      const courseUrl = `${frontendUrl}/learning/${course.slug || courseId}`;
+      sendCourseEnrollmentEmail(
+        {
+          email: req.user.email,
+          username: req.user.username,
+          courseName: course.name,
+          courseUrl,
+        },
+        {
+          category: "enrollment",
+          eventType: "course.enrolled_free",
+          triggerSource: "web",
+          recipientUserId: userId,
+          recipientRole: "student",
+          courseId: Number(courseId),
+          courseTitle: course.name,
+          entityType: "course",
+          entityId: Number(courseId),
+          entityTitle: course.name,
+          actionUrl: courseUrl,
+          reasonLabel: "Xác nhận đăng ký khóa học miễn phí",
+        },
+      ).catch((err) => console.error("[ENROLLMENT EMAIL WARNING]", err.message));
     }
 
     return res.status(201).json({

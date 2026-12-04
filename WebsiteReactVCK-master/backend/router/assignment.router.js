@@ -20,9 +20,14 @@ import {
   notifyAssignmentDeadlineChanged,
   notifyAssignmentPublished,
   notifyHomeworkQuizPublished,
+  notifyTeachersQuizPublished,
 } from "../services/assignmentDeadlineNotification.service.js";
 import { broadcastToClass } from "../services/notification.service.js";
-import { sendNotificationEmail } from "../services/brevoEmail.service.js";
+import {
+  getEffectiveFrontendUrl,
+  isDeliverableEmail,
+  sendNotificationEmail,
+} from "../services/brevoEmail.service.js";
 import { assertGradebookOpen, notifyWorkflow, requiredReason } from "../services/lmsWorkflow.service.js";
 import { canResubmit, normalizeAnnotations } from "../services/lmsWorkflowPolicy.service.js";
 import {
@@ -1078,6 +1083,12 @@ router.post("/teacher/quizzes", protectRoute, requireTeacher, requirePermission(
           actorId: req.user.id,
         }).catch((error) => console.error("Homework quiz email notification warning:", error.message));
       }
+      if (liveClassId) {
+        await notifyTeachersQuizPublished({
+          quizId: quizResult.rows[0].id,
+          actorId: req.user.id,
+        }).catch((error) => console.error("Teacher quiz email notification warning:", error.message));
+      }
     }
     const descriptionFields = parseQuizDescriptionMetadata(quizResult.rows[0].description);
     return res.status(201).json({
@@ -1357,7 +1368,9 @@ router.post("/teacher/quizzes/:quizId/attempts/:attemptId/grade-essay", protectR
     await assertGradebookOpen(client, quiz.live_class_id);
     const attemptRes = await client.query(
       `SELECT qa.id, qa.quiz_id, qa.user_id, qa.video_course_profile_id, qa.answers_json, qa.score, qa.max_score, qa.status, qa.question_snapshot,
-              u.email AS student_email, u.username AS student_username
+              u.email AS student_email, u.username AS student_username,
+              COALESCE(u.is_locked, FALSE) AS student_is_locked,
+              COALESCE(u.is_internal_test_account, FALSE) AS student_is_internal_test
        FROM quiz_attempts qa
        JOIN users u ON u.id = qa.user_id
        WHERE qa.id = $1 AND qa.quiz_id = $2
@@ -1469,16 +1482,41 @@ router.post("/teacher/quizzes/:quizId/attempts/:attemptId/grade-essay", protectR
     });
 
     await client.query("COMMIT");
-    if (attempt.student_email) {
-      const frontendUrl = (process.env.FRONTEND_URL || "http://localhost:5173").replace(/\/$/, "");
-      sendNotificationEmail({
-        email: attempt.student_email,
-        username: attempt.student_username,
-        title: `Phần tự luận đã được chấm: ${quiz.title}`,
-        message: `Phần tự luận của bài “${quiz.title}” đã có điểm ${essayScore}/${essayMaxScore}.${essayFeedback ? ` Nhận xét: “${essayFeedback}”` : ""}`,
-        actionUrl: `${frontendUrl}/lms/quiz/${quizId}`,
-        actionText: "Xem Điểm & Nhận Xét",
-      }).catch((err) => console.error("[QUIZ ESSAY GRADE EMAIL WARNING]", err.message));
+    if (
+      attempt.student_email
+      && !attempt.student_is_locked
+      && !attempt.student_is_internal_test
+      && isDeliverableEmail(attempt.student_email)
+    ) {
+      const frontendUrl = getEffectiveFrontendUrl();
+      const actionUrl = `${frontendUrl}/lms/quiz/${quizId}`;
+      sendNotificationEmail(
+        {
+          email: attempt.student_email,
+          username: attempt.student_username,
+          title: `Phần tự luận đã được chấm: ${quiz.title}`,
+          message: `Phần tự luận của bài “${quiz.title}” đã có điểm ${essayScore}/${essayMaxScore}.${essayFeedback ? ` Nhận xét: “${essayFeedback}”` : ""}`,
+          actionUrl,
+          actionText: "Xem Điểm & Nhận Xét",
+        },
+        {
+          category: "grading",
+          eventType: "quiz.essay_graded",
+          triggerSource: "web",
+          recipientUserId: attempt.user_id,
+          recipientRole: "student",
+          liveClassId: quiz.live_class_id || null,
+          courseId: quiz.resolved_course_id || quiz.quiz_course_id || null,
+          classSessionId: quiz.class_session_id || null,
+          entityType: "quiz_attempt",
+          entityId: attempt.id,
+          entityTitle: quiz.title,
+          actionUrl,
+          actorUserId: req.user.id,
+          reasonLabel: "Thông báo đã chấm điểm phần tự luận Quiz",
+          metadata: { quizId, attemptId: attempt.id, essayScore, essayMaxScore },
+        },
+      ).catch((err) => console.error("[QUIZ ESSAY GRADE EMAIL WARNING]", err.message));
     }
     return res.json({
       success: true,
@@ -2544,9 +2582,11 @@ router.post("/submissions/:submissionId/grade", protectRoute, requireTeacher, re
     const submissionResult = await client.query(
       `SELECT s.id, s.user_id, s.assignment_id, s.video_course_profile_id, s.revision, s.return_requested,
               a.title AS assignment_title, a.instructor_id, a.live_class_id, a.course_id, a.class_session_id, a.lesson_id,
-              COALESCE(a.course_id, lc.course_id) AS resolved_course_id, a.max_score,
+              COALESCE(a.course_id, lc.course_id) AS resolved_course_id, lc.title AS class_title, a.max_score,
               rubric.criteria_json AS rubric_criteria,
-              u.email AS student_email, u.username AS student_username
+              u.email AS student_email, u.username AS student_username,
+              COALESCE(u.is_locked, FALSE) AS student_is_locked,
+              COALESCE(u.is_internal_test_account, FALSE) AS student_is_internal_test
        FROM assignment_submissions s JOIN assignments a ON a.id = s.assignment_id
        JOIN users u ON u.id = s.user_id
        LEFT JOIN live_classes lc ON lc.id = a.live_class_id
@@ -2633,16 +2673,42 @@ router.post("/submissions/:submissionId/grade", protectRoute, requireTeacher, re
     });
     await client.query("COMMIT");
 
-    if (submission.student_email) {
-      const frontendUrl = (process.env.FRONTEND_URL || "http://localhost:5173").replace(/\/$/, "");
-      sendNotificationEmail({
-        email: submission.student_email,
-        username: submission.student_username,
-        title: `Bài tập đã được chấm: ${submission.assignment_title}`,
-        message: `Bài tập “${submission.assignment_title}” của bạn đã có điểm: ${numericScore}/${submission.max_score}.${req.body.feedbackText ? ` Nhận xét: "${req.body.feedbackText}"` : ""}`,
-        actionUrl: `${frontendUrl}/lms/assignment/${submission.assignment_id}/submit`,
-        actionText: "Xem Điểm & Nhận Xét",
-      }).catch((err) => console.error("[GRADE EMAIL WARNING]", err.message));
+    if (
+      submission.student_email
+      && !submission.student_is_locked
+      && !submission.student_is_internal_test
+      && isDeliverableEmail(submission.student_email)
+    ) {
+      const frontendUrl = getEffectiveFrontendUrl();
+      const actionUrl = `${frontendUrl}/lms/assignment/${submission.assignment_id}/submit`;
+      sendNotificationEmail(
+        {
+          email: submission.student_email,
+          username: submission.student_username,
+          title: `Bài tập đã được chấm: ${submission.assignment_title}`,
+          message: `Bài tập “${submission.assignment_title}” của bạn đã có điểm: ${numericScore}/${submission.max_score}.${req.body.feedbackText ? ` Nhận xét: "${req.body.feedbackText}"` : ""}`,
+          actionUrl,
+          actionText: "Xem Điểm & Nhận Xét",
+        },
+        {
+          category: "grading",
+          eventType: "assignment.graded",
+          triggerSource: "web",
+          recipientUserId: submission.user_id,
+          recipientRole: "student",
+          liveClassId: submission.live_class_id || null,
+          classTitle: submission.class_title || null,
+          courseId: submission.resolved_course_id || submission.course_id || null,
+          classSessionId: submission.class_session_id || null,
+          entityType: "submission",
+          entityId: submissionId,
+          entityTitle: submission.assignment_title,
+          actionUrl,
+          actorUserId: req.user.id,
+          reasonLabel: "Thông báo bài tập về nhà đã được chấm điểm",
+          metadata: { assignmentId: submission.assignment_id, submissionId, score: numericScore, maxScore: submission.max_score },
+        },
+      ).catch((err) => console.error("[GRADE EMAIL WARNING]", err.message));
     }
     return res.json({ success: true, data: { ...grade.rows[0], gamification }, message: "Chấm điểm bài nộp thành công" });
   } catch (error) {

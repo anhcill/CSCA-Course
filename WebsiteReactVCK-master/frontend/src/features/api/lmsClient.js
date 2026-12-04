@@ -2310,4 +2310,38 @@ export const undoClassContentReuseJob = async (classId, jobId) => (
   })
 );
 
+// ── Admin Email Delivery Reports ──
+export const fetchAdminEmailReports = async (filters = {}) => {
+  const params = new URLSearchParams();
+  Object.entries(filters || {}).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && String(value).trim() !== "" && value !== "all") {
+      params.set(key, String(value).trim());
+    }
+  });
+  const suffix = params.toString() ? `?${params.toString()}` : "";
+  return request(`/admin/email-reports${suffix}`);
+};
+
+export const fetchAdminEmailReportDetail = async (id) => (
+  request(`/admin/email-reports/${encodeURIComponent(id)}`)
+);
+
+export const adminEmailReportsExportUrl = (filters = {}) => {
+  const params = new URLSearchParams();
+  Object.entries(filters || {}).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && String(value).trim() !== "" && value !== "all") {
+      params.set(key, String(value).trim());
+    }
+  });
+  return `${API_BASE}/admin/email-reports/export${params.toString() ? `?${params.toString()}` : ""}`;
+};
+
+export const sendAdminTestEmailRequest = async ({ email, note = "" } = {}) => (
+  request("/admin/email-reports/test-send", {
+    method: "POST",
+    body: JSON.stringify({ email, note }),
+  })
+);
+
+
 

@@ -75,6 +75,7 @@ const AdminClassesPage = lazy(() => import("./pages/admin/AdminClassesPage.jsx")
 const AdminPermissionsPage = lazy(() => import("./pages/admin/AdminPermissionsPage.jsx"));
 const AdminSyncPage = lazy(() => import("./pages/admin/AdminSyncPage.jsx"));
 const AdminAuditLogPage = lazy(() => import("./pages/admin/AdminAuditLogPage.jsx"));
+const AdminEmailReportsPage = lazy(() => import("./pages/admin/AdminEmailReportsPage.jsx"));
 const AdminCalendarPage = lazy(() => import("./features/admin/pages/AdminCalendarPage.jsx"));
 const ClassroomPage = lazy(() => import("./features/learning/pages/ClassroomPage.jsx"));
 const VideoCourseWorkspacePage = lazy(() => import("./features/learning/pages/VideoCourseWorkspacePage.jsx"));
@@ -305,6 +306,7 @@ function AppRoutes({ pathname }) {
         <Route path="attendance-review" element={<AttendanceReviewPage />} />
         <Route path="attendance-report" element={<AttendanceReportPage />} />
         <Route path="grades-report" element={<AdminGradesReportPage />} />
+        <Route path="email-reports" element={<AdminEmailReportsPage />} />
         <Route path="salaries" element={<AdminTeacherSalaryPage />} />
         <Route path="teacher-salaries" element={<Navigate to="/admin/salaries" replace />} />
         <Route path="question-bank" element={<QuestionBankPage />} />

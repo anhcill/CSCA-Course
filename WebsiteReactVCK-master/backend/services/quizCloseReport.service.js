@@ -380,14 +380,16 @@ const loadRecipients = async (db, quiz) => {
      FROM recipient_candidates rc
      JOIN users u ON u.id = rc.user_id
      LEFT JOIN student_profiles sp ON sp.user_id = u.id
-     WHERE u.email IS NOT NULL AND TRIM(u.email) <> ''`,
+     WHERE u.email IS NOT NULL AND TRIM(u.email) <> ''
+       AND COALESCE(u.is_locked, FALSE) = FALSE
+       AND COALESCE(u.is_internal_test_account, FALSE) = FALSE`,
     [quiz.live_class_id, quiz.instructor_id],
   );
 
   const deduped = new Map();
   for (const row of result.rows) {
     const email = lower(row.email);
-    if (!EMAIL_PATTERN.test(email)) continue;
+    if (!EMAIL_PATTERN.test(email) || email.endsWith(".invalid") || email.endsWith(".local") || email.endsWith(".internal")) continue;
     const existing = deduped.get(email);
     if (existing && recipientPriority[existing.role] <= recipientPriority[row.recipient_role]) continue;
     deduped.set(email, {
@@ -908,16 +910,39 @@ const deliverReport = async ({ db, report, snapshot, emailSender, now }) => {
     const delivery = await claimDelivery(db, report.id, now);
     if (!delivery) break;
     try {
-      const result = await emailSender({
-        email: delivery.recipient_email,
-        username: delivery.recipient_name,
-        recipientRole: delivery.recipient_role,
-        report: snapshot,
-        reportKind: report.report_kind,
-        quizId: Number(report.quiz_id),
-        reportKey: report.report_key,
-      });
-      if (result?.success !== true) throw new Error(result?.error || "Email provider did not confirm delivery");
+      const result = await emailSender(
+        {
+          email: delivery.recipient_email,
+          username: delivery.recipient_name,
+          recipientRole: delivery.recipient_role,
+          report: snapshot,
+          reportKind: report.report_kind,
+          quizId: Number(report.quiz_id),
+          reportKey: report.report_key,
+        },
+        {
+          category: "quiz_close_report",
+          eventType: report.report_kind === "final" ? "quiz.close_report_final" : "quiz.close_report",
+          triggerSource: "worker",
+          recipientUserId: delivery.user_id ? Number(delivery.user_id) : null,
+          recipientRole: delivery.recipient_role,
+          liveClassId: snapshot?.quiz?.classId || null,
+          classTitle: snapshot?.quiz?.classTitle || null,
+          classSessionId: snapshot?.quiz?.sessionId || null,
+          sessionTitle: snapshot?.quiz?.sessionTitle || null,
+          entityType: "quiz",
+          entityId: Number(report.quiz_id),
+          entityTitle: snapshot?.quiz?.title || `Quiz #${report.quiz_id}`,
+          metadata: { reportId: report.id, reportKind: report.report_kind, reportKey: report.report_key },
+        },
+      );
+      if (result?.success !== true || result?.mock === true) {
+        throw new Error(
+          result?.mock
+            ? "Email provider is in mock mode"
+            : result?.error || "Email provider did not confirm delivery",
+        );
+      }
       await db.query(
         `UPDATE quiz_close_report_deliveries
          SET status = 'sent', sent_at = $2, provider_message_id = $3,
@@ -958,10 +983,10 @@ const deliverReport = async ({ db, report, snapshot, emailSender, now }) => {
     await db.query(
       `UPDATE quiz_close_reports
        SET status = 'failed', retry_count = retry_count + 1,
-           next_attempt_at = COALESCE($2, $3), claimed_at = NULL,
+           next_attempt_at = $2, claimed_at = NULL,
            last_error = 'One or more recipient deliveries failed', updated_at = NOW()
        WHERE id = $1`,
-      [report.id, remaining.rows[0]?.next_attempt_at, retryAt(numberOrZero(report.retry_count) + 1, now)],
+      [report.id, remaining.rows[0]?.next_attempt_at || retryAt(numberOrZero(report.retry_count) + 1, now)],
     );
   }
   return { sent, failed, delivered: pending === 0 };

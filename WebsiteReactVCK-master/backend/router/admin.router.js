@@ -1,6 +1,6 @@
 import express from "express";
 import bcrypt from "bcryptjs";
-import { getClient, query } from "../db/connect.js";
+import { getClient, pool, query } from "../db/connect.js";
 import protectRoute from "../middleware/protectRoute.js";
 import requireAdmin from "../middleware/requireAdmin.js";
 import { recordAuditEvent } from "../services/audit.service.js";
@@ -35,6 +35,17 @@ import {
   resolveBeforeDeleteUnitSnapshot,
   safeRecordCurriculumMutation,
 } from "../services/courseCurriculumSync.service.js";
+import {
+  fetchEmailDeliveryReportsForExport,
+  getEmailDeliveryReportDetail,
+  listEmailDeliveryReports,
+} from "../services/emailDeliveryLog.service.js";
+import {
+  getBrevoHealthStatus,
+  isDeliverableEmail,
+  isRealDeliverySuccess,
+  sendAdminTestEmail,
+} from "../services/brevoEmail.service.js";
 
 const router = express.Router();
 const adminOnly = [protectRoute, requireAdmin];
@@ -2552,6 +2563,179 @@ router.post("/welcome-settings/reset-user-welcome", ...adminOnly, async (req, re
       return sendError(res, 404, "Không tìm thấy người dùng", "NOT_FOUND");
     }
     return handleDbError(res, error, "Không thể đặt lại trạng thái màn hình mở đầu");
+  }
+});
+
+// ============================================================
+// EMAIL DELIVERY REPORTS & ADMIN TEST EMAIL ROUTES
+// ============================================================
+router.get("/email-reports", ...adminOnly, async (req, res) => {
+  try {
+    const data = await listEmailDeliveryReports(pool, {
+      page: req.query.page,
+      limit: req.query.limit,
+      status: req.query.status,
+      category: req.query.category,
+      classId: req.query.classId,
+      recipientRole: req.query.recipientRole,
+      triggerSource: req.query.triggerSource,
+      from: req.query.from,
+      to: req.query.to,
+      search: req.query.search,
+    });
+    return res.json({
+      success: true,
+      data: {
+        ...data,
+        providerHealth: getBrevoHealthStatus(),
+      },
+    });
+  } catch (error) {
+    return handleDbError(res, error, "Không thể tải báo cáo gửi email");
+  }
+});
+
+router.get("/email-reports/export", ...adminOnly, async (req, res) => {
+  try {
+    const format = String(req.query.format || "xlsx").toLowerCase() === "csv" ? "csv" : "xlsx";
+    const items = await fetchEmailDeliveryReportsForExport(pool, {
+      status: req.query.status,
+      category: req.query.category,
+      classId: req.query.classId,
+      recipientRole: req.query.recipientRole,
+      triggerSource: req.query.triggerSource,
+      from: req.query.from,
+      to: req.query.to,
+      search: req.query.search,
+    });
+
+    const formatVnDate = (value) => {
+      if (!value) return "";
+      const date = new Date(value);
+      if (Number.isNaN(date.getTime())) return "";
+      return date.toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
+    };
+
+    const rows = [
+      [
+        "STT",
+        "Thời gian",
+        "Trạng thái",
+        "Người nhận",
+        "Email người nhận",
+        "Vai trò",
+        "Lớp học",
+        "Khóa học",
+        "Buổi học",
+        "Phân loại",
+        "Lý do gửi",
+        "Tiêu đề email",
+        "Đối tượng liên quan",
+        "Nguồn gửi",
+        "Người kích hoạt",
+        "Mã Brevo",
+        "Lỗi (nếu có)",
+      ],
+      ...items.map((item, idx) => [
+        idx + 1,
+        formatVnDate(item.sentAt || item.createdAt),
+        item.statusLabel,
+        item.recipientName || "",
+        item.recipientEmail,
+        item.recipientRoleLabel,
+        item.classTitle || "Hệ thống / Không gắn lớp",
+        item.courseTitle || "",
+        item.sessionTitle || "",
+        item.categoryLabel,
+        item.reasonLabel,
+        item.subject,
+        item.entityTitle || "",
+        item.triggerSourceLabel,
+        item.actorName || (item.triggerSource === "worker" ? "Hệ thống tự động" : ""),
+        item.providerMessageId || "",
+        item.errorMessage || "",
+      ]),
+    ];
+
+    const file = format === "csv" ? makeCsv(rows) : makeXlsx(rows, "Bao cao gui mail");
+    res.set({
+      "Content-Type": format === "csv"
+        ? "text/csv; charset=utf-8"
+        : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "Content-Disposition": `attachment; filename="bao-cao-gui-mail-${Date.now()}.${format}"`,
+      "Cache-Control": "no-store",
+    });
+    return res.send(file);
+  } catch (error) {
+    return handleDbError(res, error, "Không thể xuất báo cáo gửi email");
+  }
+});
+
+router.get("/email-reports/:id", ...adminOnly, async (req, res) => {
+  try {
+    const id = parseId(req.params.id);
+    if (!id) return sendError(res, 422, "Mã bản ghi email không hợp lệ", "VALIDATION_ERROR");
+    const detail = await getEmailDeliveryReportDetail(pool, id);
+    if (!detail) return sendError(res, 404, "Không tìm thấy bản ghi gửi email", "NOT_FOUND");
+    return res.json({ success: true, data: detail });
+  } catch (error) {
+    return handleDbError(res, error, "Không thể tải chi tiết bản ghi email");
+  }
+});
+
+router.post("/email-reports/test-send", ...adminOnly, async (req, res) => {
+  try {
+    const targetEmail = String(req.body?.email || req.user?.email || "").trim().toLowerCase();
+    const note = typeof req.body?.note === "string" ? req.body.note.trim().slice(0, 500) : "";
+    if (!isDeliverableEmail(targetEmail)) {
+      return sendError(res, 422, "Địa chỉ email nhận kiểm tra không hợp lệ", "VALIDATION_ERROR");
+    }
+
+    const delivery = await sendAdminTestEmail({
+      email: targetEmail,
+      username: req.user?.username || "Quản trị viên",
+      note,
+      actorUserId: req.user.id,
+    });
+
+    await recordAuditEvent({
+      actorId: req.user.id,
+      action: "admin.email_test_sent",
+      entityType: "email_delivery",
+      entityId: req.user.id,
+      afterState: {
+        email: targetEmail,
+        success: Boolean(delivery?.success),
+        mock: Boolean(delivery?.mock),
+        messageId: delivery?.messageId || null,
+      },
+      metadata: { ip: req.ip },
+    });
+
+    if (!isRealDeliverySuccess(delivery)) {
+      return sendError(
+        res,
+        503,
+        delivery?.mock
+          ? "Hệ thống đang chạy ở chế độ Mock (chưa cấu hình BREVO_API_KEY)"
+          : `Không thể gửi email kiểm tra: ${delivery?.error || "Brevo từ chối"}`,
+        "EMAIL_DELIVERY_FAILED",
+      );
+    }
+
+    return res.json({
+      success: true,
+      data: {
+        email: targetEmail,
+        messageId: delivery?.messageId || null,
+        mock: Boolean(delivery?.mock),
+      },
+      message: delivery?.mock
+        ? `Đã tạo bản ghi kiểm tra (chế độ Mock) cho ${targetEmail}`
+        : `Đã gửi email kiểm tra thành công tới ${targetEmail}`,
+    });
+  } catch (error) {
+    return handleDbError(res, error, "Không thể gửi email kiểm tra");
   }
 });
 

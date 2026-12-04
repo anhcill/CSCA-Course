@@ -6,6 +6,10 @@ import {
   notifyHomeworkQuizPublished,
 } from "./assignmentDeadlineNotification.service.js";
 import {
+  getEffectiveFrontendUrl,
+  isDeliverableEmail,
+  isRealDeliverySuccess,
+  runWithConcurrency,
   sendHomeworkAssignedEmail,
   sendNotificationEmail,
 } from "./brevoEmail.service.js";
@@ -2597,8 +2601,40 @@ export const deliverReusedContentNotifications = async (db, {
     [targetClassId],
   );
   const classMeta = classMetaRes.rows[0] || { id: targetClassId, class_title: `Lớp #${targetClassId}` };
-  const frontendUrl = (process.env.FRONTEND_URL || "http://localhost:5173").replace(/\/$/, "");
+  const frontendUrl = getEffectiveFrontendUrl();
   const instructorName = classMeta.teacher_display_name || classMeta.instructor_username || null;
+
+  const loadEligibleClassStudents = async () => {
+    const enrollTblRes = await db.query("SELECT to_regclass('public.class_enrollments') AS tbl");
+    if (!enrollTblRes.rows[0]?.tbl) return [];
+    const stuRes = await db.query(
+      `SELECT DISTINCT u.id AS user_id, u.email,
+              COALESCE(NULLIF(sp.full_name, ''), u.username, u.email) AS display_name,
+              u.username
+       FROM class_enrollments ce
+       JOIN live_classes lc ON lc.id = ce.live_class_id
+       LEFT JOIN courses c ON c.id = lc.course_id
+       JOIN users u ON u.id = ce.user_id
+       LEFT JOIN student_profiles sp ON sp.user_id = u.id
+       WHERE ce.live_class_id = $1
+         AND ce.status = 'active'
+         AND COALESCE(ce.is_internal_test, FALSE) = FALSE
+         AND COALESCE(u.is_internal_test_account, FALSE) = FALSE
+         AND COALESCE(u.is_locked, FALSE) = FALSE
+         AND u.email IS NOT NULL AND TRIM(u.email) <> ''
+         AND (
+           COALESCE(c.is_management_managed, FALSE) = FALSE
+           OR EXISTS (
+             SELECT 1 FROM lms_access_grants g
+             WHERE g.user_id = u.id AND g.course_id = lc.course_id
+               AND g.access_status = 'active' AND g.valid_from <= NOW()
+               AND (g.valid_until IS NULL OR g.valid_until > NOW())
+           )
+         )`,
+      [targetClassId],
+    );
+    return stuRes.rows.filter((s) => isDeliverableEmail(s.email));
+  };
 
   // ── 1. Student Notifications & Emails for Published Quizzes ──
   if (notifyStudents && publishedQuizzes.length > 0) {
@@ -2639,28 +2675,24 @@ export const deliverReusedContentNotifications = async (db, {
             actorId,
             db,
             emailSender: homeworkEmailSenderFn,
+            triggerSource: "reuse",
+            category: "content_reuse",
+            reasonLabel: "Tái sử dụng và công bố Quiz về nhà từ lớp cũ",
           }).catch((err) => {
             console.error("[classContentReuse] homeworkQuizNotifier warning:", err?.message || err);
             return { emailed: 0 };
           });
           stats.studentEmailCount += Number(emailRes?.emailed || 0);
         } else {
-          // Session quiz published via reuse: email enrolled students too
-          const enrollTblRes = await db.query("SELECT to_regclass('public.class_enrollments') AS tbl");
-          if (enrollTblRes.rows[0]?.tbl) {
-            const stuRes = await db.query(
-              `SELECT DISTINCT u.id AS user_id, u.email, u.username
-               FROM class_enrollments ce
-               JOIN users u ON u.id = ce.user_id
-               WHERE ce.live_class_id = $1 AND ce.status = 'active'
-                 AND u.email IS NOT NULL AND TRIM(u.email) <> ''`,
-              [targetClassId],
-            );
-            for (const stu of stuRes.rows) {
-              try {
-                const delivery = await homeworkEmailSenderFn({
+          // Session quiz published via reuse: email eligible enrolled students too
+          const students = await loadEligibleClassStudents();
+          const actionUrl = `${frontendUrl}/lms/quiz/${q.id}`;
+          await runWithConcurrency(students, 5, async (stu) => {
+            try {
+              const delivery = await homeworkEmailSenderFn(
+                {
                   email: stu.email,
-                  username: stu.username || stu.email,
+                  username: stu.display_name || stu.username || stu.email,
                   homeworkKind: "quiz",
                   assignmentType: "quiz",
                   title: q.title,
@@ -2673,51 +2705,84 @@ export const deliverReusedContentNotifications = async (db, {
                   durationMinutes: q.durationMinutes,
                   attemptLimit: q.attemptLimit,
                   passingScore: q.passingScore,
-                  actionUrl: `${frontendUrl}/lms/quiz/${q.id}`,
-                });
-                if (delivery?.success === true) stats.studentEmailCount += 1;
-              } catch (err) {
-                console.error(`[classContentReuse] session quiz email failed for ${stu.email}:`, err?.message || err);
-              }
+                  actionUrl,
+                },
+                {
+                  category: "content_reuse",
+                  eventType: "quiz.reused_published",
+                  triggerSource: "reuse",
+                  recipientUserId: stu.user_id,
+                  recipientRole: "student",
+                  liveClassId: targetClassId,
+                  classTitle: classMeta.class_title,
+                  courseId: classMeta.course_id || null,
+                  courseTitle: classMeta.course_title || null,
+                  classSessionId: q.classSessionId || null,
+                  sessionTitle: q.sessionTitle || null,
+                  entityType: "quiz",
+                  entityId: q.id,
+                  entityTitle: q.title,
+                  actionUrl,
+                  actorUserId: actorId,
+                  reasonLabel: "Tái sử dụng và công bố Quiz buổi học từ lớp cũ",
+                  metadata: { jobId },
+                },
+              );
+              if (isRealDeliverySuccess(delivery)) stats.studentEmailCount += 1;
+            } catch (err) {
+              console.error(`[classContentReuse] session quiz email failed for ${stu.email}:`, err?.message || err);
             }
-          }
+          });
         }
       }
     } else {
-      // Consolidated digest email per active student when > 3 quizzes are published in one batch
-      const enrollTblRes = await db.query("SELECT to_regclass('public.class_enrollments') AS tbl");
-      if (enrollTblRes.rows[0]?.tbl) {
-        const stuRes = await db.query(
-          `SELECT DISTINCT u.id AS user_id, u.email, u.username
-           FROM class_enrollments ce
-           JOIN users u ON u.id = ce.user_id
-           WHERE ce.live_class_id = $1 AND ce.status = 'active'
-             AND u.email IS NOT NULL AND TRIM(u.email) <> ''`,
-          [targetClassId],
-        );
-        const listHtml = publishedQuizzes
-          .map((q) => {
-            const closeText = q.dueDate || q.availableUntil ? formatVnDateTime(q.dueDate || q.availableUntil) : "Không giới hạn";
-            return `<li><strong>${escapeHtml(q.title)}</strong> (${escapeHtml(q.sessionTitle || "")}) — ${q.durationMinutes} phút · tối đa ${q.attemptLimit} lượt · Hạn: <strong>${escapeHtml(closeText)}</strong> — <a href="${frontendUrl}/lms/quiz/${q.id}">Mở làm bài</a></li>`;
-          })
-          .join("");
-        const digestMsg = `Lớp <strong>${escapeHtml(classMeta.class_title)}</strong> vừa mở <strong>${publishedQuizzes.length} bài Quiz mới</strong>:<ul style="margin:12px 0;padding-left:18px;line-height:1.8;">${listHtml}</ul>`;
-        for (const stu of stuRes.rows) {
-          try {
-            const delivery = await notificationEmailSenderFn({
+      // Consolidated digest email per active eligible student when > 3 quizzes are published in one batch
+      const students = await loadEligibleClassStudents();
+      const listHtml = publishedQuizzes
+        .map((q) => {
+          const closeText = q.dueDate || q.availableUntil ? formatVnDateTime(q.dueDate || q.availableUntil) : "Không giới hạn";
+          return `<li><strong>${escapeHtml(q.title)}</strong> (${escapeHtml(q.sessionTitle || "")}) — ${q.durationMinutes} phút · tối đa ${q.attemptLimit} lượt · Hạn: <strong>${escapeHtml(closeText)}</strong> — <a href="${frontendUrl}/lms/quiz/${q.id}">Mở làm bài</a></li>`;
+        })
+        .join("");
+      const digestHtml = `Lớp <strong>${escapeHtml(classMeta.class_title)}</strong> vừa mở <strong>${publishedQuizzes.length} bài Quiz mới</strong>:<ul style="margin:12px 0;padding-left:18px;line-height:1.8;">${listHtml}</ul>`;
+      const digestPlain = `Lớp ${classMeta.class_title} vừa mở ${publishedQuizzes.length} bài Quiz mới: ${publishedQuizzes.map((q) => q.title).join(", ")}.`;
+      const actionUrl = `${frontendUrl}/lms/assignments`;
+      await runWithConcurrency(students, 5, async (stu) => {
+        try {
+          const delivery = await notificationEmailSenderFn(
+            {
               email: stu.email,
-              username: stu.username || stu.email,
+              username: stu.display_name || stu.username || stu.email,
               title: `${publishedQuizzes.length} Quiz mới - Lớp ${classMeta.class_title}`,
-              message: digestMsg,
-              actionUrl: `${frontendUrl}/lms/assignments`,
+              message: digestPlain,
+              htmlBody: digestHtml,
+              actionUrl,
               actionText: "Xem danh sách Quiz ngay →",
-            });
-            if (delivery?.success === true) stats.studentEmailCount += 1;
-          } catch (err) {
-            console.error(`[classContentReuse] student digest email failed for ${stu.email}:`, err?.message || err);
-          }
+            },
+            {
+              category: "content_reuse",
+              eventType: "quiz.reused_digest",
+              triggerSource: "reuse",
+              recipientUserId: stu.user_id,
+              recipientRole: "student",
+              liveClassId: targetClassId,
+              classTitle: classMeta.class_title,
+              courseId: classMeta.course_id || null,
+              courseTitle: classMeta.course_title || null,
+              entityType: "content_reuse_job",
+              entityId: jobId || null,
+              entityTitle: `${publishedQuizzes.length} Quiz tái sử dụng`,
+              actionUrl,
+              actorUserId: actorId,
+              reasonLabel: `Tổng hợp ${publishedQuizzes.length} bài Quiz mới được tái sử dụng cho lớp`,
+              metadata: { jobId, quizIds: publishedQuizzes.map((q) => q.id) },
+            },
+          );
+          if (isRealDeliverySuccess(delivery)) stats.studentEmailCount += 1;
+        } catch (err) {
+          console.error(`[classContentReuse] student digest email failed for ${stu.email}:`, err?.message || err);
         }
-      }
+      });
     }
   }
 
@@ -2746,10 +2811,14 @@ export const deliverReusedContentNotifications = async (db, {
          UNION
          SELECT teacher_id AS user_id FROM class_teachers WHERE live_class_id = $1 AND status = 'active'
        )
-       SELECT DISTINCT u.id AS user_id, u.email, u.username
+       SELECT DISTINCT u.id AS user_id, u.email,
+              COALESCE(NULLIF(u.management_display_name, ''), u.username, u.email) AS display_name,
+              u.username
        FROM candidate_teachers ct
        JOIN users u ON u.id = ct.user_id
-       WHERE u.email IS NOT NULL AND TRIM(u.email) <> ''`,
+       WHERE COALESCE(u.is_locked, FALSE) = FALSE
+         AND COALESCE(u.is_internal_test_account, FALSE) = FALSE
+         AND u.email IS NOT NULL AND TRIM(u.email) <> ''`,
       [targetClassId],
     );
 
@@ -2757,7 +2826,7 @@ export const deliverReusedContentNotifications = async (db, {
     const teachers = [];
     for (const t of teacherRes.rows) {
       const normEmail = String(t.email || "").trim().toLowerCase();
-      if (!normEmail || seenEmails.has(normEmail)) continue;
+      if (!isDeliverableEmail(normEmail) || seenEmails.has(normEmail)) continue;
       seenEmails.add(normEmail);
       teachers.push(t);
     }
@@ -2774,15 +2843,16 @@ export const deliverReusedContentNotifications = async (db, {
     const teacherTitle = publishedQuizzes.length === 1
       ? `Quiz mới đã công bố: ${publishedQuizzes[0].title} (${classMeta.class_title})`
       : `${publishedQuizzes.length} Quiz mới đã công bố cho lớp ${classMeta.class_title}`;
+    const teacherPlainMessage = publishedQuizzes.length === 1
+      ? `Quiz "${publishedQuizzes[0].title}" đã được công bố cho lớp ${classMeta.class_title} (${publishedQuizzes[0].attemptLimit} lượt làm).`
+      : `${publishedQuizzes.length} bài Quiz đã được nhập và công bố cho lớp ${classMeta.class_title}: ${publishedQuizzes.map((q) => q.title).join(", ")}.`;
     const teacherHtmlMessage = `Hệ thống vừa nhập và công bố <strong>${publishedQuizzes.length} bài Quiz</strong> cho lớp <strong>${escapeHtml(classMeta.class_title)}</strong>:<ul style="margin:12px 0;padding-left:18px;line-height:1.8;">${quizRowsHtml}</ul><p style="font-size:12px;color:#64748b;margin-top:8px;">Báo cáo kết quả tổng hợp sẽ tự động gửi về email sau khi đề đóng (với các Quiz đã đặt hạn đóng).</p>`;
 
-    for (const teacher of teachers) {
+    await runWithConcurrency(teachers, 5, async (teacher) => {
       const notif = await createNotificationFn({
         userId: teacher.user_id,
         title: teacherTitle,
-        message: publishedQuizzes.length === 1
-          ? `Quiz "${publishedQuizzes[0].title}" đã được công bố cho lớp ${classMeta.class_title} (${publishedQuizzes[0].attemptLimit} lượt làm).`
-          : `${publishedQuizzes.length} bài Quiz đã được nhập và công bố cho lớp ${classMeta.class_title}.`,
+        message: teacherPlainMessage,
         eventType: "quiz.published",
         linkUrl: teacherLink,
         data: {
@@ -2793,22 +2863,45 @@ export const deliverReusedContentNotifications = async (db, {
         actorId,
         dedupeKey: `content_reuse:${jobId}:teacher:${teacher.user_id}`,
       }).catch(() => null);
-      if (notif) stats.teacherInAppCount += 1;
+      if (notif && !notif._deduped) stats.teacherInAppCount += 1;
 
       try {
-        const delivery = await notificationEmailSenderFn({
-          email: teacher.email,
-          username: teacher.username || teacher.email,
-          title: teacherTitle,
-          message: teacherHtmlMessage,
-          actionUrl: teacherActionUrl,
-          actionText: "Mở quản lý Quiz của lớp →",
-        });
-        if (delivery?.success === true) stats.teacherEmailCount += 1;
+        const delivery = await notificationEmailSenderFn(
+          {
+            email: teacher.email,
+            username: teacher.display_name || teacher.username || teacher.email,
+            title: teacherTitle,
+            message: teacherPlainMessage,
+            htmlBody: teacherHtmlMessage,
+            actionUrl: teacherActionUrl,
+            actionText: "Mở quản lý Quiz của lớp →",
+          },
+          {
+            category: "content_reuse",
+            eventType: "quiz.reused_teacher_notice",
+            triggerSource: "reuse",
+            recipientUserId: teacher.user_id,
+            recipientRole: "teacher",
+            liveClassId: targetClassId,
+            classTitle: classMeta.class_title,
+            courseId: classMeta.course_id || null,
+            courseTitle: classMeta.course_title || null,
+            entityType: "content_reuse_job",
+            entityId: jobId || null,
+            entityTitle: publishedQuizzes.length === 1
+              ? publishedQuizzes[0].title
+              : `${publishedQuizzes.length} Quiz tái sử dụng`,
+            actionUrl: teacherActionUrl,
+            actorUserId: actorId,
+            reasonLabel: "Thông báo giảng viên phụ trách về Quiz vừa nhập từ lớp cũ",
+            metadata: { jobId, quizIds: publishedQuizzes.map((q) => q.id) },
+          },
+        );
+        if (isRealDeliverySuccess(delivery)) stats.teacherEmailCount += 1;
       } catch (err) {
         console.error(`[classContentReuse] teacher email failed for ${teacher.email}:`, err?.message || err);
       }
-    }
+    });
   }
 
   return stats;

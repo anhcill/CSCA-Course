@@ -1,10 +1,22 @@
 import { query } from "../db/connect.js";
 import { createNotification } from "./notification.service.js";
-import { sendHomeworkAssignedEmail, sendHomeworkDueReminderEmail } from "./brevoEmail.service.js";
+import {
+  escapeEmailHtml,
+  getEffectiveFrontendUrl,
+  isDeliverableEmail,
+  isRealDeliverySuccess,
+  runWithConcurrency,
+  sendHomeworkAssignedEmail,
+  sendHomeworkDueReminderEmail,
+  sendNotificationEmail,
+} from "./brevoEmail.service.js";
 
 const HOUR_MS = 60 * 60 * 1000;
 const MAX_REMINDER_ASSIGNMENTS = 200;
 const TWELVE_HOURS_MS = 12 * HOUR_MS;
+const EMAIL_SEND_CONCURRENCY = 5;
+const MAX_REMINDER_RETRIES = 5;
+const REMINDER_BACKOFF_MINUTES = [5, 15, 30, 60, 120];
 
 const formatDeadline = (value) => {
   const date = new Date(value);
@@ -158,16 +170,20 @@ const getRecipientEmailProfiles = async (userIds, db = { query }) => {
   const result = await db.query(
     `SELECT u.id AS user_id, u.email, u.username,
             COALESCE(NULLIF(sp.full_name, ''), u.username, u.email) AS display_name,
-            COALESCE(u.is_internal_test_account, FALSE) AS is_internal_test_account
+            COALESCE(u.is_internal_test_account, FALSE) AS is_internal_test_account,
+            COALESCE(u.is_locked, FALSE) AS is_locked
      FROM users u
      LEFT JOIN student_profiles sp ON sp.user_id = u.id
      WHERE u.id = ANY($1::bigint[])
        AND COALESCE(u.is_internal_test_account, FALSE) = FALSE
+       AND COALESCE(u.is_locked, FALSE) = FALSE
        AND u.email IS NOT NULL
        AND TRIM(u.email) <> ''`,
     [userIds],
   );
-  return result.rows;
+  return result.rows.filter(
+    (row) => !row.is_internal_test_account && !row.is_locked && isDeliverableEmail(row.email),
+  );
 };
 
 const notifyAudience = async ({
@@ -194,7 +210,7 @@ const notifyAudience = async ({
       actorId,
       dedupeKey: `${dedupePrefix}:user:${userId}`,
     });
-    if (notification) {
+    if (notification && !notification._deduped) {
       delivered += 1;
       newlyNotifiedUserIds.push(userId);
     }
@@ -226,32 +242,54 @@ export const notifyAssignmentPublished = async ({
       notificationCreator,
     });
 
-    const targetEmailUserIds = newlyNotifiedUserIds.length > 0 ? newlyNotifiedUserIds : recipients;
+    // Only email users who were newly notified (never re-email duplicates when already published)
+    const targetEmailUserIds = newlyNotifiedUserIds;
     if (targetEmailUserIds.length > 0 && typeof emailSender === "function") {
       const profiles = await getRecipientEmailProfiles(targetEmailUserIds, db);
-      const frontendUrl = (process.env.FRONTEND_URL || "http://localhost:5173").replace(/\/$/, "");
+      const frontendUrl = getEffectiveFrontendUrl();
       const actionUrl = `${frontendUrl}${assignmentLink(assignment.id)}`;
-      for (const profile of profiles) {
+      await runWithConcurrency(profiles, EMAIL_SEND_CONCURRENCY, async (profile) => {
         try {
-          await emailSender({
-            email: profile.email,
-            username: profile.display_name || profile.username,
-            homeworkKind: "assignment",
-            assignmentType: assignment.assignment_type || "homework",
-            title: assignment.title,
-            description: assignment.description || "",
-            dueDate: assignment.due_date || null,
-            classTitle: assignment.class_title || null,
-            courseTitle: assignment.course_title || null,
-            sessionTitle: assignment.session_title || null,
-            instructorName: assignment.instructor_name || null,
-            maxScore: assignment.max_score ?? null,
-            actionUrl,
-          });
+          await emailSender(
+            {
+              email: profile.email,
+              username: profile.display_name || profile.username,
+              homeworkKind: "assignment",
+              assignmentType: assignment.assignment_type || "homework",
+              title: assignment.title,
+              description: assignment.description || "",
+              dueDate: assignment.due_date || null,
+              classTitle: assignment.class_title || null,
+              courseTitle: assignment.course_title || null,
+              sessionTitle: assignment.session_title || null,
+              instructorName: assignment.instructor_name || null,
+              maxScore: assignment.max_score ?? null,
+              actionUrl,
+            },
+            {
+              category: "homework_assigned",
+              eventType: "assignment.published",
+              triggerSource: "web",
+              recipientUserId: profile.user_id,
+              recipientRole: "student",
+              liveClassId: assignment.live_class_id || null,
+              classTitle: assignment.class_title || null,
+              courseId: assignment.course_id || null,
+              courseTitle: assignment.course_title || null,
+              classSessionId: assignment.class_session_id || null,
+              sessionTitle: assignment.session_title || null,
+              entityType: "assignment",
+              entityId: assignment.id,
+              entityTitle: assignment.title,
+              actionUrl,
+              actorUserId: actorId || null,
+              reasonLabel: "Giao bài tập về nhà mới",
+            },
+          );
         } catch (emailErr) {
           console.error(`[AssignmentDeadlineNotification] Homework email failed for ${profile.email}:`, emailErr.message);
         }
-      }
+      });
     }
 
     return delivered;
@@ -261,11 +299,39 @@ export const notifyAssignmentPublished = async ({
   }
 };
 
+const hasDeliveredOutboxEmail = async (db, dedupeKey) => {
+  try {
+    const existing = await db.query(
+      `SELECT status FROM notification_outbox WHERE dedupe_key = $1 ORDER BY id DESC LIMIT 1`,
+      [dedupeKey],
+    );
+    return existing?.rows?.[0]?.status === "delivered";
+  } catch {
+    return false;
+  }
+};
+
+const recordDeliveredOutboxEmail = async (db, { eventType, userId, dedupeKey, payload, actorId = null }) => {
+  try {
+    await db.query(
+      `INSERT INTO notification_outbox (event_type, recipient_ids, payload, dedupe_key, actor_id, status, delivered_at)
+       VALUES ($1, $2::bigint[], $3::jsonb, $4, $5, 'delivered', NOW())
+       ON CONFLICT DO NOTHING`,
+      [eventType, [userId], JSON.stringify(payload || {}), dedupeKey, actorId],
+    );
+  } catch {
+    // Non-fatal in mock/unit-test DBs without notification_outbox
+  }
+};
+
 export const notifyHomeworkQuizPublished = async ({
   quizId,
   actorId = null,
   db = { query },
   emailSender = sendHomeworkAssignedEmail,
+  triggerSource = "web",
+  category = "quiz_published",
+  reasonLabel = null,
 }) => {
   try {
     const quizResult = await db.query(
@@ -294,24 +360,45 @@ export const notifyHomeworkQuizPublished = async ({
     if (quiz.live_class_id) {
       const classMembers = await db.query(
         `SELECT DISTINCT u.id AS user_id, u.email, u.username,
-                COALESCE(NULLIF(sp.full_name, ''), u.username, u.email) AS display_name
+                COALESCE(NULLIF(sp.full_name, ''), u.username, u.email) AS display_name,
+                COALESCE(ce.is_internal_test, FALSE) AS is_internal_test,
+                COALESCE(u.is_internal_test_account, FALSE) AS is_internal_test_account,
+                COALESCE(u.is_locked, FALSE) AS is_locked
          FROM class_enrollments ce
+         JOIN live_classes lc ON lc.id = ce.live_class_id
+         LEFT JOIN courses c ON c.id = lc.course_id
          JOIN users u ON u.id = ce.user_id
          LEFT JOIN student_profiles sp ON sp.user_id = u.id
          WHERE ce.live_class_id = $1
            AND ce.status = 'active'
+           AND COALESCE(ce.is_internal_test, FALSE) = FALSE
+           AND COALESCE(u.is_internal_test_account, FALSE) = FALSE
+           AND COALESCE(u.is_locked, FALSE) = FALSE
            AND u.email IS NOT NULL
-           AND TRIM(u.email) <> ''`,
+           AND TRIM(u.email) <> ''
+           AND (
+             COALESCE(c.is_management_managed, FALSE) = FALSE
+             OR EXISTS (
+               SELECT 1 FROM lms_access_grants g
+               WHERE g.user_id = u.id AND g.course_id = lc.course_id
+                 AND g.access_status = 'active' AND g.valid_from <= NOW()
+                 AND (g.valid_until IS NULL OR g.valid_until > NOW())
+             )
+           )`,
         [quiz.live_class_id],
       );
       profiles = classMembers.rows;
     } else if (quiz.course_id) {
       const courseMembers = await db.query(
         `SELECT DISTINCT u.id AS user_id, u.email, u.username,
-                COALESCE(NULLIF(sp.full_name, ''), u.username, u.email) AS display_name
+                COALESCE(NULLIF(sp.full_name, ''), u.username, u.email) AS display_name,
+                COALESCE(u.is_internal_test_account, FALSE) AS is_internal_test_account,
+                COALESCE(u.is_locked, FALSE) AS is_locked
          FROM users u
          LEFT JOIN student_profiles sp ON sp.user_id = u.id
          WHERE u.role = 'user'
+           AND COALESCE(u.is_internal_test_account, FALSE) = FALSE
+           AND COALESCE(u.is_locked, FALSE) = FALSE
            AND u.email IS NOT NULL
            AND TRIM(u.email) <> ''
            AND (
@@ -331,44 +418,226 @@ export const notifyHomeworkQuizPublished = async ({
       profiles = courseMembers.rows;
     }
 
+    profiles = profiles.filter(
+      (p) => !p.is_internal_test && !p.is_internal_test_account && !p.is_locked && isDeliverableEmail(p.email),
+    );
+
     if (profiles.length === 0 || typeof emailSender !== "function") {
       return { emailed: 0, skipped: false };
     }
 
-    const frontendUrl = (process.env.FRONTEND_URL || "http://localhost:5173").replace(/\/$/, "");
+    const frontendUrl = getEffectiveFrontendUrl();
     const actionUrl = `${frontendUrl}${quizLink(quiz.id)}`;
     let emailed = 0;
 
-    for (const profile of profiles) {
+    await runWithConcurrency(profiles, EMAIL_SEND_CONCURRENCY, async (profile) => {
+      const emailDedupeKey = `quiz:${quiz.id}:published:email:user:${profile.user_id}`;
+      if (await hasDeliveredOutboxEmail(db, emailDedupeKey)) return;
       try {
-        const delivery = await emailSender({
-          email: profile.email,
-          username: profile.display_name || profile.username,
-          homeworkKind: "quiz",
-          assignmentType: "quiz",
-          title: quiz.title,
-          description: quiz.description || "",
-          dueDate: quiz.due_date || null,
-          classTitle: quiz.class_title || null,
-          courseTitle: quiz.course_title || null,
-          sessionTitle: quiz.session_title || null,
-          instructorName: quiz.instructor_name || null,
-          durationMinutes: quiz.duration_minutes ?? null,
-          attemptLimit: quiz.attempt_limit ?? null,
-          passingScore: quiz.passing_score ?? null,
-          actionUrl,
-        });
-        if (delivery?.success === true) emailed += 1;
-        else console.error(`[AssignmentDeadlineNotification] Homework quiz email rejected for ${profile.email}:`, delivery?.error || "unknown delivery error");
+        const delivery = await emailSender(
+          {
+            email: profile.email,
+            username: profile.display_name || profile.username,
+            homeworkKind: "quiz",
+            assignmentType: "quiz",
+            title: quiz.title,
+            description: quiz.description || "",
+            dueDate: quiz.due_date || null,
+            classTitle: quiz.class_title || null,
+            courseTitle: quiz.course_title || null,
+            sessionTitle: quiz.session_title || null,
+            instructorName: quiz.instructor_name || null,
+            durationMinutes: quiz.duration_minutes ?? null,
+            attemptLimit: quiz.attempt_limit ?? null,
+            passingScore: quiz.passing_score ?? null,
+            actionUrl,
+          },
+          {
+            category,
+            eventType: "quiz.published",
+            triggerSource,
+            recipientUserId: profile.user_id,
+            recipientRole: "student",
+            liveClassId: quiz.live_class_id || null,
+            classTitle: quiz.class_title || null,
+            courseId: quiz.course_id || null,
+            courseTitle: quiz.course_title || null,
+            classSessionId: quiz.class_session_id || null,
+            sessionTitle: quiz.session_title || null,
+            entityType: "quiz",
+            entityId: quiz.id,
+            entityTitle: quiz.title,
+            actionUrl,
+            actorUserId: actorId || null,
+            reasonLabel: reasonLabel || "Công bố Quiz về nhà mới cho học viên",
+          },
+        );
+        if (isRealDeliverySuccess(delivery)) {
+          emailed += 1;
+          await recordDeliveredOutboxEmail(db, {
+            eventType: "quiz.published.email",
+            userId: profile.user_id,
+            dedupeKey: emailDedupeKey,
+            actorId,
+            payload: { quizId: quiz.id, userId: profile.user_id, providerMessageId: delivery?.messageId || null },
+          });
+        } else {
+          console.error(
+            `[AssignmentDeadlineNotification] Homework quiz email rejected for ${profile.email}:`,
+            delivery?.mock ? "mock mode in production" : delivery?.error || "unknown delivery error",
+          );
+        }
       } catch (emailErr) {
         console.error(`[AssignmentDeadlineNotification] Homework quiz email failed for ${profile.email}:`, emailErr.message);
       }
-    }
+    });
 
     return { emailed, skipped: false };
   } catch (error) {
     console.error("[AssignmentDeadlineNotification] Could not notify homework quiz publication:", error);
     return { emailed: 0, error: error?.message || "unknown" };
+  }
+};
+
+/**
+ * Thông báo cho giảng viên phụ trách lớp khi Admin / người khác công bố Quiz mới cho lớp.
+ * Không tự gửi lại cho chính người bấm công bố (actorId).
+ */
+export const notifyTeachersQuizPublished = async ({
+  quizId,
+  actorId = null,
+  db = { query },
+  emailSender = sendNotificationEmail,
+  notificationCreator = createNotification,
+}) => {
+  try {
+    const quizResult = await db.query(
+      `SELECT q.id, q.title, q.activity_scope, q.status, q.due_date, q.available_from, q.available_until,
+              q.duration_minutes, q.attempt_limit, q.course_id, q.live_class_id, q.class_session_id,
+              COALESCE(c.title, c.name, class_course.title, class_course.name) AS course_title,
+              lc.title AS class_title,
+              cs.title AS session_title
+       FROM quizzes q
+       LEFT JOIN courses c ON c.id = q.course_id
+       LEFT JOIN live_classes lc ON lc.id = q.live_class_id
+       LEFT JOIN courses class_course ON class_course.id = lc.course_id
+       LEFT JOIN class_sessions cs ON cs.id = q.class_session_id
+       WHERE q.id = $1`,
+      [quizId],
+    );
+    const quiz = quizResult.rows[0];
+    if (!quiz || !quiz.live_class_id || quiz.status !== "PUBLISHED") {
+      return { notified: 0, emailed: 0 };
+    }
+
+    const teacherRes = await db.query(
+      `WITH candidate_teachers AS (
+         SELECT instructor_id AS user_id FROM live_classes WHERE id = $1 AND instructor_id IS NOT NULL
+         UNION
+         SELECT teacher_id AS user_id FROM class_teachers WHERE live_class_id = $1 AND status = 'active'
+       )
+       SELECT DISTINCT u.id AS user_id, u.email,
+              COALESCE(NULLIF(u.management_display_name, ''), u.username, u.email) AS display_name
+       FROM candidate_teachers ct
+       JOIN users u ON u.id = ct.user_id
+       WHERE COALESCE(u.is_locked, FALSE) = FALSE
+         AND COALESCE(u.is_internal_test_account, FALSE) = FALSE
+         AND u.email IS NOT NULL AND TRIM(u.email) <> ''`,
+      [quiz.live_class_id],
+    );
+
+    const seenEmails = new Set();
+    const teachers = [];
+    for (const row of teacherRes.rows) {
+      if (actorId && Number(row.user_id) === Number(actorId)) continue;
+      const normEmail = String(row.email || "").trim().toLowerCase();
+      if (!isDeliverableEmail(normEmail) || seenEmails.has(normEmail)) continue;
+      seenEmails.add(normEmail);
+      teachers.push(row);
+    }
+
+    if (teachers.length === 0) return { notified: 0, emailed: 0 };
+
+    const frontendUrl = getEffectiveFrontendUrl();
+    const teacherLink = `/lms/teacher/quizzes?classId=${quiz.live_class_id}`;
+    const actionUrl = `${frontendUrl}${teacherLink}`;
+    const closeText = quiz.due_date || quiz.available_until
+      ? formatDeadline(quiz.due_date || quiz.available_until)
+      : "Chưa đặt hạn";
+    const openText = quiz.available_from ? formatDeadline(quiz.available_from) : "Mở ngay";
+    const title = `Quiz mới đã công bố: ${quiz.title} (${quiz.class_title || `Lớp #${quiz.live_class_id}`})`;
+    const plainMessage = `Quiz "${quiz.title}" vừa được công bố cho lớp ${quiz.class_title || `#${quiz.live_class_id}`}. Thời lượng: ${quiz.duration_minutes || 0} phút · Tối đa ${quiz.attempt_limit || 1} lượt · Mở: ${openText} · Hạn đóng: ${closeText}.`;
+    const htmlBody = `<p style="margin:0 0 12px 0;">Hệ thống vừa công bố bài Quiz <strong>${escapeEmailHtml(quiz.title)}</strong> cho lớp <strong>${escapeEmailHtml(quiz.class_title || `#${quiz.live_class_id}`)}</strong>:</p><ul style="margin:0;padding-left:18px;line-height:1.8;">${quiz.session_title ? `<li><strong>Buổi học:</strong> ${escapeEmailHtml(quiz.session_title)}</li>` : ""}<li><strong>Thời lượng:</strong> ${Number(quiz.duration_minutes) > 0 ? `${Number(quiz.duration_minutes)} phút` : "Không giới hạn"} • <strong>Số lượt:</strong> tối đa ${Number(quiz.attempt_limit) || 1} lượt</li><li><strong>Mở đề:</strong> ${escapeEmailHtml(openText)} • <strong>Hạn đóng:</strong> ${escapeEmailHtml(closeText)}</li></ul>`;
+
+    let notified = 0;
+    let emailed = 0;
+
+    await runWithConcurrency(teachers, EMAIL_SEND_CONCURRENCY, async (teacher) => {
+      const notif = await notificationCreator({
+        userId: teacher.user_id,
+        title,
+        message: plainMessage,
+        eventType: "quiz.published",
+        linkUrl: teacherLink,
+        data: { quizId: quiz.id, liveClassId: quiz.live_class_id, classSessionId: quiz.class_session_id },
+        actorId,
+        dedupeKey: `quiz:${quiz.id}:published:teacher:${teacher.user_id}`,
+      }).catch(() => null);
+      if (notif && !notif._deduped) notified += 1;
+
+      const emailDedupeKey = `quiz:${quiz.id}:published:teacher_email:user:${teacher.user_id}`;
+      if (await hasDeliveredOutboxEmail(db, emailDedupeKey)) return;
+
+      try {
+        const delivery = await emailSender(
+          {
+            email: teacher.email,
+            username: teacher.display_name,
+            title,
+            message: plainMessage,
+            htmlBody,
+            actionUrl,
+            actionText: "Mở quản lý Quiz của lớp →",
+          },
+          {
+            category: "quiz_published",
+            eventType: "quiz.published_teacher",
+            triggerSource: "web",
+            recipientUserId: teacher.user_id,
+            recipientRole: "teacher",
+            liveClassId: quiz.live_class_id,
+            classTitle: quiz.class_title || null,
+            courseId: quiz.course_id || null,
+            courseTitle: quiz.course_title || null,
+            classSessionId: quiz.class_session_id || null,
+            sessionTitle: quiz.session_title || null,
+            entityType: "quiz",
+            entityId: quiz.id,
+            entityTitle: quiz.title,
+            actionUrl,
+            actorUserId: actorId || null,
+            reasonLabel: "Thông báo giảng viên phụ trách có Quiz mới được công bố",
+          },
+        );
+        if (isRealDeliverySuccess(delivery)) {
+          emailed += 1;
+          await recordDeliveredOutboxEmail(db, {
+            eventType: "quiz.published.teacher_email",
+            userId: teacher.user_id,
+            dedupeKey: emailDedupeKey,
+            actorId,
+            payload: { quizId: quiz.id, userId: teacher.user_id, providerMessageId: delivery?.messageId || null },
+          });
+        }
+      } catch (err) {
+        console.error(`[AssignmentDeadlineNotification] Teacher quiz email failed for ${teacher.email}:`, err.message);
+      }
+    });
+
+    return { notified, emailed };
+  } catch (error) {
+    console.error("[AssignmentDeadlineNotification] Could not notify teachers on quiz publication:", error);
+    return { notified: 0, emailed: 0 };
   }
 };
 
@@ -402,20 +671,32 @@ const deliverTwelveHourHomeworkReminder = async ({
   emailSender,
   notificationCreator,
 }) => {
-  if (!target?.userId || !target?.email || !target?.dueDate) return { emailed: 0, notified: 0 };
+  if (!target?.userId || !target?.email || !target?.dueDate || !isDeliverableEmail(target.email)) {
+    return { emailed: 0, notified: 0 };
+  }
   const dueKey = new Date(target.dueDate).toISOString();
   const dedupeBase = `${target.kind}:${target.itemId}:user:${target.userId}:due:${dueKey}:12h`;
   const emailDedupeKey = `${dedupeBase}:email`;
   const notificationDedupeKey = `${dedupeBase}:notification`;
 
   const existingDelivery = await db.query(
-    `SELECT id, status FROM notification_outbox
+    `SELECT id, status, COALESCE(retry_count, 0) AS retry_count, next_attempt_at
+     FROM notification_outbox
      WHERE dedupe_key = $1 ORDER BY id DESC LIMIT 1`,
     [emailDedupeKey],
   );
-  if (existingDelivery.rows[0]?.status === "delivered") return { emailed: 0, notified: 0 };
+  const existingRow = existingDelivery.rows[0];
+  if (existingRow?.status === "delivered") return { emailed: 0, notified: 0 };
+  if (existingRow?.status === "failed") {
+    const retries = Number(existingRow.retry_count || 0);
+    if (retries >= MAX_REMINDER_RETRIES) return { emailed: 0, notified: 0 };
+    if (existingRow.next_attempt_at && new Date(existingRow.next_attempt_at).getTime() > Date.now()) {
+      return { emailed: 0, notified: 0 };
+    }
+  }
 
-  let outboxId = existingDelivery.rows[0]?.id;
+  let outboxId = existingRow?.id;
+  const previousRetryCount = Number(existingRow?.retry_count || 0);
   if (outboxId) {
     await db.query(
       `UPDATE notification_outbox
@@ -454,34 +735,67 @@ const deliverTwelveHourHomeworkReminder = async ({
       data: { kind: "due_12h", itemId: target.itemId, dueDate: dueKey },
       dedupeKey: notificationDedupeKey,
     });
-    if (notification) notified = 1;
+    if (notification && !notification._deduped) notified = 1;
   }
 
+  const actionUrl = `${getEffectiveFrontendUrl()}${target.linkPath}`;
   try {
-    const delivery = await emailSender({
-      email: target.email,
-      username: target.displayName,
-      homeworkKind: target.kind,
-      title: target.title,
-      dueDate: target.dueDate,
-      classTitle: target.classTitle,
-      courseTitle: target.courseTitle,
-      sessionTitle: target.sessionTitle,
-      actionUrl: `${(process.env.FRONTEND_URL || "http://localhost:5173").replace(/\/$/, "")}${target.linkPath}`,
-    });
+    const delivery = await emailSender(
+      {
+        email: target.email,
+        username: target.displayName,
+        homeworkKind: target.kind,
+        title: target.title,
+        dueDate: target.dueDate,
+        classTitle: target.classTitle,
+        courseTitle: target.courseTitle,
+        sessionTitle: target.sessionTitle,
+        actionUrl,
+      },
+      {
+        category: target.kind === "quiz" ? "quiz_reminder_12h" : "assignment_reminder_12h",
+        eventType: target.kind === "quiz" ? "quiz.due_12h" : "assignment.due_12h",
+        triggerSource: "worker",
+        recipientUserId: target.userId,
+        recipientRole: "student",
+        liveClassId: target.liveClassId || null,
+        classTitle: target.classTitle || null,
+        courseId: target.courseId || null,
+        courseTitle: target.courseTitle || null,
+        classSessionId: target.classSessionId || null,
+        sessionTitle: target.sessionTitle || null,
+        entityType: target.kind,
+        entityId: target.itemId,
+        entityTitle: target.title,
+        actionUrl,
+        reasonLabel: target.kind === "quiz"
+          ? "Nhắc hạn nộp Quiz về nhà (trước 12 giờ)"
+          : "Nhắc hạn nộp Bài tập về nhà (trước 12 giờ)",
+        metadata: { dueDate: dueKey, outboxId },
+      },
+    );
     if (delivery?.success !== true || delivery?.mock === true) {
       throw new Error(delivery?.mock ? "Email provider is in mock mode" : delivery?.error || "Email provider rejected reminder");
     }
     await db.query(
-      `UPDATE notification_outbox SET status = 'delivered', delivered_at = NOW(), payload = payload || $2::jsonb
+      `UPDATE notification_outbox
+       SET status = 'delivered', delivered_at = NOW(), next_attempt_at = NULL, payload = payload || $2::jsonb
        WHERE id = $1`,
       [outboxId, JSON.stringify({ providerMessageId: delivery.messageId || null })],
     );
     return { emailed: 1, notified };
   } catch (error) {
+    const nextRetryCount = previousRetryCount + 1;
+    const backoffMinutes = REMINDER_BACKOFF_MINUTES[Math.min(nextRetryCount - 1, REMINDER_BACKOFF_MINUTES.length - 1)];
+    const nextAttemptAt = new Date(Date.now() + backoffMinutes * 60 * 1000);
     await db.query(
-      `UPDATE notification_outbox SET status = 'failed', payload = payload || $2::jsonb WHERE id = $1`,
-      [outboxId, JSON.stringify({ lastError: String(error?.message || error).slice(0, 500) })],
+      `UPDATE notification_outbox
+       SET status = 'failed',
+           retry_count = $2,
+           next_attempt_at = $3,
+           payload = payload || $4::jsonb
+       WHERE id = $1`,
+      [outboxId, nextRetryCount, nextAttemptAt, JSON.stringify({ lastError: String(error?.message || error).slice(0, 500) })],
     );
     console.error(`[AssignmentDeadlineNotification] 12-hour reminder failed for ${target.email}:`, error.message);
     return { emailed: 0, notified };
@@ -556,8 +870,11 @@ export const processAssignmentDeadlineReminders = async ({
                 displayName: profile.display_name || profile.username,
                 title: fullAssignment.title,
                 dueDate: effective.due_date,
+                liveClassId: fullAssignment.live_class_id || null,
                 classTitle: fullAssignment.class_title,
+                courseId: fullAssignment.course_id || null,
                 courseTitle: fullAssignment.course_title,
+                classSessionId: fullAssignment.class_session_id || null,
                 sessionTitle: fullAssignment.session_title,
                 linkPath: assignmentLink(assignment.id),
               },
@@ -571,10 +888,13 @@ export const processAssignmentDeadlineReminders = async ({
 
     const quizCandidates = await db.query(
       `SELECT q.id, q.title, q.due_date, q.available_until, q.live_class_id,
-              COALESCE(c.title, c.name) AS course_title, lc.title AS class_title, cs.title AS session_title
+              COALESCE(q.course_id, lc.course_id) AS course_id, q.class_session_id,
+              COALESCE(c.title, c.name, lc_course.title, lc_course.name) AS course_title,
+              lc.title AS class_title, cs.title AS session_title
        FROM quizzes q
        JOIN live_classes lc ON lc.id = q.live_class_id
        LEFT JOIN courses c ON c.id = q.course_id
+       LEFT JOIN courses lc_course ON lc_course.id = lc.course_id
        LEFT JOIN class_sessions cs ON cs.id = q.class_session_id
        WHERE q.status = 'PUBLISHED' AND q.activity_scope = 'homework'
          AND (
@@ -605,6 +925,7 @@ export const processAssignmentDeadlineReminders = async ({
          WHERE ce.live_class_id = $1 AND ce.status = 'active'
            AND COALESCE(ce.is_internal_test, FALSE) = FALSE
            AND COALESCE(u.is_internal_test_account, FALSE) = FALSE
+           AND COALESCE(u.is_locked, FALSE) = FALSE
            AND u.email IS NOT NULL AND TRIM(u.email) <> ''
            AND NOT EXISTS (
              SELECT 1 FROM quiz_attempts qa
@@ -626,8 +947,11 @@ export const processAssignmentDeadlineReminders = async ({
             displayName: recipient.display_name || recipient.username,
             title: quiz.title,
             dueDate: recipient.due_at,
+            liveClassId: quiz.live_class_id || null,
             classTitle: quiz.class_title,
+            courseId: quiz.course_id || null,
             courseTitle: quiz.course_title,
+            classSessionId: quiz.class_session_id || null,
             sessionTitle: quiz.session_title,
             linkPath: quizLink(quiz.id),
           },

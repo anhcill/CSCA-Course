@@ -4,21 +4,61 @@
  * ==============================================================================
  * Dịch vụ gửi email giao dịch (Transactional Email) sử dụng Brevo REST API v3.
  * Tự động hỗ trợ:
- * 1. Chế độ Mock / Sandbox: Khi chưa cấu hình BREVO_API_KEY (in OTP ra console, không lỗi).
+ * 1. Chế độ Mock / Sandbox: Khi chưa cấu hình BREVO_API_KEY (không gọi API ngoài).
  * 2. Chế độ Production: Gửi email thực qua https://api.brevo.com/v3/smtp/email.
- * 3. Hỗ trợ đầy đủ các loại email: Xác thực đăng ký (OTP), Chào mừng (Welcome),
- *    Quên mật khẩu (Password Reset), Đổi mật khẩu thành công, Thông báo học tập.
+ * 3. Tự động lọc địa chỉ email không hợp lệ / synthetic (.invalid/.local/.internal).
+ * 4. Tự động ghi nhật ký gửi email vào bảng email_delivery_logs cho trang Báo cáo gửi mail Admin.
+ * 5. Escape HTML đầy đủ để tránh vỡ nội dung (nhất là công thức toán <, >) và ngăn HTML injection.
  * ==============================================================================
  */
 
+import { recordEmailDeliveryLog } from "./emailDeliveryLog.service.js";
+
 const BREVO_API_URL = "https://api.brevo.com/v3/smtp/email";
+const SYNTHETIC_EMAIL_SUFFIXES = [".invalid", ".local", ".internal"];
+
+export const escapeEmailHtml = (value) =>
+  String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+
+export const isDeliverableEmail = (rawEmail) => {
+  const normalized = String(rawEmail || "").trim().toLowerCase();
+  if (!normalized || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)) return false;
+  return !SYNTHETIC_EMAIL_SUFFIXES.some((suffix) => normalized.endsWith(suffix));
+};
+
+export const getEffectiveFrontendUrl = (overrideUrl = null) => {
+  const raw = String(overrideUrl || process.env.FRONTEND_URL || "http://localhost:5173");
+  const primaryOrigin = raw
+    .split(",")
+    .map((origin) => origin.trim())
+    .find(Boolean) || "http://localhost:5173";
+  return primaryOrigin.replace(/\/+$/, "");
+};
+
+export const getSupportEmail = () =>
+  (
+    process.env.SUPPORT_EMAIL
+    || process.env.BREVO_SUPPORT_EMAIL
+    || process.env.BREVO_SENDER_EMAIL
+    || process.env.EMAIL_FROM
+    || "notification@molystudio.online"
+  ).trim();
 
 /**
  * Lấy cấu hình Brevo từ biến môi trường
  */
 const getBrevoConfig = () => {
   const apiKey = (process.env.BREVO_API_KEY || "").trim();
-  const senderEmail = (process.env.BREVO_SENDER_EMAIL || process.env.EMAIL_FROM || "no-reply@molycourse.com").trim();
+  const senderEmail = (
+    process.env.BREVO_SENDER_EMAIL
+    || process.env.EMAIL_FROM
+    || "notification@molystudio.online"
+  ).trim();
   const senderName = (process.env.BREVO_SENDER_NAME || "Moly Course").trim();
   const isConfigured = Boolean(apiKey && apiKey !== "YOUR_BREVO_API_KEY" && apiKey.length > 10);
 
@@ -26,15 +66,81 @@ const getBrevoConfig = () => {
 };
 
 /**
+ * Thông tin trạng thái an toàn (không lộ API key) cho giao diện quản trị
+ */
+export const getBrevoHealthStatus = () => {
+  const { senderEmail, senderName, isConfigured } = getBrevoConfig();
+  return {
+    provider: "brevo",
+    isConfigured,
+    mode: isConfigured ? "production" : "mock",
+    senderEmail,
+    senderName,
+    supportEmail: getSupportEmail(),
+    frontendUrl: getEffectiveFrontendUrl(),
+    nodeEnv: process.env.NODE_ENV || "development",
+  };
+};
+
+/**
+ * Xác định email có thực sự được giao thành công hay không.
+ * Ở môi trường production (hoặc khi requireNonMock = true), chế độ mock KHÔNG được coi là đã gửi thật.
+ */
+export const isRealDeliverySuccess = (
+  delivery,
+  { requireNonMock = process.env.NODE_ENV === "production" } = {},
+) => Boolean(delivery?.success === true && (!requireNonMock || delivery?.mock !== true));
+
+/**
+ * Chạy tác vụ gửi email hàng loạt song song có giới hạn concurrency để tránh timeout HTTP.
+ */
+export const runWithConcurrency = async (items, concurrency = 5, worker) => {
+  const list = Array.isArray(items) ? items : [];
+  if (list.length === 0) return [];
+  const limit = Math.max(1, Math.min(Number(concurrency) || 5, list.length));
+  const results = new Array(list.length);
+  let cursor = 0;
+
+  const runners = Array.from({ length: limit }, async () => {
+    while (true) {
+      const current = cursor;
+      cursor += 1;
+      if (current >= list.length) break;
+      results[current] = await worker(list[current], current);
+    }
+  });
+  await Promise.all(runners);
+  return results;
+};
+
+const stripHtmlTags = (value) =>
+  String(value || "")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+const mergeAuditContext = (defaults, paramContext, argContext) => ({
+  ...defaults,
+  ...(paramContext && typeof paramContext === "object" ? paramContext : {}),
+  ...(argContext && typeof argContext === "object" ? argContext : {}),
+});
+
+/**
  * Khung HTML email chuẩn thương hiệu Moly Course
  */
 const createBaseEmailHtml = ({ title, preheader = "", bodyContent, showSecurityNote = true }) => {
+  const safeTitle = escapeEmailHtml(title || "Moly Course");
+  const safePreheader = escapeEmailHtml(preheader || "");
+  const supportEmail = getSupportEmail();
+  const safeSupportEmail = escapeEmailHtml(supportEmail);
+  const currentYear = new Date().getFullYear();
+
   return `<!DOCTYPE html>
 <html lang="vi">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${title}</title>
+  <title>${safeTitle}</title>
   <style>
     body {
       margin: 0;
@@ -158,12 +264,12 @@ const createBaseEmailHtml = ({ title, preheader = "", bodyContent, showSecurityN
   </style>
 </head>
 <body>
-  ${preheader ? `<span style="display:none;font-size:0px;line-height:0px;max-height:0px;max-width:0px;opacity:0;overflow:hidden;">${preheader}</span>` : ""}
+  ${safePreheader ? `<span style="display:none;font-size:0px;line-height:0px;max-height:0px;max-width:0px;opacity:0;overflow:hidden;">${safePreheader}</span>` : ""}
   <div class="wrapper">
     <div class="container">
       <div class="header">
         <div class="logo-badge">Moly Course</div>
-        <h1 class="header-title">${title}</h1>
+        <h1 class="header-title">${safeTitle}</h1>
       </div>
       <div class="content">
         ${bodyContent}
@@ -176,9 +282,9 @@ const createBaseEmailHtml = ({ title, preheader = "", bodyContent, showSecurityN
         }
       </div>
       <div class="footer">
-        <p style="margin: 0 0 8px 0;"><strong>Moly Course</strong> — Nền tảng học tập & luyện thi trực tuyến HSK & CSCA</p>
-        <p style="margin: 0;">Mọi thắc mắc vui lòng liên hệ: <a href="mailto:support@molycourse.com">support@molycourse.com</a></p>
-        <p style="margin: 8px 0 0 0; font-size: 11px; color: #cbd5e1;">© 2026 Moly Course. All rights reserved.</p>
+        <p style="margin: 0 0 8px 0;"><strong>Moly Course</strong> — Nền tảng học tập &amp; luyện thi trực tuyến HSK &amp; CSCA</p>
+        <p style="margin: 0;">Mọi thắc mắc vui lòng liên hệ: <a href="mailto:${safeSupportEmail}">${safeSupportEmail}</a></p>
+        <p style="margin: 8px 0 0 0; font-size: 11px; color: #cbd5e1;">© ${currentYear} Moly Course. All rights reserved.</p>
       </div>
     </div>
   </div>
@@ -186,40 +292,99 @@ const createBaseEmailHtml = ({ title, preheader = "", bodyContent, showSecurityN
 </html>`;
 };
 
+const logDeliveryAttempt = async ({ to, toName, subject, status, providerMessageId, errorMessage, auditContext }) => {
+  const ctx = auditContext && typeof auditContext === "object" ? auditContext : {};
+  await recordEmailDeliveryLog(
+    {
+      recipientEmail: to,
+      recipientName: toName || ctx.recipientName,
+      recipientUserId: ctx.recipientUserId,
+      recipientRole: ctx.recipientRole,
+      liveClassId: ctx.liveClassId,
+      classTitle: ctx.classTitle,
+      courseId: ctx.courseId,
+      courseTitle: ctx.courseTitle,
+      classSessionId: ctx.classSessionId,
+      sessionTitle: ctx.sessionTitle,
+      entityType: ctx.entityType,
+      entityId: ctx.entityId,
+      entityTitle: ctx.entityTitle,
+      category: ctx.category || "general",
+      eventType: ctx.eventType || `email.${ctx.category || "general"}`,
+      templateName: ctx.templateName || "sendBrevoEmail",
+      triggerSource: ctx.triggerSource || "web",
+      reasonLabel: ctx.reasonLabel,
+      subject,
+      actionUrl: ctx.actionUrl,
+      status,
+      provider: "brevo",
+      providerMessageId,
+      errorMessage,
+      actorUserId: ctx.actorUserId,
+      metadata: ctx.metadata || {},
+      sourceRef: ctx.sourceRef,
+    },
+    { db: ctx.db || null },
+  );
+};
+
 /**
  * Gửi email qua Brevo REST API v3
- * @param {Object} options
- * @param {string} options.to - Địa chỉ email người nhận
- * @param {string} [options.toName] - Tên người nhận
- * @param {string} options.subject - Tiêu đề email
- * @param {string} options.htmlContent - Nội dung HTML
- * @param {string} [options.textContent] - Nội dung text thuần
- * @returns {Promise<{success: boolean, messageId?: string, mock?: boolean, error?: string}>}
  */
-export const sendBrevoEmail = async ({ to, toName, subject, htmlContent, textContent }) => {
+export const sendBrevoEmail = async ({ to, toName, subject, htmlContent, textContent, auditContext }) => {
   const { apiKey, senderEmail, senderName, isConfigured } = getBrevoConfig();
+  const normalizedTo = String(to || "").trim();
+
+  if (!isDeliverableEmail(normalizedTo)) {
+    const errorMessage = "Địa chỉ email không hợp lệ hoặc là email nội bộ (synthetic)";
+    await logDeliveryAttempt({
+      to: normalizedTo || "(empty)",
+      toName,
+      subject,
+      status: "skipped",
+      errorMessage,
+      auditContext,
+    });
+    return {
+      success: false,
+      skipped: true,
+      error: errorMessage,
+    };
+  }
 
   // ── MOCK / SANDBOX MODE: Khi chưa cấu hình key ────────────────────────────
   if (!isConfigured) {
+    const mockId = `mock-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     console.log("==================================================================");
     console.log(`📧 [BREVO EMAIL SERVICE - MOCK MODE]`);
-    console.log(`👉 Trạng thái: Chưa cấu hình BREVO_API_KEY (Sẽ cấu hình sau)`);
+    console.log(`👉 Trạng thái: Chưa cấu hình BREVO_API_KEY`);
     console.log(`📨 Người gửi: "${senderName}" <${senderEmail}>`);
-    console.log(`📬 Người nhận: ${toName ? `"${toName}" ` : ""}<${to}>`);
+    console.log(`📬 Người nhận: ${toName ? `"${toName}" ` : ""}<${normalizedTo}>`);
     console.log(`📌 Tiêu đề: ${subject}`);
     if (textContent) {
       console.log(`📝 Nội dung tóm tắt: ${textContent.slice(0, 160)}...`);
     }
     console.log("==================================================================");
 
+    await logDeliveryAttempt({
+      to: normalizedTo,
+      toName,
+      subject,
+      status: "mock",
+      providerMessageId: mockId,
+      errorMessage: "BREVO_API_KEY chưa được cấu hình (Mock mode)",
+      auditContext,
+    });
+
     return {
       success: true,
       mock: true,
-      messageId: `mock-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      messageId: mockId,
     };
   }
 
   // ── PRODUCTION MODE: Gửi thực tế qua Brevo API ────────────────────────────
+  let timeoutId = null;
   try {
     const payload = {
       sender: {
@@ -228,8 +393,8 @@ export const sendBrevoEmail = async ({ to, toName, subject, htmlContent, textCon
       },
       to: [
         {
-          email: to,
-          name: toName || to.split("@")[0],
+          email: normalizedTo,
+          name: toName || normalizedTo.split("@")[0],
         },
       ],
       subject,
@@ -241,7 +406,7 @@ export const sendBrevoEmail = async ({ to, toName, subject, htmlContent, textCon
     }
 
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 10000); // 10s timeout
+    timeoutId = setTimeout(() => controller.abort(), 10000); // 10s timeout
 
     const response = await fetch(BREVO_API_URL, {
       method: "POST",
@@ -254,11 +419,21 @@ export const sendBrevoEmail = async ({ to, toName, subject, htmlContent, textCon
       signal: controller.signal,
     });
 
-    clearTimeout(timeout);
+    clearTimeout(timeoutId);
+    timeoutId = null;
 
     if (!response.ok) {
-      const errorText = await response.text();
+      const errorText = await response.text().catch(() => "");
+      const conciseError = `Brevo API error: ${response.status}${errorText ? ` - ${errorText.slice(0, 300)}` : ""}`;
       console.error(`[BREVO API ERROR] Status ${response.status}:`, errorText);
+      await logDeliveryAttempt({
+        to: normalizedTo,
+        toName,
+        subject,
+        status: "failed",
+        errorMessage: conciseError,
+        auditContext,
+      });
       return {
         success: false,
         error: `Brevo API error: ${response.status}`,
@@ -266,18 +441,38 @@ export const sendBrevoEmail = async ({ to, toName, subject, htmlContent, textCon
     }
 
     const result = await response.json().catch(() => ({}));
-    console.log(`[BREVO SUCCESS] Email sent to ${to}, messageId: ${result.messageId || "ok"}`);
+    console.log(`[BREVO SUCCESS] Email sent to ${normalizedTo}, messageId: ${result.messageId || "ok"}`);
+
+    await logDeliveryAttempt({
+      to: normalizedTo,
+      toName,
+      subject,
+      status: "sent",
+      providerMessageId: result.messageId || null,
+      auditContext,
+    });
 
     return {
       success: true,
       messageId: result.messageId,
     };
   } catch (error) {
-    console.error("[BREVO EMAIL SERVICE EXCEPTION]:", error.message);
-    // Không ném exception để tránh làm sập flow đăng ký/đặt lại mật khẩu
+    if (timeoutId) clearTimeout(timeoutId);
+    const errorMessage = error?.name === "AbortError"
+      ? "Brevo API request timeout (10s)"
+      : error?.message || "Unknown Brevo exception";
+    console.error("[BREVO EMAIL SERVICE EXCEPTION]:", errorMessage);
+    await logDeliveryAttempt({
+      to: normalizedTo,
+      toName,
+      subject,
+      status: "failed",
+      errorMessage,
+      auditContext,
+    });
     return {
       success: false,
-      error: error.message,
+      error: errorMessage,
     };
   }
 };
@@ -285,17 +480,19 @@ export const sendBrevoEmail = async ({ to, toName, subject, htmlContent, textCon
 /**
  * 1. Gửi mã OTP xác nhận đăng ký tài khoản
  */
-export const sendSignupOtpEmail = async ({ email, username, otpCode }) => {
+export const sendSignupOtpEmail = async ({ email, username, otpCode, auditContext: paramAudit }, auditContext) => {
   const title = "Mã Xác Thực Đăng Ký Tài Khoản";
+  const safeUsername = escapeEmailHtml(username || "học viên");
+  const safeOtp = escapeEmailHtml(otpCode);
   const bodyContent = `
-    <p style="font-size: 15px; margin-top: 0;">Xin chào <strong>${username || "học viên"}</strong>,</p>
+    <p style="font-size: 15px; margin-top: 0;">Xin chào <strong>${safeUsername}</strong>,</p>
     <p style="font-size: 14px; color: #475569;">
       Cảm ơn bạn đã lựa chọn tham gia học tập tại <strong>Moly Course</strong>. Để hoàn tất quy trình tạo tài khoản và bảo mật email, vui lòng nhập mã xác thực gồm 6 chữ số dưới đây:
     </p>
 
     <div class="otp-box">
       <div class="otp-label">MÃ XÁC THỰC CỦA BẠN</div>
-      <div class="otp-code">${otpCode}</div>
+      <div class="otp-code">${safeOtp}</div>
       <div class="otp-expire">⏳ Mã có hiệu lực trong vòng 5 phút</div>
     </div>
 
@@ -315,23 +512,37 @@ export const sendSignupOtpEmail = async ({ email, username, otpCode }) => {
       showSecurityNote: true,
     }),
     textContent: `Mã xác thực đăng ký tài khoản Moly Course của bạn là: ${otpCode}. Mã có hiệu lực trong 5 phút.`,
+    auditContext: mergeAuditContext(
+      {
+        category: "auth",
+        eventType: "auth.signup_otp",
+        templateName: "sendSignupOtpEmail",
+        triggerSource: "web",
+        recipientRole: "guest",
+        reasonLabel: "Gửi mã OTP xác thực đăng ký tài khoản",
+      },
+      paramAudit,
+      auditContext,
+    ),
   });
 };
 
 /**
  * 2. Gửi email chào mừng học viên gia nhập Moly Course
  */
-export const sendWelcomeEmail = async ({ email, username }) => {
+export const sendWelcomeEmail = async ({ email, username, auditContext: paramAudit }, auditContext) => {
   const title = "Chào Mừng Gia Nhập Moly Course!";
+  const safeUsername = escapeEmailHtml(username || "học viên");
+  const coursesUrl = `${getEffectiveFrontendUrl()}/courses`;
   const bodyContent = `
-    <p style="font-size: 15px; margin-top: 0;">Xin chào <strong>${username}</strong> 🎉,</p>
+    <p style="font-size: 15px; margin-top: 0;">Xin chào <strong>${safeUsername}</strong> 🎉,</p>
     <p style="font-size: 14px; color: #475569;">
       Tài khoản của bạn tại <strong>Moly Course</strong> đã được kích hoạt thành công! Giờ đây bạn đã có thể bắt đầu hành trình chinh phục các khóa học chất lượng cao:
     </p>
 
     <div style="background-color: #f8fafc; border-radius: 12px; padding: 18px; margin: 20px 0; border: 1px solid #e2e8f0;">
       <ul style="margin: 0; padding-left: 20px; font-size: 14px; color: #334155; line-height: 1.8;">
-        <li>🎓 <strong>Mục Khóa Học CSCA:</strong> Luyện thi chuẩn hóa Toán học & Dự bị Đại học chuyên sâu.</li>
+        <li>🎓 <strong>Mục Khóa Học CSCA:</strong> Luyện thi chuẩn hóa Toán học &amp; Dự bị Đại học chuyên sâu.</li>
         <li>🇨🇳 <strong>Mục Khóa Học Tiếng Trung:</strong> Lộ trình chuẩn HSK 1 đến HSK 6 và luyện phản xạ khẩu ngữ HSKK.</li>
         <li>📁 <strong>Kho Tài Liệu:</strong> Slide bài giảng, sổ tay từ vựng và audio luyện nghe miễn phí.</li>
         <li>📝 <strong>Bài Tập Tương Tác:</strong> Làm bài trắc nghiệm ngay dưới video bài học và nhận giải thích chi tiết.</li>
@@ -339,7 +550,7 @@ export const sendWelcomeEmail = async ({ email, username }) => {
     </div>
 
     <div style="text-align: center;">
-      <a href="${process.env.FRONTEND_URL || "http://localhost:5173"}/courses" class="btn">
+      <a href="${escapeEmailHtml(coursesUrl)}" class="btn">
         Khám Phá Khóa Học Ngay →
       </a>
     </div>
@@ -359,24 +570,39 @@ export const sendWelcomeEmail = async ({ email, username }) => {
       bodyContent,
       showSecurityNote: false,
     }),
-    textContent: `Chào mừng ${username} đến với Moly Course! Tài khoản của bạn đã được kích hoạt thành công.`,
+    textContent: `Chào mừng ${username || "bạn"} đến với Moly Course! Tài khoản của bạn đã được kích hoạt thành công.`,
+    auditContext: mergeAuditContext(
+      {
+        category: "auth",
+        eventType: "auth.welcome",
+        templateName: "sendWelcomeEmail",
+        triggerSource: "web",
+        recipientRole: "student",
+        actionUrl: coursesUrl,
+        reasonLabel: "Chào mừng học viên hoàn tất đăng ký tài khoản",
+      },
+      paramAudit,
+      auditContext,
+    ),
   });
 };
 
 /**
  * 3. Gửi mã xác nhận quên mật khẩu / đặt lại mật khẩu
  */
-export const sendPasswordResetOtpEmail = async ({ email, resetCode }) => {
+export const sendPasswordResetOtpEmail = async ({ email, resetCode, auditContext: paramAudit }, auditContext) => {
   const title = "Yêu Cầu Đặt Lại Mật Khẩu";
+  const safeEmail = escapeEmailHtml(email);
+  const safeCode = escapeEmailHtml(resetCode);
   const bodyContent = `
     <p style="font-size: 15px; margin-top: 0;">Xin chào,</p>
     <p style="font-size: 14px; color: #475569;">
-      Chúng tôi nhận được yêu cầu đặt lại mật khẩu cho tài khoản liên kết với email <strong>${email}</strong> trên nền tảng <strong>Moly Course</strong>.
+      Chúng tôi nhận được yêu cầu đặt lại mật khẩu cho tài khoản liên kết với email <strong>${safeEmail}</strong> trên nền tảng <strong>Moly Course</strong>.
     </p>
 
     <div class="otp-box">
       <div class="otp-label">MÃ ĐẶT LẠI MẬT KHẨU</div>
-      <div class="otp-code">${resetCode}</div>
+      <div class="otp-code">${safeCode}</div>
       <div class="otp-expire">⏳ Mã có hiệu lực trong vòng 5 phút</div>
     </div>
 
@@ -395,18 +621,35 @@ export const sendPasswordResetOtpEmail = async ({ email, resetCode }) => {
       showSecurityNote: true,
     }),
     textContent: `Mã xác thực đặt lại mật khẩu Moly Course của bạn là: ${resetCode}. Mã có hiệu lực trong 5 phút.`,
+    auditContext: mergeAuditContext(
+      {
+        category: "auth",
+        eventType: "auth.password_reset_otp",
+        templateName: "sendPasswordResetOtpEmail",
+        triggerSource: "web",
+        recipientRole: "student",
+        reasonLabel: "Gửi mã OTP đặt lại mật khẩu",
+      },
+      paramAudit,
+      auditContext,
+    ),
   });
 };
 
 /**
  * 4. Gửi email thông báo đổi mật khẩu thành công
  */
-export const sendPasswordChangedNotificationEmail = async ({ email, username }) => {
+export const sendPasswordChangedNotificationEmail = async (
+  { email, username, auditContext: paramAudit },
+  auditContext,
+) => {
   const title = "Mật Khẩu Đã Được Thay Đổi";
+  const changedAtVn = new Date().toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
+  const supportEmail = getSupportEmail();
   const bodyContent = `
-    <p style="font-size: 15px; margin-top: 0;">Xin chào <strong>${username || "học viên"}</strong>,</p>
+    <p style="font-size: 15px; margin-top: 0;">Xin chào <strong>${escapeEmailHtml(username || "học viên")}</strong>,</p>
     <p style="font-size: 14px; color: #475569;">
-      Mật khẩu cho tài khoản Moly Course của bạn (email: <strong>${email}</strong>) vừa được cập nhật thành công vào lúc <strong>${new Date().toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}</strong>.
+      Mật khẩu cho tài khoản Moly Course của bạn (email: <strong>${escapeEmailHtml(email)}</strong>) vừa được cập nhật thành công vào lúc <strong>${escapeEmailHtml(changedAtVn)}</strong>.
     </p>
 
     <div style="background-color: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 12px; padding: 16px; margin: 20px 0; color: #166534; font-size: 14px;">
@@ -414,7 +657,7 @@ export const sendPasswordChangedNotificationEmail = async ({ email, username }) 
     </div>
 
     <p style="font-size: 13px; color: #dc2626; font-weight: 600;">
-      ⚠️ Cảnh báo: Nếu bạn KHÔNG thực hiện thay đổi này, hãy liên hệ ngay với đội ngũ hỗ trợ của Moly Course tại support@molycourse.com để bảo vệ tài khoản.
+      ⚠️ Cảnh báo: Nếu bạn KHÔNG thực hiện thay đổi này, hãy liên hệ ngay với đội ngũ hỗ trợ của Moly Course tại ${escapeEmailHtml(supportEmail)} để bảo vệ tài khoản.
     </p>
   `;
 
@@ -428,23 +671,49 @@ export const sendPasswordChangedNotificationEmail = async ({ email, username }) 
       bodyContent,
       showSecurityNote: false,
     }),
-    textContent: `Mật khẩu tài khoản Moly Course của bạn vừa được thay đổi thành công vào lúc ${new Date().toLocaleString("vi-VN")}.`,
+    textContent: `Mật khẩu tài khoản Moly Course của bạn vừa được thay đổi thành công vào lúc ${changedAtVn}.`,
+    auditContext: mergeAuditContext(
+      {
+        category: "auth",
+        eventType: "auth.password_changed",
+        templateName: "sendPasswordChangedNotificationEmail",
+        triggerSource: "web",
+        recipientRole: "student",
+        reasonLabel: "Thông báo tài khoản vừa đổi mật khẩu thành công",
+      },
+      paramAudit,
+      auditContext,
+    ),
   });
 };
 
 /**
- * 5. Gửi email thông báo chung (Lịch học, Bài tập, Khóa học mới)
+ * 5. Gửi email thông báo chung (Chấm bài, Tóm tắt tái sử dụng Quiz, Lịch học...)
+ * Lưu ý bảo mật: `message` luôn được escape HTML an toàn (tránh lỗi công thức toán <, >).
+ * Chỉ sử dụng `htmlBody` cho HTML cấu trúc đã tự escape từ hệ thống nội bộ.
  */
-export const sendNotificationEmail = async ({ email, username, title, message, actionUrl, actionText }) => {
+export const sendNotificationEmail = async (
+  { email, username, title, message = "", htmlBody = null, actionUrl, actionText, auditContext: paramAudit },
+  auditContext,
+) => {
+  const safeUsername = escapeEmailHtml(username || "học viên");
+  const safeTitle = title || "Thông báo từ Moly Course";
+  const plainTextMessage = message ? String(message) : stripHtmlTags(htmlBody || "");
+  const renderedMessageHtml = htmlBody
+    ? String(htmlBody)
+    : escapeEmailHtml(plainTextMessage).replace(/\r?\n/g, "<br/>");
+  const safeActionUrl = actionUrl ? escapeEmailHtml(actionUrl) : "";
+  const safeActionText = escapeEmailHtml(actionText || "Xem Chi Tiết →");
+
   const bodyContent = `
-    <p style="font-size: 15px; margin-top: 0;">Xin chào <strong>${username || "học viên"}</strong>,</p>
-    <p style="font-size: 14px; color: #475569; line-height: 1.7;">
-      ${message}
-    </p>
+    <p style="font-size: 15px; margin-top: 0;">Xin chào <strong>${safeUsername}</strong>,</p>
+    <div style="font-size: 14px; color: #475569; line-height: 1.7;">
+      ${renderedMessageHtml}
+    </div>
     ${
-      actionUrl
+      safeActionUrl
         ? `<div style="text-align: center; margin: 24px 0;">
-            <a href="${actionUrl}" class="btn">${actionText || "Xem Chi Tiết →"}</a>
+            <a href="${safeActionUrl}" class="btn">${safeActionText}</a>
           </div>`
         : ""
     }
@@ -453,37 +722,56 @@ export const sendNotificationEmail = async ({ email, username, title, message, a
   return sendBrevoEmail({
     to: email,
     toName: username,
-    subject: `[Moly Course] ${title}`,
+    subject: `[Moly Course] ${safeTitle}`,
     htmlContent: createBaseEmailHtml({
-      title,
-      preheader: message.slice(0, 100),
+      title: safeTitle,
+      preheader: plainTextMessage.slice(0, 120),
       bodyContent,
       showSecurityNote: false,
     }),
-    textContent: `${title}: ${message}`,
+    textContent: `${safeTitle}: ${plainTextMessage}`,
+    auditContext: mergeAuditContext(
+      {
+        category: "general",
+        eventType: "notification.email",
+        templateName: "sendNotificationEmail",
+        triggerSource: "web",
+        actionUrl: actionUrl || null,
+        reasonLabel: safeTitle,
+      },
+      paramAudit,
+      auditContext,
+    ),
   });
 };
 
 /**
  * 6. Gửi email xác nhận đăng ký khóa học thành công
  */
-export const sendCourseEnrollmentEmail = async ({ email, username, courseName, courseUrl }) => {
+export const sendCourseEnrollmentEmail = async (
+  { email, username, courseName, courseUrl, auditContext: paramAudit },
+  auditContext,
+) => {
   const title = "Đăng Ký Khóa Học Thành Công!";
+  const safeUsername = escapeEmailHtml(username || "học viên");
+  const safeCourseName = escapeEmailHtml(courseName || "tại Moly Course");
+  const safeCourseCardName = escapeEmailHtml(courseName || "Khóa học Moly Course");
+  const safeCourseUrl = courseUrl ? escapeEmailHtml(courseUrl) : "";
   const bodyContent = `
-    <p style="font-size: 15px; margin-top: 0;">Xin chào <strong>${username || "học viên"}</strong>,</p>
+    <p style="font-size: 15px; margin-top: 0;">Xin chào <strong>${safeUsername}</strong>,</p>
     <p style="font-size: 14px; color: #475569; line-height: 1.7;">
-      Chúc mừng bạn đã đăng ký thành công khóa học <strong>${courseName || "tại Moly Course"}</strong>! Toàn bộ bài giảng video, bài tập và tài liệu học tập của khóa học đã sẵn sàng để bạn trải nghiệm.
+      Chúc mừng bạn đã đăng ký thành công khóa học <strong>${safeCourseName}</strong>! Toàn bộ bài giảng video, bài tập và tài liệu học tập của khóa học đã sẵn sàng để bạn trải nghiệm.
     </p>
 
     <div style="background-color: #fff7ed; border: 1px solid #fed7aa; border-radius: 12px; padding: 18px; margin: 24px 0; text-align: center;">
       <p style="font-size: 13px; color: #9a3412; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; margin: 0 0 6px 0;">Khóa học của bạn</p>
-      <p style="font-size: 18px; font-weight: 800; color: #ea580c; margin: 0;">${courseName || "Khóa học Moly Course"}</p>
+      <p style="font-size: 18px; font-weight: 800; color: #ea580c; margin: 0;">${safeCourseCardName}</p>
     </div>
 
     ${
-      courseUrl
+      safeCourseUrl
         ? `<div style="text-align: center; margin: 28px 0;">
-            <a href="${courseUrl}" class="btn" style="background: linear-gradient(135deg, #dc2626 0%, #ea580c 100%); color: #ffffff; padding: 14px 32px; border-radius: 12px; font-weight: 700; text-decoration: none; display: inline-block;">Bắt Đầu Học Ngay →</a>
+            <a href="${safeCourseUrl}" class="btn" style="background: linear-gradient(135deg, #dc2626 0%, #ea580c 100%); color: #ffffff; padding: 14px 32px; border-radius: 12px; font-weight: 700; text-decoration: none; display: inline-block;">Bắt Đầu Học Ngay →</a>
           </div>`
         : ""
     }
@@ -504,33 +792,43 @@ export const sendCourseEnrollmentEmail = async ({ email, username, courseName, c
       showSecurityNote: false,
     }),
     textContent: `Chúc mừng ${username || "bạn"} đã đăng ký thành công khóa học: ${courseName || ""}. Truy cập Moly Course để bắt đầu học ngay!`,
+    auditContext: mergeAuditContext(
+      {
+        category: "enrollment",
+        eventType: "course.enrolled",
+        templateName: "sendCourseEnrollmentEmail",
+        triggerSource: "web",
+        recipientRole: "student",
+        courseTitle: courseName || null,
+        entityType: "course",
+        entityTitle: courseName || null,
+        actionUrl: courseUrl || null,
+        reasonLabel: "Xác nhận đăng ký / mở quyền khóa học",
+      },
+      paramAudit,
+      auditContext,
+    ),
   });
 };
 
-const escapeEmailHtml = (value) =>
-  String(value ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-
 /**
- * Gửi email xác nhận mở quyền lớp học / khóa Record (Live, Record Mirror, Record Độc lập).
+ * 7. Gửi email xác nhận mở quyền lớp học / khóa Record (Live, Record Mirror, Record Độc lập).
  */
-export const sendClassEnrollmentApprovedEmail = async ({
-  email,
-  username,
-  className,
-  courseName,
-  instructorName,
-  classUrl,
-  learningMode = "live",
-  isIndependentRecord = false,
-  isTest = false,
-}) => {
-  // The Record classification is an internal detail, including when it appears
-  // in names synced from Management.
+export const sendClassEnrollmentApprovedEmail = async (
+  {
+    email,
+    username,
+    className,
+    courseName,
+    instructorName,
+    classUrl,
+    learningMode = "live",
+    isIndependentRecord = false,
+    isTest = false,
+    auditContext: paramAudit,
+  },
+  auditContext,
+) => {
   const publicName = (value) => String(value || "")
     .replace(/\b(?:independent|inherited|mirror)\b/gi, "")
     .replace(/độc\s+lập|kế\s+thừa/gi, "")
@@ -618,6 +916,27 @@ export const sendClassEnrollmentApprovedEmail = async ({
       `Hình thức: ${learningModeLabel}.`,
       classUrl ? `${isRecording ? "Mở khóa học Record" : "Mở lớp học"}: ${classUrl}` : null,
     ].filter(Boolean).join("\n"),
+    auditContext: mergeAuditContext(
+      {
+        category: isTest ? "admin_test" : "enrollment",
+        eventType: isTest ? "admin.test_email" : "class.enrollment_approved",
+        templateName: "sendClassEnrollmentApprovedEmail",
+        triggerSource: isTest ? "admin_test" : "web",
+        recipientRole: "student",
+        classTitle: className || null,
+        courseTitle: courseName || null,
+        entityType: "class_enrollment",
+        entityTitle: displayTargetName,
+        actionUrl: classUrl || null,
+        reasonLabel: isTest
+          ? "Email kiểm tra mẫu xác nhận ghi danh"
+          : isStandaloneRecord
+            ? "Mở quyền truy cập khóa học Record"
+            : "Xác nhận thêm học viên vào lớp học",
+      },
+      paramAudit,
+      auditContext,
+    ),
   });
 };
 
@@ -645,26 +964,30 @@ const cleanHomeworkDescription = (value) => {
 };
 
 /**
- * 7. Gửi email thông báo Bài tập về nhà / Quiz về nhà mới (kèm hạn nộp, lớp học, buổi học, hướng dẫn)
+ * 8. Gửi email thông báo Bài tập về nhà / Quiz mới (kèm hạn nộp, lớp học, buổi học, hướng dẫn)
  */
-export const sendHomeworkAssignedEmail = async ({
-  email,
-  username,
-  homeworkKind = "assignment",
-  assignmentType = "homework",
-  title: homeworkTitle,
-  description,
-  dueDate,
-  classTitle,
-  courseTitle,
-  sessionTitle,
-  instructorName,
-  maxScore,
-  durationMinutes,
-  attemptLimit,
-  passingScore,
-  actionUrl,
-}) => {
+export const sendHomeworkAssignedEmail = async (
+  {
+    email,
+    username,
+    homeworkKind = "assignment",
+    assignmentType = "homework",
+    title: homeworkTitle,
+    description,
+    dueDate,
+    classTitle,
+    courseTitle,
+    sessionTitle,
+    instructorName,
+    maxScore,
+    durationMinutes,
+    attemptLimit,
+    passingScore,
+    actionUrl,
+    auditContext: paramAudit,
+  },
+  auditContext,
+) => {
   const isQuizHomework = homeworkKind === "quiz" || assignmentType === "quiz";
   const typeLabelMap = {
     homework: "Bài tập về nhà",
@@ -680,7 +1003,7 @@ export const sendHomeworkAssignedEmail = async ({
   const ctaText = isQuizHomework ? "Làm Quiz Về Nhà Ngay →" : "Xem & Nộp Bài Tập Ngay →";
   const deadlineText = formatVietnamDeadlineForEmail(dueDate);
   const cleanedDescription = cleanHomeworkDescription(description);
-  const frontendUrl = (process.env.FRONTEND_URL || "http://localhost:5173").replace(/\/$/, "");
+  const frontendUrl = getEffectiveFrontendUrl();
   const resolvedActionUrl = actionUrl || `${frontendUrl}/lms/dashboard`;
   const safeTitle = homeworkTitle || "Bài tập về nhà mới";
 
@@ -752,27 +1075,51 @@ export const sendHomeworkAssignedEmail = async ({
       showSecurityNote: false,
     }),
     textContent: textParts.join("\n"),
+    auditContext: mergeAuditContext(
+      {
+        category: isQuizHomework ? "quiz_published" : "homework_assigned",
+        eventType: isQuizHomework ? "quiz.published" : "assignment.published",
+        templateName: "sendHomeworkAssignedEmail",
+        triggerSource: "web",
+        recipientRole: "student",
+        classTitle: classTitle || null,
+        courseTitle: courseTitle || null,
+        sessionTitle: sessionTitle || null,
+        entityType: isQuizHomework ? "quiz" : "assignment",
+        entityTitle: safeTitle,
+        actionUrl: resolvedActionUrl,
+        reasonLabel: isQuizHomework ? "Công bố Quiz mới cho lớp học" : "Giao bài tập về nhà mới",
+      },
+      paramAudit,
+      auditContext,
+    ),
   });
 };
 
-/** Gửi một lời nhắc nhẹ khi bài tập/quiz về nhà còn tối đa 12 giờ. */
-export const sendHomeworkDueReminderEmail = async ({
-  email,
-  username,
-  homeworkKind = "assignment",
-  title: homeworkTitle,
-  dueDate,
-  classTitle,
-  courseTitle,
-  sessionTitle,
-  actionUrl,
-  isTest = false,
-}) => {
+/**
+ * 9. Gửi một lời nhắc nhẹ khi bài tập/quiz về nhà còn tối đa 12 giờ.
+ */
+export const sendHomeworkDueReminderEmail = async (
+  {
+    email,
+    username,
+    homeworkKind = "assignment",
+    title: homeworkTitle,
+    dueDate,
+    classTitle,
+    courseTitle,
+    sessionTitle,
+    actionUrl,
+    isTest = false,
+    auditContext: paramAudit,
+  },
+  auditContext,
+) => {
   const isQuiz = homeworkKind === "quiz";
   const itemLabel = isQuiz ? "quiz về nhà" : "bài tập về nhà";
   const safeTitle = homeworkTitle || (isQuiz ? "Quiz về nhà" : "Bài tập về nhà");
   const deadlineText = formatVietnamDeadlineForEmail(dueDate);
-  const frontendUrl = (process.env.FRONTEND_URL || "http://localhost:5173").replace(/\/$/, "");
+  const frontendUrl = getEffectiveFrontendUrl();
   const resolvedActionUrl = actionUrl || `${frontendUrl}/lms/dashboard`;
   const testPrefix = isTest ? "[KIỂM TRA] " : "";
 
@@ -822,6 +1169,26 @@ export const sendHomeworkDueReminderEmail = async ({
       `Hạn hoàn thành: ${deadlineText}`,
       `Vào làm bài: ${resolvedActionUrl}`,
     ].filter(Boolean).join("\n"),
+    auditContext: mergeAuditContext(
+      {
+        category: isTest ? "admin_test" : (isQuiz ? "quiz_reminder_12h" : "assignment_reminder_12h"),
+        eventType: isQuiz ? "quiz.due_12h" : "assignment.due_12h",
+        templateName: "sendHomeworkDueReminderEmail",
+        triggerSource: isTest ? "admin_test" : "worker",
+        recipientRole: "student",
+        classTitle: classTitle || null,
+        courseTitle: courseTitle || null,
+        sessionTitle: sessionTitle || null,
+        entityType: isQuiz ? "quiz" : "assignment",
+        entityTitle: safeTitle,
+        actionUrl: resolvedActionUrl,
+        reasonLabel: isQuiz
+          ? "Nhắc hạn nộp Quiz về nhà (trước 12 giờ)"
+          : "Nhắc hạn nộp Bài tập về nhà (trước 12 giờ)",
+      },
+      paramAudit,
+      auditContext,
+    ),
   });
 };
 
@@ -862,16 +1229,20 @@ const quizReportStudentStatus = (student) => {
 };
 
 /**
- * 8. Gửi báo cáo tổng thể khi quiz đóng hoặc sau khi chấm xong phần tự luận.
+ * 10. Gửi báo cáo tổng thể khi quiz đóng hoặc sau khi chấm xong phần tự luận.
  */
-export const sendQuizClosedReportEmail = async ({
-  email,
-  username,
-  report,
-  reportKind,
-  quizId,
-  recipientRole,
-}) => {
+export const sendQuizClosedReportEmail = async (
+  {
+    email,
+    username,
+    report,
+    reportKind,
+    quizId,
+    recipientRole,
+    auditContext: paramAudit,
+  },
+  auditContext,
+) => {
   const snapshot = report || {};
   const quiz = snapshot.quiz || {};
   const summary = snapshot.summary || {};
@@ -879,7 +1250,7 @@ export const sendQuizClosedReportEmail = async ({
   const provisional = Boolean(snapshot.report?.provisional || reportKind === "provisional");
   const reportLabel = provisional ? "Báo cáo tạm thời" : "Báo cáo hoàn tất";
   const safeQuizTitle = quiz.title || `Quiz #${quizId || quiz.id || ""}`;
-  const frontendUrl = (process.env.FRONTEND_URL || "http://localhost:5173").replace(/\/$/, "");
+  const frontendUrl = getEffectiveFrontendUrl();
   const reportBasePath = recipientRole === "admin" ? "/admin/quizzes" : "/lms/teacher/quizzes";
   const reportUrl = `${frontendUrl}${reportBasePath}?reportQuizId=${encodeURIComponent(quizId || quiz.id || "")}`;
 
@@ -997,10 +1368,96 @@ export const sendQuizClosedReportEmail = async ({
       showSecurityNote: false,
     }),
     textContent,
+    auditContext: mergeAuditContext(
+      {
+        category: "quiz_close_report",
+        eventType: reportKind === "final" ? "quiz.close_report_final" : "quiz.close_report",
+        templateName: "sendQuizClosedReportEmail",
+        triggerSource: "worker",
+        recipientRole: recipientRole || "teacher",
+        liveClassId: quiz.classId || null,
+        classTitle: quiz.classTitle || null,
+        classSessionId: quiz.sessionId || null,
+        sessionTitle: quiz.sessionTitle || null,
+        entityType: "quiz",
+        entityId: quizId || quiz.id || null,
+        entityTitle: safeQuizTitle,
+        actionUrl: reportUrl,
+        reasonLabel: reportKind === "final"
+          ? "Báo cáo tổng kết Quiz (bản hoàn tất sau chấm tự luận)"
+          : provisional
+            ? "Báo cáo tổng kết Quiz tạm thời (còn tự luận chờ chấm)"
+            : "Báo cáo tổng kết khi Quiz đóng",
+      },
+      paramAudit,
+      auditContext,
+    ),
+  });
+};
+
+/**
+ * 11. Gửi email kiểm tra từ trang Quản trị Báo cáo gửi mail
+ */
+export const sendAdminTestEmail = async (
+  { email, username, note = "", actorUserId = null, auditContext: paramAudit },
+  auditContext,
+) => {
+  const sentAtVn = new Date().toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
+  const safeNote = note ? escapeEmailHtml(note) : "";
+  const dashboardUrl = `${getEffectiveFrontendUrl()}/admin/email-reports`;
+  const bodyContent = `
+    <div style="background-color: #eff6ff; border: 1px solid #bfdbfe; border-radius: 12px; padding: 12px 14px; margin: 0 0 18px 0; color: #1d4ed8; font-size: 13px; font-weight: 700;">
+      EMAIL KIỂM TRA HỆ THỐNG GỬI MAIL — Không ảnh hưởng dữ liệu học viên hay lớp học.
+    </div>
+    <p style="font-size: 15px; margin-top: 0;">Xin chào <strong>${escapeEmailHtml(username || "Quản trị viên")}</strong>,</p>
+    <p style="font-size: 14px; color: #475569; line-height: 1.7;">
+      Đây là email kiểm tra kết nối Brevo REST API v3 được gửi từ mục <strong>Báo cáo gửi mail</strong> lúc <strong>${escapeEmailHtml(sentAtVn)}</strong>.
+    </p>
+    ${safeNote ? `<div style="background-color: #f8fafc; border-left: 4px solid #2563eb; border-radius: 8px; padding: 12px 14px; margin: 16px 0; font-size: 13px; color: #334155;"><strong>Ghi chú:</strong> ${safeNote}</div>` : ""}
+    <div style="text-align: center; margin: 24px 0;">
+      <a href="${escapeEmailHtml(dashboardUrl)}" class="btn">Mở Báo Cáo Gửi Mail →</a>
+    </div>
+  `;
+
+  return sendBrevoEmail({
+    to: email,
+    toName: username,
+    subject: `[Moly Course] [KIỂM TRA] Xác nhận hệ thống gửi mail đang hoạt động`,
+    htmlContent: createBaseEmailHtml({
+      title: "Kiểm Tra Hệ Thống Gửi Mail",
+      preheader: `Email kiểm tra hệ thống gửi lúc ${sentAtVn}`,
+      bodyContent,
+      showSecurityNote: false,
+    }),
+    textContent: `Email kiểm tra hệ thống gửi mail Moly Course lúc ${sentAtVn}.${note ? ` Ghi chú: ${note}` : ""}`,
+    auditContext: mergeAuditContext(
+      {
+        category: "admin_test",
+        eventType: "admin.test_email",
+        templateName: "sendAdminTestEmail",
+        triggerSource: "admin_test",
+        recipientRole: "admin",
+        entityType: "test",
+        entityTitle: "Kiểm tra gửi mail Brevo",
+        actionUrl: dashboardUrl,
+        actorUserId,
+        reasonLabel: "Admin gửi email kiểm tra kết nối Brevo",
+        metadata: note ? { note } : {},
+      },
+      paramAudit,
+      auditContext,
+    ),
   });
 };
 
 export default {
+  escapeEmailHtml,
+  isDeliverableEmail,
+  getEffectiveFrontendUrl,
+  getSupportEmail,
+  getBrevoHealthStatus,
+  isRealDeliverySuccess,
+  runWithConcurrency,
   sendBrevoEmail,
   sendSignupOtpEmail,
   sendWelcomeEmail,
@@ -1012,4 +1469,5 @@ export default {
   sendHomeworkAssignedEmail,
   sendHomeworkDueReminderEmail,
   sendQuizClosedReportEmail,
+  sendAdminTestEmail,
 };

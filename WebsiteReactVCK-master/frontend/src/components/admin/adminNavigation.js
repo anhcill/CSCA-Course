@@ -9,6 +9,7 @@ import {
   GraduationCap,
   LayoutDashboard,
   Library,
+  Mail,
   MessageSquare,
   RefreshCw,
   ScrollText,
@@ -64,8 +65,9 @@ export const ADMIN_NAV_GROUPS = [
   {
     id: 'reports',
     label: 'Báo cáo & Học viên',
-    defaultOpen: false,
+    defaultOpen: true,
     items: [
+      { title: 'Báo cáo gửi mail', keywords: 'email mail brevo gui mail bao cao thong bao quiz', path: '/admin/email-reports', icon: Mail },
       { title: 'Báo cáo điểm danh', keywords: 'attendance chuyen can', path: '/admin/attendance-report', icon: UserCheck },
       { title: 'Duyệt sửa điểm danh', keywords: 'attendance review sua diem danh', path: '/admin/attendance-review', icon: CheckSquare },
       { title: 'Báo cáo điểm số', keywords: 'grades diem thi ket qua', path: '/admin/grades-report', icon: BarChart3 },
