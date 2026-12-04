@@ -1,6 +1,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import toast from "react-hot-toast";
+import Loading from "../../../components/Loading";
 import {
   Library,
   Search,
@@ -432,9 +433,8 @@ export default function QuestionBankPage() {
             {error}
           </div>
         ) : loading ? (
-          <div className="py-16 text-center text-xs text-slate-400 dark:text-slate-500">
-            <span className="inline-block h-6 w-6 animate-spin rounded-full border-2 border-blue-600 dark:border-blue-400 border-t-transparent" />
-            <p className="mt-2 font-bold text-slate-600 dark:text-slate-300">Đang đồng bộ ngân hàng câu hỏi...</p>
+          <div className="py-10 text-center">
+            <Loading loading={true} fullScreen={false} size="sm" text="Đang đồng bộ ngân hàng câu hỏi..." className="min-h-[150px]" />
           </div>
         ) : rows.length === 0 ? (
           <div className="rounded-3xl border border-white/80 dark:border-slate-800 bg-white/90 dark:bg-slate-900/90 p-12 text-center shadow-sm backdrop-blur-md space-y-3">

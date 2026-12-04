@@ -1,5 +1,5 @@
 import { useAuthContext } from '../context/AuthContext';
-import Loading from './Loading';
+import RouteLoadingFallback from './common/RouteLoadingFallback';
 import Unauthorized from '../pages/client/Unauthorized';
 import Forbidden from '../pages/client/Forbidden';
 import { hasStudentLmsAccess } from '../utils/lmsAccess';
@@ -26,7 +26,7 @@ export default function LmsRouteGuard({
   const { authUser, loading } = useAuthContext();
 
   if (loading) {
-    return <Loading loading text="Đang kiểm tra quyền hạn tài khoản..." />;
+    return <RouteLoadingFallback text="Đang kiểm tra quyền hạn tài khoản..." />;
   }
 
   if (requireAuth && !authUser) {

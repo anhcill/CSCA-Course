@@ -27,6 +27,7 @@ import CourseRatingForm from '../../components/course/CourseRatingForm';
 import CourseSeoGuide from '../../components/course/CourseSeoGuide.jsx';
 import Meta from '../../components/Meta.jsx';
 import Loading from '../../components/Loading';
+import { useLoadingHold } from '../../context/LoadingContext.jsx';
 import { getClassCoverImage } from '../../utils/classWallpapers';
 import { fetchVideoCourseCatalog } from '../../features/api/lmsClient';
 
@@ -125,6 +126,10 @@ const Courses = () => {
   const [videoOfferings, setVideoOfferings] = useState([]);
   const [videoCatalogError, setVideoCatalogError] = useState('');
   const [videoCatalogLoading, setVideoCatalogLoading] = useState(true);
+
+  // Merge initial catalog loading into the single global Lottie overlay so
+  // entering /courses never flashes a second loader right after route load.
+  useLoadingHold(loading || videoCatalogLoading, 'Đang tải danh sách khóa học...');
 
   useEffect(() => {
     let cancelled = false;

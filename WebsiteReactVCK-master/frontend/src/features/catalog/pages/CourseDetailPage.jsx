@@ -31,86 +31,16 @@ import {
   fetchCourseRatings,
 } from "../../api/lmsClient";
 import { ErrorState } from "../../../components/common/StateView";
+import Loading from "../../../components/Loading";
+import { useLoadingHold } from "../../../context/LoadingContext";
 import { getClassCoverImage } from "../../../utils/classWallpapers";
 import { getAvatarUrl, handleAvatarError } from "../../../utils/avatar";
 import { useAuthContext } from "../../../context/AuthContext";
 
 function CourseDetailLoading() {
   return (
-    <div
-      className="min-h-screen bg-slate-50 px-4 py-8 text-slate-900 dark:bg-slate-950 dark:text-slate-100 md:py-10"
-      role="status"
-      aria-live="polite"
-      aria-label="Đang tải thông tin chi tiết khóa học"
-    >
-      <div className="mx-auto max-w-7xl space-y-6">
-        <div className="h-4 w-48 animate-pulse rounded-full bg-slate-200 motion-reduce:animate-none dark:bg-slate-800" />
-
-        <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-12">
-          <div className="space-y-6 lg:col-span-8">
-            {/* Hero Skeleton */}
-            <div className="animate-pulse space-y-5 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm motion-reduce:animate-none dark:border-slate-800 dark:bg-slate-900 md:p-8">
-              <div className="flex gap-3">
-                <div className="h-6 w-20 rounded-full bg-slate-200 dark:bg-slate-800" />
-                <div className="h-6 w-28 rounded-full bg-slate-200 dark:bg-slate-800" />
-              </div>
-              <div className="h-10 w-4/5 max-w-xl rounded-xl bg-slate-200 dark:bg-slate-800" />
-              <div className="space-y-2.5">
-                <div className="h-4 w-full rounded-full bg-slate-200/80 dark:bg-slate-800" />
-                <div className="h-4 w-3/4 rounded-full bg-slate-200/80 dark:bg-slate-800" />
-              </div>
-              <div className="flex items-center gap-4 border-t border-slate-100 pt-5 dark:border-slate-800">
-                <div className="h-11 w-11 rounded-full bg-slate-200 dark:bg-slate-800" />
-                <div className="space-y-2">
-                  <div className="h-3 w-28 rounded-full bg-slate-200/80 dark:bg-slate-800" />
-                  <div className="h-4 w-36 rounded-full bg-slate-200 dark:bg-slate-800" />
-                </div>
-              </div>
-            </div>
-
-            {/* Curriculum Skeleton */}
-            <section className="rounded-3xl border border-slate-200/80 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900 md:p-8">
-              <div className="mb-6 flex items-center justify-between gap-4">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-400">
-                    <Layers className="h-5 w-5" />
-                  </div>
-                  <div>
-                    <h2 className="font-bold text-slate-900 dark:text-white">Nội Dung Khóa Học</h2>
-                    <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                      Đang chuẩn bị danh sách chương và bài học...
-                    </p>
-                  </div>
-                </div>
-                <div className="h-6 w-6 animate-spin rounded-full border-2 border-slate-200 border-t-blue-600 motion-reduce:animate-none dark:border-slate-700 dark:border-t-blue-400" />
-              </div>
-              <div className="animate-pulse space-y-3 motion-reduce:animate-none">
-                {["w-full", "w-11/12", "w-10/12", "w-full", "w-9/12"].map((width, index) => (
-                  <div
-                    key={index}
-                    className="flex items-center gap-3 rounded-2xl border border-slate-200/80 bg-slate-50 px-5 py-4 dark:border-slate-800 dark:bg-slate-800/50"
-                  >
-                    <div className="h-6 w-6 shrink-0 rounded-lg bg-slate-200 dark:bg-slate-700" />
-                    <div className={`h-4 ${width} rounded-full bg-slate-200 dark:bg-slate-700`} />
-                  </div>
-                ))}
-              </div>
-            </section>
-          </div>
-
-          {/* Right Sticky Enrollment Skeleton */}
-          <aside className="hidden animate-pulse rounded-3xl border border-slate-200/80 bg-white p-6 shadow-sm motion-reduce:animate-none dark:border-slate-800 dark:bg-slate-900 lg:col-span-4 lg:block">
-            <div className="aspect-video rounded-2xl bg-slate-200 dark:bg-slate-800" />
-            <div className="mt-5 h-16 rounded-2xl bg-slate-100 dark:bg-slate-800/70" />
-            <div className="mt-4 h-12 rounded-xl bg-slate-200 dark:bg-slate-800" />
-            <div className="mt-5 space-y-3 border-t border-slate-100 pt-5 dark:border-slate-800">
-              <div className="h-4 w-3/4 rounded-full bg-slate-200 dark:bg-slate-800" />
-              <div className="h-4 w-full rounded-full bg-slate-200/80 dark:bg-slate-800" />
-              <div className="h-4 w-5/6 rounded-full bg-slate-200/80 dark:bg-slate-800" />
-            </div>
-          </aside>
-        </div>
-      </div>
+    <div className="min-h-[70vh] bg-slate-50 px-4 py-12 dark:bg-slate-950 flex items-center justify-center">
+      <Loading loading={true} fullScreen={false} text="Đang tải thông tin khóa học..." />
     </div>
   );
 }
@@ -124,6 +54,7 @@ export default function CourseDetailPage() {
   const [courseData, setCourseData] = useState(null);
   const [learningAccess, setLearningAccess] = useState({ canLearn: false, accessType: null });
   const [loading, setLoading] = useState(true);
+  useLoadingHold(loading, "Đang tải thông tin khóa học...");
   const [errorMessage, setErrorMessage] = useState("");
   const [activeSection, setActiveSection] = useState(null);
   const [relatedCourses, setRelatedCourses] = useState([]);

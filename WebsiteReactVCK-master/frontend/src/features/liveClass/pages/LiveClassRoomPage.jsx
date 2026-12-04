@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ExternalLink, LoaderCircle, Maximize, Minimize, RotateCcw, Video, X } from "lucide-react";
+import { ExternalLink, Maximize, Minimize, RotateCcw, Video, X } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
+import Loading from "../../../components/Loading";
 import { useAuthContext } from "../../../context/AuthContext";
 import { isTeacherRole } from "../../../constants/roles";
 import { getLiveSessionAccess } from "../../api/lmsClient";
@@ -241,10 +242,12 @@ export default function LiveClassRoomPage() {
       <main className="relative flex-1 w-full bg-[#101827] dark:bg-slate-950 overflow-hidden">
         {loadingAccess && (
           <div className="absolute inset-0 z-10 grid place-items-center bg-slate-950">
-            <div className="text-center">
-              <LoaderCircle className="mx-auto h-8 w-8 animate-spin text-blue-400" />
-              <p className="mt-3 text-sm font-semibold text-slate-300">Đang kiểm tra quyền và chuẩn bị phòng học...</p>
-            </div>
+            <Loading
+              loading={true}
+              fullScreen={false}
+              text="Đang kiểm tra quyền và chuẩn bị phòng học..."
+              className="[&_p]:!text-slate-200"
+            />
           </div>
         )}
         {errorMessage && !loadingAccess && (

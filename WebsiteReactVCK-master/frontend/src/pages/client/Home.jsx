@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import Loading from '../../components/Loading';
+import { useLoading } from '../../context/LoadingContext.jsx';
 import Meta from '../../components/Meta.jsx';
 import FAQSection, { FAQ_SCHEMA } from '../../components/FAQSection.jsx';
 import { fetchLeaderboard } from '../../features/api/lmsClient';
@@ -95,8 +96,8 @@ function HomeLeaderboard() {
 
         <div className="overflow-hidden rounded-3xl border border-white/15 bg-white/[0.06] p-3 shadow-2xl shadow-slate-950/30 backdrop-blur-sm sm:p-4">
           {loading ? (
-            <div className="flex min-h-72 items-center justify-center text-sm text-blue-100/80">
-              Đang tải bảng xếp hạng…
+            <div className="flex min-h-72 items-center justify-center">
+              <Loading loading fullScreen={false} size="sm" text="Đang tải bảng xếp hạng..." className="min-h-[140px] [&_p]:!text-blue-100" />
             </div>
           ) : entries.length === 0 ? (
             <div className="flex min-h-72 items-center justify-center text-center text-sm leading-6 text-blue-100/80">
@@ -700,6 +701,28 @@ const CampusGallery = () => (
 
 const Home = () => {
   const { t } = useTranslation();
+  const { registerBootTask } = useLoading();
+
+  // Preload the first hero slide image during the single initial Lottie boot
+  // so the hero banner is already decoded and crisp when the loader fades out.
+  useEffect(() => {
+    const firstHeroSrc = heroSlides[0]?.bgImage;
+    if (!firstHeroSrc || typeof Image === 'undefined') return;
+    const img = new Image();
+    const readyPromise = new Promise((resolve) => {
+      img.onload = resolve;
+      img.onerror = resolve;
+      img.src = firstHeroSrc;
+      if (img.complete) {
+        if (typeof img.decode === 'function') {
+          img.decode().catch(() => {}).finally(resolve);
+        } else {
+          resolve();
+        }
+      }
+    });
+    registerBootTask(readyPromise);
+  }, [registerBootTask]);
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-white">
@@ -717,7 +740,7 @@ const Home = () => {
       <PartnerStrip />
       <CampusGallery />
       <FAQSection />
-      <Suspense fallback={<Loading loading text="Đang tải phản hồi..." />}>
+      <Suspense fallback={<Loading loading fullScreen={false} size="sm" text="Đang tải phản hồi..." className="py-12" />}>
         <div id="hoc-vien">
           <FeedBack />
         </div>

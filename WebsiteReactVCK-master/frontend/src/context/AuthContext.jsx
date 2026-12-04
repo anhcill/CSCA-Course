@@ -177,7 +177,6 @@ export const AuthContextProvider = ({ children }) => {
     // Fetch the authenticated user on mount and finish an OAuth redirect if present
     useEffect(() => {
         const abortController = new AbortController();
-        let timeoutId;
 
         const initFetch = async () => {
             const params = new URLSearchParams(window.location.search);
@@ -220,10 +219,9 @@ export const AuthContextProvider = ({ children }) => {
             window.history.replaceState({}, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`);
         };
 
-        timeoutId = setTimeout(initFetch, 100);
+        void initFetch();
 
         return () => {
-            clearTimeout(timeoutId);
             abortController.abort();
         };
     }, [fetchCurrentUser]);

@@ -169,7 +169,7 @@ export default function AdminWelcomeScreenPage() {
   if (loading) {
     return (
       <div className="flex min-h-[50vh] items-center justify-center">
-        <Loading message="Đang tải cấu hình màn hình chào mừng..." />
+        <Loading fullScreen={false} message="Đang tải cấu hình màn hình chào mừng..." />
       </div>
     );
   }

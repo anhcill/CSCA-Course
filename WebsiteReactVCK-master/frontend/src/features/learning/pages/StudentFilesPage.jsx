@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { fetchStudentFiles, fetchStudentClassesLookup } from "../../api/lmsClient";
 import { ErrorState } from "../../../components/common/StateView";
+import Loading from "../../../components/Loading";
 import usePersistentClassSelection from "../hooks/usePersistentClassSelection";
 import DocumentPreviewModal from "../components/DocumentPreviewModal";
 
@@ -712,9 +713,8 @@ export default function StudentFilesPage() {
 
         {/* Content Area */}
         {loading ? (
-          <div className="rounded-2xl border border-white/80 bg-white/95 dark:border-slate-800 dark:bg-slate-900/90 p-12 text-center shadow-xs">
-            <div className="inline-block h-7 w-7 animate-spin rounded-full border-2 border-blue-600 border-t-transparent mb-2" />
-            <p className="text-xs font-bold text-slate-700 dark:text-slate-200">Đang tải danh sách tài liệu...</p>
+          <div className="rounded-2xl border border-white/80 bg-white/95 dark:border-slate-800 dark:bg-slate-900/90 p-8 text-center shadow-xs">
+            <Loading loading={true} fullScreen={false} size="sm" text="Đang tải danh sách tài liệu..." className="min-h-[140px]" />
           </div>
         ) : errorMessage ? (
           <ErrorState title="Không tải được tài liệu" message={errorMessage} onRetry={loadData} />

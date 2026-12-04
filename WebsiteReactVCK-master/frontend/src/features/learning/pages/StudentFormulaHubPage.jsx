@@ -21,6 +21,7 @@ import {
   toggleFormulaStarApi,
 } from "../../api/lmsClient";
 import FormulaDetailModal from "../components/FormulaDetailModal";
+import Loading from "../../../components/Loading";
 import usePersistentClassSelection from "../hooks/usePersistentClassSelection";
 import { normalizeLatexMath } from "../../quizzes/math/normalizeMath";
 
@@ -275,9 +276,8 @@ export default function StudentFormulaHubPage() {
           <tbody className="divide-y divide-slate-100/90 dark:divide-slate-800/90 text-xs">
             {loading ? (
               <tr>
-                <td colSpan={5} className="py-10 text-center text-slate-400 dark:text-slate-500 text-xs">
-                  <div className="inline-block h-6 w-6 animate-spin rounded-full border-2 border-blue-600 border-t-transparent mb-1" />
-                  <p className="font-semibold">Đang tải danh sách công thức...</p>
+                <td colSpan={5} className="py-6 text-center">
+                  <Loading loading={true} fullScreen={false} size="sm" text="Đang tải danh sách công thức..." className="min-h-[120px]" />
                 </td>
               </tr>
             ) : formulasList.length === 0 ? (
@@ -541,9 +541,8 @@ export default function StudentFormulaHubPage() {
         {activeTab === "sessions" && (
           <div>
             {loading ? (
-              <div className="rounded-2xl border border-white/80 bg-white/95 dark:border-slate-800 dark:bg-slate-900/90 p-12 text-center shadow-xs">
-                <div className="inline-block h-7 w-7 animate-spin rounded-full border-2 border-blue-600 border-t-transparent mb-2" />
-                <p className="text-xs font-bold text-slate-700 dark:text-slate-200">Đang tải danh sách công thức...</p>
+              <div className="rounded-2xl border border-white/80 bg-white/95 dark:border-slate-800 dark:bg-slate-900/90 p-8 text-center shadow-xs">
+                <Loading loading={true} fullScreen={false} size="sm" text="Đang tải danh sách công thức..." className="min-h-[140px]" />
               </div>
             ) : filteredSessions.length === 0 ? (
               <div className="rounded-2xl border border-white/80 bg-white/95 dark:border-slate-800 dark:bg-slate-900/90 p-12 text-center shadow-xs">

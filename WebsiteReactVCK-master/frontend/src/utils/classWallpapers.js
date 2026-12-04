@@ -103,15 +103,74 @@ export const CSCA_WALLPAPERS = [
   },
 ];
 
-const DEFAULT_LMS_WALLPAPER = "/student-campus-spring.webp";
+// LMS Background Wallpapers — real Chinese university campus photography
+// reused from CSCA-MOLI.STUDIO's banner set on shared Cloudinary (dvrgrmais).
+// Subject / course / class cover cards continue using CSCA_WALLPAPERS via getClassCoverImage().
+export const LMS_WALLPAPERS = [
+  {
+    id: "moly-campus-01",
+    title: "Khuôn Viên Đại Học Ven Biển",
+    subtitle: "Hoàng hôn rực rỡ nhìn từ trên cao",
+    url: "https://res.cloudinary.com/dvrgrmais/image/upload/v1791447868/moly-ecosystem-showcase/2026-10-08/campus/campus-01.jpg",
+    cloudinaryUrl: "https://res.cloudinary.com/dvrgrmais/image/upload/v1791447868/moly-ecosystem-showcase/2026-10-08/campus/campus-01.jpg",
+  },
+  {
+    id: "moly-campus-05",
+    title: "Đại Học Vũ Hán · Hoàng Hôn",
+    subtitle: "Mái ngói xanh cổ kính & mùa hoa anh đào",
+    url: "https://res.cloudinary.com/dvrgrmais/image/upload/v1791447871/moly-ecosystem-showcase/2026-10-08/campus/campus-05.jpg",
+    cloudinaryUrl: "https://res.cloudinary.com/dvrgrmais/image/upload/v1791447871/moly-ecosystem-showcase/2026-10-08/campus/campus-05.jpg",
+  },
+  {
+    id: "moly-campus-14",
+    title: "Tháp Đồng Hồ Cổ Kính",
+    subtitle: "Kiến trúc gạch đỏ dưới tán cây mùa thu",
+    url: "https://res.cloudinary.com/dvrgrmais/image/upload/v1791447878/moly-ecosystem-showcase/2026-10-08/campus/campus-14.jpg",
+    cloudinaryUrl: "https://res.cloudinary.com/dvrgrmais/image/upload/v1791447878/moly-ecosystem-showcase/2026-10-08/campus/campus-14.jpg",
+  },
+  {
+    id: "moly-campus-11",
+    title: "Cổng Trường Đại Học Tô Châu",
+    subtitle: "Sắc thu lá vàng & cổng trường lịch sử",
+    url: "https://res.cloudinary.com/dvrgrmais/image/upload/v1791447875/moly-ecosystem-showcase/2026-10-08/campus/campus-11.jpg",
+    cloudinaryUrl: "https://res.cloudinary.com/dvrgrmais/image/upload/v1791447875/moly-ecosystem-showcase/2026-10-08/campus/campus-11.jpg",
+  },
+  {
+    id: "moly-campus-12",
+    title: "Hàng Cây Ngân Hạnh Mùa Thu",
+    subtitle: "Nắng vàng rực rỡ trong khuôn viên ký túc xá",
+    url: "https://res.cloudinary.com/dvrgrmais/image/upload/v1791447876/moly-ecosystem-showcase/2026-10-08/campus/campus-12.jpg",
+    cloudinaryUrl: "https://res.cloudinary.com/dvrgrmais/image/upload/v1791447876/moly-ecosystem-showcase/2026-10-08/campus/campus-12.jpg",
+  },
+  {
+    id: "moly-campus-04",
+    title: "Lầu Ngói Cổ & Hoa Anh Đào",
+    subtitle: "Góc nhìn thực tế mùa xuân Đại học Vũ Hán",
+    url: "https://res.cloudinary.com/dvrgrmais/image/upload/v1791447870/moly-ecosystem-showcase/2026-10-08/campus/campus-04.jpg",
+    cloudinaryUrl: "https://res.cloudinary.com/dvrgrmais/image/upload/v1791447870/moly-ecosystem-showcase/2026-10-08/campus/campus-04.jpg",
+  },
+];
+
+export const DEFAULT_LMS_WALLPAPER = LMS_WALLPAPERS[0].url;
+export const DARK_LMS_WALLPAPER_PREVIEW = LMS_WALLPAPERS[1].url;
+
 const RETIRED_LMS_WALLPAPERS = new Set([
   "/wallpapers/morning-mist-campus.webp",
   "https://res.cloudinary.com/dvrgrmais/image/upload/v1792579761/csca/wallpapers/morning-mist-campus.webp",
+  ...CSCA_WALLPAPERS.flatMap((w) => [w.url, w.cloudinaryUrl].filter(Boolean)),
 ]);
 
 export function normalizeLmsWallpaper(value) {
   const wallpaper = typeof value === "string" ? value.trim() : "";
-  return wallpaper && !RETIRED_LMS_WALLPAPERS.has(wallpaper) ? wallpaper : DEFAULT_LMS_WALLPAPER;
+  if (
+    !wallpaper ||
+    RETIRED_LMS_WALLPAPERS.has(wallpaper) ||
+    wallpaper.startsWith("/wallpapers/") ||
+    wallpaper.includes("/csca/wallpapers/")
+  ) {
+    return DEFAULT_LMS_WALLPAPER;
+  }
+  return wallpaper;
 }
 
 /**

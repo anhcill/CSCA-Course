@@ -23,7 +23,7 @@ import { fetchTeacherDashboardStats, getLiveSessionAccess } from "../../api/lmsC
 import Loading from "../../../components/Loading.jsx";
 import { ErrorState, PermissionDeniedState } from "../../../components/common/StateView";
 import { closeReservedMeeting, getMeetingWindowState, openReservedMeeting, reserveMeetingWindow } from "../../liveClass/utils/meetingLaunch";
-import { getClassCoverImage } from "../../../utils/classWallpapers";
+import { DEFAULT_LMS_WALLPAPER, getClassCoverImage } from "../../../utils/classWallpapers";
 
 const EMPTY_DATA = {
   stats: {
@@ -572,7 +572,7 @@ export default function TeacherHubPage() {
               {/* Thẻ châm ngôn Á Đông CSCA */}
               <section
                 className="relative min-h-[190px] overflow-hidden rounded-3xl bg-cover bg-center shadow-[0_12px_38px_rgba(56,96,130,0.16)] flex flex-col justify-between p-5 text-center"
-                style={{ backgroundImage: "url('/student-campus-spring.webp')" }}
+                style={{ backgroundImage: `url('${DEFAULT_LMS_WALLPAPER}')` }}
               >
                 <div className="absolute inset-0 bg-gradient-to-b from-white/80 via-white/20 to-[#17365f]/50 dark:from-slate-950/85 dark:via-slate-900/60 dark:to-slate-950/90" />
                 <div className="relative z-10 flex min-h-[160px] flex-col items-center justify-between">

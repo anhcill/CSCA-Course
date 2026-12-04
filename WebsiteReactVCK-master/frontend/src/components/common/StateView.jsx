@@ -1,3 +1,4 @@
+import { useContext, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { 
   AlertCircle, 
@@ -10,23 +11,43 @@ import {
 } from 'lucide-react';
 
 import Loading from '../Loading';
+import LoadingContext, { useLoadingHold } from '../../context/LoadingContext';
 
 /**
  * 1. LOADING STATE - Đồng bộ chuẩn toàn hệ thống:
  * - Lottie animation chính giữa + dòng chữ trạng thái
- * - Chế độ inline (mặc định): hòa vào khung chứa; fullScreen: nền mờ trong suốt nhẹ
+ * - Nếu overlay toàn màn hình đang hiển thị (vừa boot trang / chuyển route),
+ *   tự động nối dài chính overlay đó cho đến khi dữ liệu trang tải xong để
+ *   không bao giờ bị nháy 2 lần loading liên tiếp.
  */
 export function LoadingState({ 
   message = 'Đang tải dữ liệu...',
   fullScreen = false,
   className = '',
 }) {
+  const loadingCtx = useContext(LoadingContext);
+  const [shouldExtendGlobal] = useState(
+    () => Boolean(loadingCtx && (fullScreen || loadingCtx.isLoading))
+  );
+
+  useLoadingHold(shouldExtendGlobal, message, { kind: 'route' });
+
+  if (shouldExtendGlobal) {
+    return (
+      <div
+        className={`w-full min-h-[45vh] ${className}`}
+        aria-live="polite"
+        aria-busy="true"
+      />
+    );
+  }
+
   return (
     <div className={`w-full py-8 flex items-center justify-center ${className}`} aria-live="polite" aria-busy="true">
       <Loading 
         loading={true} 
         text={message} 
-        fullScreen={fullScreen} 
+        fullScreen={false} 
         className="min-h-[180px]"
       />
     </div>

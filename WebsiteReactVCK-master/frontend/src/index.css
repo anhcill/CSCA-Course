@@ -608,13 +608,15 @@ html:not(.dark):not(.assessment-mode) .student-lms div > nav[aria-label="Điều
   -webkit-backdrop-filter: none !important;
 }
 
-html:not(.dark):not(.assessment-mode) .student-dashboard-page h1,
-html:not(.dark):not(.assessment-mode) .student-dashboard-page h2,
-html:not(.dark):not(.assessment-mode) .student-dashboard-page h3,
-html:not(.dark):not(.assessment-mode) .student-dashboard-page p,
-html:not(.dark):not(.assessment-mode) .student-dashboard-page a,
-html:not(.dark):not(.assessment-mode) .student-dashboard-page span {
-  text-shadow: none;
+/* Chữ tiêu đề, câu châm ngôn, mô tả & icon nằm trực tiếp trên ảnh nền thật LMS (ngoài thẻ trắng):
+   đổi sang trắng sáng + bóng đổ tối sắc nét để luôn nổi bật trên mọi bức ảnh mà giữ nguyên 100% ảnh nền gốc */
+html:not(.dark):not(.assessment-mode) :is(.student-lms--dashboard, .teacher-lms--dashboard) main :is(h1, h2, h3, p, a, span, svg):not([class*="bg-"]):not(button):not(button *):not(input):not(select):not(textarea):not(main :is([class*="bg-white"], [class*="bg-slate-"], [class*="bg-gray-"], [class*="bg-sky-"], [class*="bg-blue-"], [class*="bg-emerald-"], [class*="bg-amber-"], [class*="bg-rose-"], [class*="bg-red-"], [class*="bg-indigo-"], [class*="bg-violet-"], [class*="bg-purple-"], [class*="bg-cyan-"], [class*="bg-teal-"], [class*="bg-cover"], [class*="bg-gradient-"], [class*="bg-[#"], .teacher-stat-card, header, table, dialog, [role="dialog"]) *) {
+  color: #ffffff !important;
+  text-shadow: 0 2px 12px rgba(8, 18, 36, 0.88), 0 1px 3px rgba(8, 18, 36, 0.96);
+}
+
+html:not(.dark):not(.assessment-mode) :is(.student-lms--dashboard, .teacher-lms--dashboard) main svg:not([class*="bg-"]):not(button *):not(main :is([class*="bg-white"], [class*="bg-slate-"], [class*="bg-gray-"], [class*="bg-sky-"], [class*="bg-blue-"], [class*="bg-emerald-"], [class*="bg-amber-"], [class*="bg-rose-"], [class*="bg-red-"], [class*="bg-indigo-"], [class*="bg-violet-"], [class*="bg-purple-"], [class*="bg-cyan-"], [class*="bg-teal-"], [class*="bg-cover"], [class*="bg-gradient-"], [class*="bg-[#"], .teacher-stat-card, header, table, dialog, [role="dialog"]) *) {
+  filter: drop-shadow(0 2px 4px rgba(8, 18, 36, 0.9));
 }
 
 /* ==========================================================================

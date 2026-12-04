@@ -144,8 +144,7 @@ function SubmissionFilePreview({ file, studentName, fileIndex }) {
     <div className="relative min-h-64 overflow-hidden rounded-2xl border border-slate-200/90 bg-white/80 shadow-inner dark:border-slate-800 dark:bg-slate-950/80">
       {previewStatus === "loading" && (
         <div className="absolute inset-0 z-10 flex items-center justify-center bg-white/90 dark:bg-slate-950/90" role="status" aria-live="polite">
-          <span className="h-7 w-7 animate-spin rounded-full border-2 border-slate-300 border-t-blue-600" />
-          <span className="ml-3 text-sm font-semibold text-slate-700 dark:text-slate-300">Đang tải bản xem trước...</span>
+          <Loading loading={true} fullScreen={false} size="sm" text="Đang tải bản xem trước..." className="min-h-[140px]" />
         </div>
       )}
       {previewStatus === "error" && (

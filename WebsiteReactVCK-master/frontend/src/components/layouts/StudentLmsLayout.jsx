@@ -32,7 +32,7 @@ import { useAuthContext } from "../../context/AuthContext";
 import { useTheme } from "../../context/ThemeContext";
 import useLogout from "../../hooks/useLogout";
 import { getAvatarUrl, handleAvatarError } from "../../utils/avatar";
-import { CSCA_WALLPAPERS, normalizeLmsWallpaper } from "../../utils/classWallpapers";
+import { DEFAULT_LMS_WALLPAPER, LMS_WALLPAPERS, normalizeLmsWallpaper } from "../../utils/classWallpapers";
 
 const STUDENT_NAV = [
   { label: "Tổng quan", path: "/lms/dashboard", icon: LayoutDashboard, end: true },
@@ -400,7 +400,7 @@ export default function StudentLmsLayout({ children }) {
       if (wallpaper !== savedWallpaper) localStorage.setItem("csca_lms_wallpaper", wallpaper);
       return wallpaper;
     }
-    return "/student-campus-spring.webp";
+    return DEFAULT_LMS_WALLPAPER;
   });
 
   useEffect(() => {
@@ -414,9 +414,9 @@ export default function StudentLmsLayout({ children }) {
   }, []);
 
   const cycleWallpaper = () => {
-    const currentIndex = CSCA_WALLPAPERS.findIndex((w) => w.url === currentWallpaper || w.cloudinaryUrl === currentWallpaper);
-    const nextIndex = (currentIndex + 1) % CSCA_WALLPAPERS.length;
-    const nextWp = CSCA_WALLPAPERS[nextIndex].cloudinaryUrl || CSCA_WALLPAPERS[nextIndex].url;
+    const currentIndex = LMS_WALLPAPERS.findIndex((w) => w.url === currentWallpaper || w.cloudinaryUrl === currentWallpaper);
+    const nextIndex = (currentIndex + 1) % LMS_WALLPAPERS.length;
+    const nextWp = LMS_WALLPAPERS[nextIndex].cloudinaryUrl || LMS_WALLPAPERS[nextIndex].url;
     setCurrentWallpaper(nextWp);
     localStorage.setItem("csca_lms_wallpaper", nextWp);
     window.dispatchEvent(new CustomEvent("csca_wallpaper_changed", { detail: nextWp }));
@@ -440,8 +440,8 @@ export default function StudentLmsLayout({ children }) {
           : "bg-slate-950 text-slate-100"
       }`}
       style={hasScenicBackground && !isDarkMode ? {
-        backgroundImage: `linear-gradient(to bottom, rgba(222,241,255,0.02) 0%, rgba(230,244,253,0.06) 50%, rgba(237,246,252,0.12) 100%), url('${currentWallpaper}')`,
-        backgroundPosition: "center top",
+        backgroundImage: `url('${currentWallpaper}')`,
+        backgroundPosition: "center center",
         backgroundRepeat: "no-repeat",
         backgroundSize: "cover",
         backgroundAttachment: "fixed",

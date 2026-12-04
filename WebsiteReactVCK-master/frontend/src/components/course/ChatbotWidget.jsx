@@ -7,7 +7,6 @@ import owlAnimation from "../../assets/owl.json";
 
 const ChatbotWidget = ({ isMobileMenuOpen, isChatbotOpen: externalIsOpen, setIsChatbotOpen: externalSetIsOpen }) => {
   const { t } = useTranslation();
-  const [showTooltip, setShowTooltip] = useState(true);
   const [internalIsOpen, setInternalIsOpen] = useState(false);
   const [isMinimized, setIsMinimized] = useState(() => {
     try {
@@ -65,26 +64,6 @@ const ChatbotWidget = ({ isMobileMenuOpen, isChatbotOpen: externalIsOpen, setIsC
 
   return (
     <div className={`fixed bottom-5 right-4 z-50 lg:bottom-7 lg:right-6 ${isMobileMenuOpen ? 'lg:z-50' : 'z-50'}`}>
-      {/* Bong bóng chào hỏi dễ thương */}
-      {!isChatbotOpen && showTooltip && (
-        <div 
-          onClick={() => setIsChatbotOpen(true)}
-          className="cursor-pointer mb-2 mr-1 bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100 text-[11px] font-semibold py-1 px-2.5 rounded-full shadow-lg border border-blue-200 dark:border-gray-700 hover:shadow-xl transition-all flex items-center gap-1.5 float-right animate-bounce select-none"
-        >
-          <span>Hỏi Moly Pet nhé! 🦉✨</span>
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              setShowTooltip(false);
-            }}
-            className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 text-xs ml-1 font-bold"
-            title="Đóng lời chào"
-          >
-            ×
-          </button>
-        </div>
-      )}
-
       {/* Nút bấm Moly Pet nhỏ gọn */}
       <div className="clear-both flex justify-end">
         <div className="relative group">

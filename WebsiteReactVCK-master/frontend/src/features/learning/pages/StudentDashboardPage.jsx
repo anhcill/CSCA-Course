@@ -24,7 +24,7 @@ import {
   fetchMySessionCheckIn,
   getLiveSessionAccess,
 } from "../../api/lmsClient";
-import { getClassCoverImage } from "../../../utils/classWallpapers";
+import { DEFAULT_LMS_WALLPAPER, getClassCoverImage } from "../../../utils/classWallpapers";
 import { enterAssessmentFullscreen } from "../../../utils/assessmentDisplay.js";
 import {
   closeReservedMeeting,
@@ -758,7 +758,7 @@ export default function StudentDashboardPage() {
         {/* 4. Dải châm ngôn Á Đông gọn gàng dưới chân trang */}
         <section
           className="relative overflow-hidden rounded-3xl bg-cover bg-center px-5 py-4 shadow-[0_8px_28px_rgba(56,96,130,0.12)] dark:shadow-none"
-          style={{ backgroundImage: "url('/student-campus-spring.webp')" }}
+          style={{ backgroundImage: `url('${DEFAULT_LMS_WALLPAPER}')` }}
         >
           <div className="absolute inset-0 bg-gradient-to-r from-white/90 via-white/75 to-[#17365f]/60 dark:from-slate-950/90 dark:via-slate-900/80 dark:to-slate-950/90" />
           <div className="relative flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between">

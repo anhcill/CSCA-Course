@@ -1,3 +1,5 @@
+import { DEFAULT_LMS_WALLPAPER } from "../../../utils/classWallpapers";
+
 export default function ScheduleMottoCard() {
   return (
     <div className="relative overflow-hidden rounded-3xl border border-white/80 bg-white shadow-[0_8px_30px_rgba(32,78,120,0.06)] backdrop-blur-md dark:border-slate-800 dark:bg-slate-900 dark:shadow-[0_8px_30px_rgba(0,0,0,0.4)]">
@@ -5,8 +7,8 @@ export default function ScheduleMottoCard() {
       <div
         className="absolute inset-0 bg-cover bg-center transition-transform duration-700 hover:scale-105"
         style={{
-          backgroundImage: "url('/student-campus-spring.webp')",
-          backgroundPosition: "right 20% center",
+          backgroundImage: `url('${DEFAULT_LMS_WALLPAPER}')`,
+          backgroundPosition: "center center",
         }}
       />
       {/* Gradient overlay for readability */}

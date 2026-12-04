@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { AlertTriangle, ExternalLink, Loader2 } from "lucide-react";
+import { AlertTriangle, ExternalLink } from "lucide-react";
+import Loading from "../../../components/Loading";
 import { isSafeRelativeRedirectPath, startIncomingMolySso } from "../../api/ssoClient";
 
 const pendingStartMap = new Map();
@@ -52,8 +53,8 @@ export default function SsoStartPage() {
       <div className="w-full rounded-3xl border border-slate-200 bg-white p-8 text-center shadow-lg dark:border-slate-800 dark:bg-slate-900">
         {!errorMsg ? (
           <>
-            <Loader2 className="mx-auto h-10 w-10 animate-spin text-sky-600 dark:text-sky-400" />
-            <h1 className="mt-4 text-xl font-black text-slate-900 dark:text-white">
+            <Loading loading={true} fullScreen={false} size="sm" className="min-h-[112px]" />
+            <h1 className="mt-2 text-xl font-black text-slate-900 dark:text-white">
               Đang khởi tạo đăng nhập an toàn
             </h1>
             <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">

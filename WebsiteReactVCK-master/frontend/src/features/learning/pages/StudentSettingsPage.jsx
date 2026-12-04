@@ -42,10 +42,15 @@ import { getAvatarUrl, handleAvatarError } from "../../../utils/avatar";
 import { fetchMyTrustedDevices } from "../../api/accountSecurityClient";
 import { fetchNotificationPreferences, updateNotificationPreferences } from "../../api/lmsClient";
 
-import { CSCA_WALLPAPERS, normalizeLmsWallpaper } from "../../../utils/classWallpapers";
+import {
+  DARK_LMS_WALLPAPER_PREVIEW,
+  DEFAULT_LMS_WALLPAPER,
+  LMS_WALLPAPERS,
+  normalizeLmsWallpaper,
+} from "../../../utils/classWallpapers";
 
-// Default wallpapers list with aesthetic names for CSCA students
-const DEFAULT_WALLPAPERS = CSCA_WALLPAPERS;
+// Default LMS background wallpapers (real university campus banners from Moly Studio)
+const DEFAULT_WALLPAPERS = LMS_WALLPAPERS;
 
 const formatDeviceTime = (value) => {
   if (!value) return "Chưa có dữ liệu";
@@ -900,7 +905,7 @@ export default function StudentSettingsPage() {
               >
                 <div className="relative h-20 w-full overflow-hidden rounded-xl bg-slate-100 dark:bg-slate-800">
                   <img
-                    src="/student-campus-spring.webp"
+                    src={DEFAULT_LMS_WALLPAPER}
                     alt="Giao diện Sáng"
                     className="h-full w-full object-cover transition group-hover:scale-105"
                   />
@@ -931,7 +936,7 @@ export default function StudentSettingsPage() {
               >
                 <div className="relative h-20 w-full overflow-hidden rounded-xl bg-slate-900">
                   <img
-                    src="/wallpapers/imperial-lake.jpg"
+                    src={DARK_LMS_WALLPAPER_PREVIEW}
                     alt="Giao diện Tối"
                     className="h-full w-full object-cover brightness-[0.4] contrast-125 saturate-150 transition group-hover:scale-105"
                   />
@@ -959,7 +964,7 @@ export default function StudentSettingsPage() {
                   {/* Left half daylight */}
                   <div className="h-full w-1/2 overflow-hidden">
                     <img
-                      src="/student-campus-spring.webp"
+                      src={DEFAULT_LMS_WALLPAPER}
                       alt="Hệ thống ngày"
                       className="h-full w-[200%] max-w-none object-cover"
                     />
@@ -967,7 +972,7 @@ export default function StudentSettingsPage() {
                   {/* Right half night */}
                   <div className="h-full w-1/2 overflow-hidden bg-slate-900">
                     <img
-                      src="/wallpapers/imperial-lake.jpg"
+                      src={DARK_LMS_WALLPAPER_PREVIEW}
                       alt="Hệ thống đêm"
                       className="h-full w-[200%] max-w-none -translate-x-1/2 object-cover brightness-[0.35] contrast-125"
                     />

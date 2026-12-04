@@ -7,7 +7,7 @@ import Unauthorized from "./pages/client/Unauthorized.jsx";
 import Forbidden from "./pages/client/Forbidden.jsx";
 
 // Public website pages
-const Home = lazy(() => import("./pages/client/Home.jsx"));
+import Home from "./pages/client/Home.jsx";
 const NotFound = lazy(() => import("./pages/client/NotFound.jsx"));
 const Courses = lazy(() => import("./pages/client/Courses.jsx"));
 const DetailCourse = lazy(() => import("./features/catalog/pages/CourseDetailPage.jsx"));

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { AlertTriangle, CheckCircle2, ExternalLink, Loader2, Shield } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ExternalLink, Shield } from "lucide-react";
+import Loading from "../../../components/Loading";
 import { useAuthContext } from "../../../context/AuthContext";
 import {
   clearPendingSafeLink,
@@ -223,8 +224,8 @@ export default function SsoCallbackPage() {
     return (
       <div className="mx-auto flex min-h-[70vh] max-w-lg items-center justify-center px-4 py-12">
         <div className="w-full rounded-3xl border border-slate-200 bg-white p-8 text-center shadow-lg dark:border-slate-800 dark:bg-slate-900">
-          <Loader2 className="mx-auto h-10 w-10 animate-spin text-sky-600 dark:text-sky-400" />
-          <h1 className="mt-4 text-xl font-black text-slate-900 dark:text-white">
+          <Loading loading={true} fullScreen={false} size="sm" className="min-h-[112px]" />
+          <h1 className="mt-2 text-xl font-black text-slate-900 dark:text-white">
             Đang kết nối tài khoản học tập
           </h1>
           <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">

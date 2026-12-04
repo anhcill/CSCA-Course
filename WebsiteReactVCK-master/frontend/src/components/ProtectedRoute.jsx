@@ -1,13 +1,13 @@
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuthContext } from '../context/AuthContext';
-import Loading from './Loading';
+import RouteLoadingFallback from './common/RouteLoadingFallback';
 
 const ProtectedRoute = ({ children, allowedRoles }) => {
   const { authUser, loading } = useAuthContext();
   const location = useLocation();
 
   if (loading) {
-    return <Loading loading text="Đang xác thực tài khoản..." />;
+    return <RouteLoadingFallback text="Đang xác thực tài khoản..." />;
   }
 
   if (!authUser) {
