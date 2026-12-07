@@ -88,10 +88,13 @@ const hasChineseContent = (item) => {
 
 export default function QuizPlayerPage() {
   const { courseId, classId, quizId } = useParams();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const backUrl = searchParams.get('backUrl') || searchParams.get('returnUrl');
   const rawProfileId = searchParams.get('videoCourseProfileId');
+  const initialNewAttemptRef = useRef(
+    searchParams.get('newAttempt') === '1' || searchParams.get('newAttempt') === 'true'
+  );
   const videoCourseProfileId = useMemo(() => {
     if (rawProfileId) return rawProfileId;
     if (backUrl) {
@@ -351,7 +354,15 @@ export default function QuizPlayerPage() {
   }, [backUrl, quizId, videoCourseProfileId]);
 
   useEffect(() => {
-    loadQuiz();
+    const wantsNewAttempt = initialNewAttemptRef.current;
+    if (wantsNewAttempt) {
+      initialNewAttemptRef.current = false;
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('newAttempt');
+      setSearchParams(nextParams, { replace: true });
+    }
+    return loadQuiz({ newAttempt: wantsNewAttempt });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadQuiz]);
 
   useEffect(() => {
@@ -533,11 +544,19 @@ export default function QuizPlayerPage() {
 
       setSubmitResult(result);
       setIsSubmitted(true);
-      const closesAtValue = quiz.availableUntil || quiz.dueDate;
-      const stillOpen = !closesAtValue || new Date(closesAtValue).getTime() > Date.now();
-      setCanStartNewAttempt(
-        Boolean(videoCourseProfileId) || (stillOpen && Number(result.attemptNumber || 1) < Number(quiz.attemptLimit || 1))
-      );
+      if (typeof result.canStartNewAttempt === 'boolean') {
+        setCanStartNewAttempt(result.canStartNewAttempt);
+      } else {
+        const closesAtValue = quiz.availableUntil || quiz.dueDate;
+        const stillOpen = !closesAtValue || new Date(closesAtValue).getTime() > Date.now();
+        const effectiveLimit = result.attemptLimit !== undefined ? result.attemptLimit : quiz.attemptLimit;
+        const hasUnlimitedAttempts = effectiveLimit === null || effectiveLimit === undefined;
+        setCanStartNewAttempt(
+          Boolean(videoCourseProfileId)
+            || Boolean(quiz.canReviewFreely)
+            || (stillOpen && (hasUnlimitedAttempts || Number(result.attemptNumber || 1) < Number(effectiveLimit)))
+        );
+      }
     } catch (err) {
       console.error('Submit quiz failed:', err);
       alert('Không thể kết nối máy chủ nộp bài. Dữ liệu đã được lưu an toàn trong máy bạn.');
@@ -812,18 +831,25 @@ export default function QuizPlayerPage() {
               </div>
             )}
 
-            {(!isOverdue || Boolean(videoCourseProfileId)) && canStartNewAttempt && (
-              <button
-                type="button"
-                onClick={() => {
-                  enterAssessmentFullscreen();
-                  loadQuiz({ newAttempt: true });
-                }}
-                className="inline-flex items-center justify-center rounded-xl bg-blue-600 px-5 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-blue-700"
-              >
-                Làm lại lượt thi
-              </button>
-            )}
+            {(!isOverdue || Boolean(videoCourseProfileId)) && canStartNewAttempt && (() => {
+              const limitVal = submitResult.attemptLimit !== undefined ? submitResult.attemptLimit : quiz.attemptLimit;
+              const usedVal = Number(submitResult.attemptNumber || 1);
+              const remainingVal = (limitVal !== null && limitVal !== undefined)
+                ? Math.max(0, Number(limitVal) - usedVal)
+                : null;
+              return (
+                <button
+                  type="button"
+                  onClick={() => {
+                    enterAssessmentFullscreen();
+                    loadQuiz({ newAttempt: true });
+                  }}
+                  className="inline-flex items-center justify-center rounded-xl bg-blue-600 px-5 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-blue-700"
+                >
+                  {remainingVal !== null ? `Làm lại lượt thi (còn ${remainingVal} lượt)` : 'Làm lại lượt thi'}
+                </button>
+              );
+            })()}
 
             {/* Teacher Essay Evaluation Card */}
             {submitResult.essayGrade && (

@@ -183,6 +183,7 @@ const serializeQuiz = (row, items = undefined) => ({
   reviewPolicy: row.review_policy || "after_submit",
   shuffleQuestions: Boolean(row.shuffle_questions),
   status: row.status,
+  hasAttempts: Boolean(row.has_attempts),
   createdAt: row.created_at,
   updatedAt: row.updated_at,
   ...(items === undefined ? {} : { items }),
@@ -315,21 +316,38 @@ const replaceItems = async (db, quizId, rawItems, { allowIncomplete }) => {
   return flattened;
 };
 
-const attemptProtectedMetadataChanged = (before, after) => [
-  [before.course_id, after.courseId],
-  [before.live_class_id, after.liveClassId],
-  [before.class_session_id, after.classSessionId],
-  [before.activity_scope, after.activityScope],
-  [Number(before.duration_minutes), after.durationMinutes],
-  [Number(before.passing_score), after.passingScore],
-  [Number(before.attempt_limit), after.attemptLimit],
-  [before.attempt_score_policy || "best", after.attemptScorePolicy],
-  [before.review_policy, after.reviewPolicy],
-  [Boolean(before.shuffle_questions), after.shuffleQuestions],
-  [before.available_from ? new Date(before.available_from).toISOString() : null, after.availableFrom?.toISOString() || null],
-  [before.available_until ? new Date(before.available_until).toISOString() : null, after.availableUntil?.toISOString() || null],
-  [before.due_date ? new Date(before.due_date).toISOString() : null, after.dueDate?.toISOString() || null],
-].some(([left, right]) => String(left ?? "") !== String(right ?? ""));
+const isDeadlineExtendedOrUnchanged = (beforeValue, afterDate) => {
+  const beforeIso = beforeValue ? new Date(beforeValue).toISOString() : null;
+  const afterIso = afterDate ? afterDate.toISOString() : null;
+  if (beforeIso === afterIso) return true;
+  // Clearing an existing deadline or pushing it later only relaxes access for learners.
+  if (!afterIso) return true;
+  if (!beforeIso) return true;
+  return new Date(afterIso).getTime() >= new Date(beforeIso).getTime();
+};
+
+export const attemptProtectedMetadataChanged = (before, after) => {
+  const immutableChanged = [
+    [before.course_id, after.courseId],
+    [before.live_class_id, after.liveClassId],
+    [before.class_session_id, after.classSessionId],
+    [before.activity_scope, after.activityScope],
+    [Number(before.duration_minutes), after.durationMinutes],
+    [Number(before.passing_score), after.passingScore],
+    [before.attempt_score_policy || "best", after.attemptScorePolicy],
+    [before.review_policy, after.reviewPolicy],
+    [Boolean(before.shuffle_questions), after.shuffleQuestions],
+    [before.available_from ? new Date(before.available_from).toISOString() : null, after.availableFrom?.toISOString() || null],
+  ].some(([left, right]) => String(left ?? "") !== String(right ?? ""));
+  if (immutableChanged) return true;
+
+  // Increasing attempt_limit after attempts exist is safe; decreasing it is blocked.
+  if (Number(after.attemptLimit) < Number(before.attempt_limit || 1)) return true;
+  // Extending available_until / due_date is safe; shortening an existing deadline is blocked.
+  if (!isDeadlineExtendedOrUnchanged(before.available_until, after.availableUntil)) return true;
+  if (!isDeadlineExtendedOrUnchanged(before.due_date, after.dueDate)) return true;
+  return false;
+};
 
 const sendError = (res, error, fallbackMessage = "Lỗi khi xử lý đề kiểm tra") => {
   if (error instanceof QuizAuthoringValidationError) {
@@ -600,7 +618,11 @@ export const createQuizAuthoringRouter = ({
       const target = await validateTarget(client, metadata, req.user);
       const scheduled = resolveSchedule(metadata, target);
       if (quiz.has_attempts && attemptProtectedMetadataChanged(quiz, scheduled)) {
-        throw httpError(409, "QUIZ_HAS_ATTEMPTS", "Đề đã có lượt làm; chỉ có thể sửa tiêu đề hoặc mô tả");
+        throw httpError(
+          409,
+          "QUIZ_HAS_ATTEMPTS",
+          "Đề đã có lượt làm; chỉ có thể sửa tiêu đề, mô tả, tăng số lượt làm hoặc gia hạn thời gian đóng đề",
+        );
       }
       if (quiz.live_class_id) await assertGradebookOpen(client, quiz.live_class_id);
       if (scheduled.liveClassId && String(scheduled.liveClassId) !== String(quiz.live_class_id || "")) {

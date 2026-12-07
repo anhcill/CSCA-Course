@@ -4,6 +4,7 @@ import test, { after } from "node:test";
 import express from "express";
 import cookieParser from "cookie-parser";
 import {
+  attemptProtectedMetadataChanged,
   createQuizAuthoringRouter,
   createQuizOcrRateLimiter,
   normalizeQuizMetadata,
@@ -171,4 +172,64 @@ test("OCR route rate limits by teacher and IP", async () => {
     assert.equal((await second.json()).errorCode, "OCR_RATE_LIMITED");
   });
 });
+
+test("attemptProtectedMetadataChanged allows increasing attemptLimit and extending deadlines after attempts exist", () => {
+  const before = {
+    course_id: 2,
+    live_class_id: 9,
+    class_session_id: 167,
+    activity_scope: "homework",
+    duration_minutes: 90,
+    passing_score: 60,
+    attempt_limit: 1,
+    attempt_score_policy: "best",
+    review_policy: "after_submit",
+    shuffle_questions: true,
+    available_from: "2026-12-05T15:00:00.000Z",
+    available_until: "2026-12-10T16:59:00.000Z",
+    due_date: "2026-12-10T16:59:00.000Z",
+  };
+  const baseAfter = {
+    courseId: 2,
+    liveClassId: 9,
+    classSessionId: 167,
+    activityScope: "homework",
+    durationMinutes: 90,
+    passingScore: 60,
+    attemptLimit: 1,
+    attemptScorePolicy: "best",
+    reviewPolicy: "after_submit",
+    shuffleQuestions: true,
+    availableFrom: new Date("2026-12-05T15:00:00.000Z"),
+    availableUntil: new Date("2026-12-10T16:59:00.000Z"),
+    dueDate: new Date("2026-12-10T16:59:00.000Z"),
+  };
+
+  // Increasing attempt limit 1 -> 5 and extending deadline are allowed
+  assert.equal(attemptProtectedMetadataChanged(before, {
+    ...baseAfter,
+    attemptLimit: 5,
+    availableUntil: new Date("2026-12-15T16:59:00.000Z"),
+    dueDate: new Date("2026-12-15T16:59:00.000Z"),
+  }), false);
+
+  // Decreasing attempt limit (3 -> 2) is still blocked
+  assert.equal(attemptProtectedMetadataChanged({ ...before, attempt_limit: 3 }, {
+    ...baseAfter,
+    attemptLimit: 2,
+  }), true);
+
+  // Shortening deadline is still blocked
+  assert.equal(attemptProtectedMetadataChanged(before, {
+    ...baseAfter,
+    availableUntil: new Date("2026-12-08T16:59:00.000Z"),
+  }), true);
+
+  // Changing duration or passing score is still blocked
+  assert.equal(attemptProtectedMetadataChanged(before, {
+    ...baseAfter,
+    durationMinutes: 60,
+  }), true);
+});
+
 

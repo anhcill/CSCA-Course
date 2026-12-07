@@ -379,6 +379,26 @@ const submitAttempt = async ({ client, attempt, questions, autoSubmitted = false
   return { attempt: updated.rows[0], computed };
 };
 
+const computeCanStartNewAttempt = async ({ client, quiz, user, totalAttemptsCount, now = new Date() }) => {
+  const isPrivileged = user?.role === "admin" || user?.role === "creator";
+  const isPreview = Boolean(quiz.session_is_public_preview || (quiz.lesson_is_public_preview && quiz.lesson_is_published !== false));
+  const isRecordScope = Boolean(quiz.video_course_profile_id || quiz.is_record_course_access);
+  if (isPrivileged || isRecordScope || quiz.can_review_freely) return true;
+  const finalized = !isPreview && quiz.live_class_id && (await client.query(
+    "SELECT 1 FROM gradebook_finalizations WHERE class_id=$1 AND reopened_at IS NULL",
+    [quiz.live_class_id],
+  )).rows.length > 0;
+  if (finalized) return false;
+  const availability = isPreview
+    ? { isOpen: true, reason: null, opensAt: null, closesAt: null }
+    : getQuizAvailability(quiz, now);
+  if (!availability.isOpen) return false;
+  if (quiz.attempt_limit !== null && quiz.attempt_limit !== undefined && totalAttemptsCount >= Number(quiz.attempt_limit)) {
+    return false;
+  }
+  return true;
+};
+
 const getStudentAttempt = async ({ client, quiz, user, userId, questions, startNewAttempt = false }) => {
   const isPrivileged = user?.role === "admin" || user?.role === "creator";
   const isPreview = Boolean(quiz.session_is_public_preview || (quiz.lesson_is_public_preview && quiz.lesson_is_published !== false));
@@ -403,7 +423,26 @@ const getStudentAttempt = async ({ client, quiz, user, userId, questions, startN
       )).rows[0].expires_at;
     }
     if (expiresAt && expiresAt.getTime() <= now.getTime()) {
-      return { ...(await submitAttempt({ client, attempt, questions: attemptQuestions(attempt, questions), autoSubmitted: true })), created: false, timedOut: true };
+      const autoSubmittedResult = await submitAttempt({
+        client,
+        attempt,
+        questions: attemptQuestions(attempt, questions),
+        autoSubmitted: true,
+      });
+      const totalAttemptsCount = Number((await client.query(
+        `SELECT COUNT(*)::int AS count FROM quiz_attempts
+         WHERE quiz_id=$1 AND user_id=$2
+           AND video_course_profile_id IS NOT DISTINCT FROM $3::bigint`,
+        [quiz.id, userId, quiz.video_course_profile_id || null],
+      )).rows[0]?.count || 1);
+      const canStartNewAttempt = await computeCanStartNewAttempt({
+        client,
+        quiz,
+        user,
+        totalAttemptsCount,
+        now,
+      });
+      return { ...autoSubmittedResult, created: false, timedOut: true, canStartNewAttempt };
     }
     return { attempt, computed: null, created: false, timedOut: false };
   }
@@ -488,7 +527,8 @@ const getStudentAttempt = async ({ client, quiz, user, userId, questions, startN
     error.availability = availability;
     throw error;
   }
-  const attemptNumber = submitted.rows.length + 1;
+  const maxAttemptNumber = submitted.rows.reduce((max, row) => Math.max(max, Number(row.attempt_number || 0)), 0);
+  const attemptNumber = Math.max(submitted.rows.length, maxAttemptNumber) + 1;
   const expiresAt = getAttemptExpiry({ startedAt: now, durationMinutes: quiz.duration_minutes, closesAt: availability.closesAt });
   const snapshot = makeQuestionSnapshot(questions, quiz.shuffle_questions);
   attempt = (await client.query(
@@ -513,12 +553,15 @@ const lockStudentAttempt = async (client, attemptId, userId) => {
   const attempt = (await client.query(
     `SELECT qa.*,
             q.duration_minutes + COALESCE(aa.extra_time_minutes, 0) AS duration_minutes,
+            COALESCE(aa.attempt_limit_override, q.attempt_limit) AS attempt_limit,
+            q.available_from,
             COALESCE(aa.due_at, q.available_until) AS available_until,
             COALESCE(aa.due_at, q.due_date) AS due_date,
             q.activity_scope, q.live_class_id,
             q.review_policy, q.passing_score, q.solution_file_id, solution.status AS solution_status,
             COALESCE(cs.is_public_preview, FALSE) AS session_is_public_preview,
-            COALESCE(l.is_public_preview, FALSE) AS lesson_is_public_preview
+            COALESCE(l.is_public_preview, FALSE) AS lesson_is_public_preview,
+            l.is_published AS lesson_is_published
      FROM quiz_attempts qa JOIN quizzes q ON q.id=qa.quiz_id
      LEFT JOIN class_sessions cs ON cs.id = q.class_session_id
      LEFT JOIN lessons l ON l.id = q.lesson_id
@@ -530,8 +573,10 @@ const lockStudentAttempt = async (client, attemptId, userId) => {
     [attemptId, userId],
   )).rows[0] || null;
   if (attempt?.video_course_profile_id) {
+    attempt.available_from = null;
     attempt.available_until = null;
     attempt.due_date = null;
+    attempt.attempt_limit = null;
     attempt.is_record_course_access = true;
     if (attempt.review_policy === "after_close") attempt.review_policy = "after_submit";
     const profileRow = (await client.query(
@@ -612,12 +657,16 @@ const serializeQuiz = (quiz, questions, attempt, isOverdueUnsubmitted = false) =
   };
 };
 
-const resultPayload = ({ quiz, attempt, computed, alreadySubmitted = false, gamification = null, isOverdueUnsubmitted = false }) => {
+const resultPayload = ({ quiz, attempt, computed, alreadySubmitted = false, gamification = null, isOverdueUnsubmitted = false, canStartNewAttempt = undefined }) => {
   const reviewAvailable = isOverdueUnsubmitted || Boolean(quiz.can_review_freely) || reviewIsAvailable(quiz);
   const passed = isOverdueUnsubmitted ? false : computed.percentage >= Number(quiz.passing_score);
+  const attemptLimit = (quiz.is_record_course_access || quiz.can_review_freely || quiz.attempt_limit === null || quiz.attempt_limit === undefined)
+    ? null
+    : Number(quiz.attempt_limit);
   return {
     attemptId: String(attempt.id),
     attemptNumber: Number(attempt.attempt_number || 1),
+    attemptLimit,
     score: computed.score,
     maxScore: computed.maxScore,
     percentage: computed.percentage,
@@ -637,6 +686,7 @@ const resultPayload = ({ quiz, attempt, computed, alreadySubmitted = false, gami
     autoSubmitted: Boolean(attempt.auto_submitted),
     gamification,
     isOverdueUnsubmitted,
+    ...(typeof canStartNewAttempt === "boolean" ? { canStartNewAttempt } : {}),
   };
 };
 
@@ -841,11 +891,24 @@ router.post("/attempts/:attemptId/submit", protectRoute, requireQuizPlayerAccess
     const attempt = await lockStudentAttempt(client, attemptId, req.user.id);
     if (!attempt) throw Object.assign(new Error("Không tìm thấy lượt làm bài"), { status: 404 });
     const questions = attemptQuestions(attempt, await getQuizQuestions(client, attempt.quiz_id));
+    const countScopeAttempts = async () => Number((await client.query(
+      `SELECT COUNT(*)::int AS count FROM quiz_attempts
+       WHERE quiz_id=$1 AND user_id=$2
+         AND video_course_profile_id IS NOT DISTINCT FROM $3::bigint`,
+      [attempt.quiz_id, req.user.id, attempt.video_course_profile_id || null],
+    )).rows[0]?.count || Number(attempt.attempt_number || 1));
+
     if (attempt.status === "submitted") {
       const computed = buildQuizResult(questions, attempt.answers_json || {});
+      const canStartNewAttempt = await computeCanStartNewAttempt({
+        client,
+        quiz: attempt,
+        user: req.user,
+        totalAttemptsCount: await countScopeAttempts(),
+      });
       await client.query("COMMIT");
       committed = true;
-      return res.json({ success: true, data: resultPayload({ quiz: attempt, attempt, computed, alreadySubmitted: true }) });
+      return res.json({ success: true, data: resultPayload({ quiz: attempt, attempt, computed, alreadySubmitted: true, canStartNewAttempt }) });
     }
 
     const { expiresAt, shouldPersist } = resolveAttemptExpiry({ attempt, quiz: attempt, user: req.user });
@@ -873,9 +936,15 @@ router.post("/attempts/:attemptId/submit", protectRoute, requireQuizPlayerAccess
       xp: passed ? XP_VALUES.quizPassed : XP_VALUES.quizSubmitted,
       metadata: { quizId: attempt.quiz_id, attemptId: attempt.id, attemptNumber: attempt.attempt_number, passed, percentage: submitted.computed.percentage },
     });
+    const canStartNewAttempt = await computeCanStartNewAttempt({
+      client,
+      quiz: attempt,
+      user: req.user,
+      totalAttemptsCount: await countScopeAttempts(),
+    });
     await client.query("COMMIT");
     committed = true;
-    return res.json({ success: true, data: resultPayload({ quiz: attempt, attempt: submitted.attempt, computed: submitted.computed, gamification }) });
+    return res.json({ success: true, data: resultPayload({ quiz: attempt, attempt: submitted.attempt, computed: submitted.computed, gamification, canStartNewAttempt }) });
   } catch (error) {
     if (!committed) await client.query("ROLLBACK").catch(() => {});
     if (error.status === 400) return validationError(res, error.message);

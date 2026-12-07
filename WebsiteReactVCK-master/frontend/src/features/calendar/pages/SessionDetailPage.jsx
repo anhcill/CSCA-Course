@@ -103,8 +103,25 @@ const kindConfig = {
   },
 };
 
-const taskHref = (basePath, task) => task.type === "quiz"
-  ? `${basePath}/quizzes/${task.id}`
+const getQuizRetryMeta = (task) => {
+  if (task?.type !== "quiz") {
+    return { canRetry: false, remainingAttempts: 0, attemptLimit: 1, attemptCount: 0 };
+  }
+  const attemptLimit = Number(task.attempt_limit || 1);
+  const attemptCount = Number(task.attempt_count || 0);
+  const now = Date.now();
+  const openAt = task.available_from ? new Date(task.available_from).getTime() : null;
+  const closeRaw = task.available_until || task.due_date;
+  const closeAt = closeRaw ? new Date(closeRaw).getTime() : null;
+  const isWithinWindow = (!openAt || openAt <= now) && (!closeAt || closeAt > now);
+  const isInProgress = String(task.submission_status || "").toLowerCase() === "in_progress";
+  const remainingAttempts = Math.max(0, attemptLimit - attemptCount);
+  const canRetry = isWithinWindow && !isInProgress && attemptCount > 0 && remainingAttempts > 0;
+  return { canRetry, remainingAttempts, attemptLimit, attemptCount, isInProgress };
+};
+
+const taskHref = (basePath, task, { newAttempt = false } = {}) => task.type === "quiz"
+  ? `${basePath}/quizzes/${task.id}${newAttempt ? "?newAttempt=1" : ""}`
   : `${basePath}/assignments/${task.id}/submit`;
 
 const isTaskCompleted = (task) => {
@@ -727,10 +744,11 @@ function StudentOverviewTab({
                   const submittedLate = task.status === "late" && Boolean(task.submission_id || task.submitted_at);
                   const isDone = isTaskCompleted(task);
                   const hasScore = task.score !== null && task.score !== undefined;
+                  const retryMeta = getQuizRetryMeta(task);
                   return (
                     <Link
                       key={`${task.type}-${task.id}`}
-                      to={taskHref(basePath, task)}
+                      to={taskHref(basePath, task, { newAttempt: retryMeta.canRetry })}
                       onClick={enterAssessmentFullscreen}
                       className="flex flex-col justify-between gap-3 rounded-2xl border border-sky-100/70 bg-white/70 p-4 transition-all hover:border-sky-300 hover:bg-white hover:shadow-md sm:flex-row sm:items-center dark:border-slate-800 dark:bg-slate-800/50 dark:hover:border-sky-700 dark:hover:bg-slate-800"
                     >
@@ -745,6 +763,11 @@ function StudentOverviewTab({
                           }`}>
                             {isHomeworkQuiz ? "QUIZ VỀ NHÀ" : task.type === "quiz" ? "QUIZ BUỔI HỌC" : "BÀI TẬP"}
                           </span>
+                          {retryMeta.canRetry && (
+                            <span className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-700 dark:border-sky-800/60 dark:bg-sky-950/60 dark:text-sky-300">
+                              Còn {retryMeta.remainingAttempts} lượt
+                            </span>
+                          )}
                           <h3 className="truncate text-xs sm:text-sm font-bold text-[#102f63] dark:text-white">{task.title}</h3>
                         </div>
                         <p className="mt-1 text-[11px] text-[#487291] dark:text-slate-400">
@@ -758,19 +781,25 @@ function StudentOverviewTab({
                           </span>
                         )}
                         <span className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
-                          isDone
-                            ? "border border-emerald-200 bg-emerald-50 text-emerald-700 shadow-2xs dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-emerald-300"
-                            : "bg-[#102f63] text-white hover:bg-blue-800 shadow-xs dark:bg-blue-600 dark:hover:bg-blue-500"
+                          retryMeta.canRetry
+                            ? "border border-blue-200 bg-blue-50 text-blue-700 shadow-2xs hover:bg-blue-600 hover:text-white dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300"
+                            : isDone
+                              ? "border border-emerald-200 bg-emerald-50 text-emerald-700 shadow-2xs dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-emerald-300"
+                              : "bg-[#102f63] text-white hover:bg-blue-800 shadow-xs dark:bg-blue-600 dark:hover:bg-blue-500"
                         }`}>
-                          {task.status === "graded"
-                            ? "Xem điểm"
-                            : submittedLate
-                              ? "Đã nộp trễ"
-                              : task.status === "submitted"
-                                ? "Đã nộp"
-                                : task.status === "late"
-                                  ? "Quá hạn"
-                                  : "Làm bài"}
+                          {retryMeta.isInProgress
+                            ? "Làm tiếp"
+                            : retryMeta.canRetry
+                              ? "Làm lại"
+                              : task.status === "graded"
+                                ? "Xem điểm"
+                                : submittedLate
+                                  ? "Đã nộp trễ"
+                                  : task.status === "submitted"
+                                    ? "Đã nộp"
+                                    : task.status === "late"
+                                      ? "Quá hạn"
+                                      : "Làm bài"}
                         </span>
                       </div>
                     </Link>
@@ -926,16 +955,19 @@ function SessionTaskList({ tasks, completeTasks, basePath, initialFilter = "all"
             const isHomeworkQuiz = task.type === "quiz" && (task.activity_scope || task.activityScope) === "homework";
             const hasScore = task.score !== null && task.score !== undefined;
             const isDone = isTaskCompleted(task);
+            const retryMeta = getQuizRetryMeta(task);
             const openAt = task.available_from || task.availableFrom;
             const isUpcomingTask = Boolean(openAt && new Date(openAt).getTime() > Date.now());
             return (
-              <Link
+              <div
                 key={`${task.type}-${task.id}`}
-                to={taskHref(basePath, task)}
-                onClick={enterAssessmentFullscreen}
                 className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-3xl border border-white/85 bg-white/90 p-5 shadow-[0_12px_35px_rgba(49,91,125,0.08)] backdrop-blur-md transition hover:shadow-lg hover:border-sky-300 dark:border-slate-800 dark:bg-slate-900/90 dark:hover:border-sky-700"
               >
-                <div className="min-w-0">
+                <Link
+                  to={taskHref(basePath, task)}
+                  onClick={enterAssessmentFullscreen}
+                  className="min-w-0 flex-1"
+                >
                   <div className="flex flex-wrap items-center gap-2">
                     <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider ${
                       task.type === "quiz"
@@ -951,6 +983,11 @@ function SessionTaskList({ tasks, completeTasks, basePath, initialFilter = "all"
                         Mở lúc {new Date(openAt).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" })}
                       </span>
                     )}
+                    {retryMeta.canRetry && (
+                      <span className="rounded-full border border-sky-200 bg-sky-50 px-2.5 py-0.5 text-[10px] font-bold text-sky-700 dark:border-sky-800/60 dark:bg-sky-950/60 dark:text-sky-300">
+                        Còn {retryMeta.remainingAttempts}/{retryMeta.attemptLimit} lượt
+                      </span>
+                    )}
                     {isDone && !hasScore && (
                       <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[10px] font-bold text-amber-700 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300">
                         Đang chờ chấm
@@ -963,24 +1000,37 @@ function SessionTaskList({ tasks, completeTasks, basePath, initialFilter = "all"
                       ? "Làm trực tuyến và chấm điểm tự động trong buổi học"
                       : `Hạn nộp: ${task.due_date ? formatDateTime(task.due_date) : "Giáo viên sẽ thông báo"}`}
                   </p>
-                </div>
+                </Link>
 
-                <div className="flex items-center gap-2.5 shrink-0">
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
                   {hasScore && (
                     <span className="inline-flex items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-black text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-emerald-300">
                       <Trophy className="h-3.5 w-3.5" />
                       {task.score}/{task.max_score || 10}đ
                     </span>
                   )}
-                  <span className={`rounded-xl px-4 py-2 text-xs font-bold shadow-sm transition ${
-                    isDone
-                      ? "border border-slate-200 bg-white text-[#102f63] hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
-                      : "bg-[#102f63] text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
-                  }`}>
-                    {task.status === "graded" ? "Xem kết quả" : isDone ? "Xem bài nộp" : "Làm bài ngay"}
-                  </span>
+                  {retryMeta.canRetry && (
+                    <Link
+                      to={taskHref(basePath, task, { newAttempt: true })}
+                      onClick={enterAssessmentFullscreen}
+                      className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-blue-700"
+                    >
+                      Làm lại
+                    </Link>
+                  )}
+                  <Link
+                    to={taskHref(basePath, task)}
+                    onClick={enterAssessmentFullscreen}
+                    className={`rounded-xl px-4 py-2 text-xs font-bold shadow-sm transition ${
+                      isDone
+                        ? "border border-slate-200 bg-white text-[#102f63] hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+                        : "bg-[#102f63] text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
+                    }`}
+                  >
+                    {retryMeta.isInProgress ? "Làm tiếp" : task.status === "graded" ? "Xem kết quả" : isDone ? "Xem bài nộp" : "Làm bài ngay"}
+                  </Link>
                 </div>
-              </Link>
+              </div>
             );
           })}
         </div>

@@ -429,21 +429,23 @@ export default function AssignmentListPage() {
     return sorted.slice(0, 5);
   }, [classId, classScopedItems, selectedClassFilter, sessions]);
 
-  const handleAction = (item) => {
+  const handleAction = (item, action) => {
     const raw = item?.raw || item;
     if (raw) {
       enterAssessmentFullscreen();
       const isQuiz = itemType(raw) === "quiz" || item.isQuiz;
+      const shouldStartNewAttempt = isQuiz && Boolean(item?.canRetry) && action !== "view" && action !== "review";
+      const querySuffix = shouldStartNewAttempt ? "?newAttempt=1" : "";
       if (courseId && classId) {
         navigate(
           isQuiz
-            ? `/lms/courses/${courseId}/classes/${classId}/quizzes/${raw.id}`
+            ? `/lms/courses/${courseId}/classes/${classId}/quizzes/${raw.id}${querySuffix}`
             : `/lms/courses/${courseId}/classes/${classId}/assignments/${raw.id}/submit`
         );
       } else {
         navigate(
           isQuiz
-            ? `/lms/quiz/${raw.id}`
+            ? `/lms/quiz/${raw.id}${querySuffix}`
             : `/lms/assignment/${raw.id}/submit`
         );
       }

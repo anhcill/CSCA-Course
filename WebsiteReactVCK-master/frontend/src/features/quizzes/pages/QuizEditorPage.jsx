@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useLocation, useParams, useNavigate } from 'react-router-dom';
 import {
   FiSave,
@@ -76,6 +76,7 @@ export default function QuizEditorPage() {
   const [classList, setClassList] = useState([]);
   const [classesLoading, setClassesLoading] = useState(true);
   const [isPdfImportOpen, setIsPdfImportOpen] = useState(false);
+  const initialItemsSnapshotRef = useRef('');
 
   const handleImportedItems = (importedItems) => {
     if (!importedItems || !importedItems.length) return;
@@ -156,10 +157,14 @@ export default function QuizEditorPage() {
         if (!isMounted) return;
         const data = res?.data || res;
         if (data && (data.title || data.items)) {
-          setQuizMeta(hydrateQuizForEditor(data));
+          const hydrated = hydrateQuizForEditor(data);
+          initialItemsSnapshotRef.current = JSON.stringify(hydrated.items || []);
+          setQuizMeta(hydrated);
           setBanner({
             type: 'info',
-            message: `Đã tải đề thi #${quizId} từ máy chủ LMS.`,
+            message: hydrated.hasAttempts
+              ? `Đã tải đề thi #${quizId}. Đề đã có lượt làm — bạn vẫn có thể sửa tiêu đề, mô tả, tăng số lượt làm hoặc gia hạn thời gian đóng đề.`
+              : `Đã tải đề thi #${quizId} từ máy chủ LMS.`,
           });
         }
       })
@@ -377,14 +382,18 @@ export default function QuizEditorPage() {
       } else {
         const response = await updateTeacherQuiz(quizId, payload);
         metadataSaved = true;
-        if (quizMeta.items?.length) {
+        const currentItemsSnapshot = JSON.stringify(quizMeta.items || []);
+        const itemsChanged = currentItemsSnapshot !== initialItemsSnapshotRef.current;
+        if (quizMeta.items?.length && (!quizMeta.hasAttempts || itemsChanged)) {
           await updateTeacherQuizItems(quizId, quizMeta.items);
+          initialItemsSnapshotRef.current = currentItemsSnapshot;
         }
         const savedQuiz = response?.data || response;
         if (savedQuiz?.id) {
           setQuizMeta((current) => ({
             ...current,
             ...hydrateQuizForEditor(savedQuiz),
+            hasAttempts: current.hasAttempts ?? Boolean(savedQuiz.hasAttempts),
             items: current.items,
           }));
         }

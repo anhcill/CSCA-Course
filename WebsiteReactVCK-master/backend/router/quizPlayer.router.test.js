@@ -740,3 +740,93 @@ test("MIRROR Record and active Live learners can start quizzes even when source 
   assert.ok(Array.isArray(liveMirrorStart.body.data.previewReview) && liveMirrorStart.body.data.previewReview.length === 1);
   assert.equal(liveMirrorStart.body.data.previewReview[0].correctAnswer, "A");
 });
+
+test("timed-out auto-submit and manual submit both return accurate canStartNewAttempt and allow retakes up to attempt_limit", async (t) => {
+  const db = await loadDatabase();
+  t.after(() => db.close());
+
+  const teacher = (await db.query(
+    "INSERT INTO users(username,email,role) VALUES ('retake-teacher','retake-teacher@example.test','creator') RETURNING id,username,email,role",
+  )).rows[0];
+  const learner = (await db.query(
+    "INSERT INTO users(username,email,role) VALUES ('retake-learner','retake-learner@example.test','user') RETURNING id,username,email,role",
+  )).rows[0];
+  const course = (await db.query(
+    "INSERT INTO courses(name,slug,author_id,is_published) VALUES ('Retake Course','retake-course',$1,TRUE) RETURNING id",
+    [teacher.id],
+  )).rows[0];
+  const liveClass = (await db.query(
+    "INSERT INTO live_classes(title,course_id,instructor_id,status) VALUES ('Retake Class',$1,$2,'active') RETURNING id",
+    [course.id, teacher.id],
+  )).rows[0];
+  const session = (await db.query(
+    `INSERT INTO class_sessions(live_class_id,title,start_time,end_time,status,is_public_preview)
+     VALUES ($1,'Buoi 1',NOW() - interval '2 hours',NOW() - interval '1 hour','scheduled',FALSE) RETURNING id`,
+    [liveClass.id],
+  )).rows[0];
+  await db.query("INSERT INTO class_enrollments(user_id,live_class_id,status) VALUES ($1,$2,'active')", [learner.id, liveClass.id]);
+  await db.query(
+    `INSERT INTO lms_access_grants(user_id,course_id,access_status,valid_from,source_updated_at)
+     VALUES ($1,$2,'active',NOW() - interval '1 day',NOW())`,
+    [learner.id, course.id],
+  );
+  const quiz = (await db.query(
+    `INSERT INTO quizzes(
+       title,description,course_id,live_class_id,class_session_id,instructor_id,status,activity_scope,
+       duration_minutes,passing_score,attempt_limit,available_from,available_until,due_date,review_policy
+     ) VALUES ('Retake Quiz','Test retake',$1,$2,$3,$4,'PUBLISHED','homework',30,60,2,
+       NOW() - interval '2 hours',NOW() + interval '2 days',NOW() + interval '2 days','after_submit') RETURNING id`,
+    [course.id, liveClass.id, session.id, teacher.id],
+  )).rows[0];
+  const q = (await db.query(
+    `INSERT INTO quiz_questions(quiz_id,question_text,question_type,options_json,correct_answer,points,sort_order)
+     VALUES ($1,'2 + 2 = ?','single_choice',$2::jsonb,'B',1,1) RETURNING id`,
+    [quiz.id, JSON.stringify([{ key: "A", text: "3" }, { key: "B", text: "4" }])],
+  )).rows[0];
+
+  // 1) Start attempt #1, then expire it so server auto-submits on next /start
+  const start1 = await invoke("get", "/quizzes/:quizId/start", { user: learner, params: { quizId: quiz.id } });
+  assert.equal(start1.statusCode, 200);
+  assert.equal(start1.body.data.attempt.number, 1);
+  await db.query(
+    "UPDATE quiz_attempts SET started_at = NOW() - interval '2 hours', expires_at = NOW() - interval '1 hour' WHERE id = $1",
+    [start1.body.data.attempt.id],
+  );
+
+  // Opening after timeout auto-submits attempt #1 and MUST report canStartNewAttempt = true (1 < 2)
+  const afterTimeout = await invoke("get", "/quizzes/:quizId/start", { user: learner, params: { quizId: quiz.id } });
+  assert.equal(afterTimeout.statusCode, 200);
+  assert.equal(afterTimeout.body.data.attempt.status, "submitted");
+  assert.equal(afterTimeout.body.data.attempt.autoSubmitted, true);
+  assert.equal(afterTimeout.body.data.canStartNewAttempt, true);
+
+  // 2) Explicitly start attempt #2 via newAttempt=1
+  const start2 = await invoke("get", "/quizzes/:quizId/start", {
+    user: learner,
+    params: { quizId: quiz.id },
+    query: { newAttempt: "1" },
+  });
+  assert.equal(start2.statusCode, 200);
+  assert.equal(start2.body.data.attempt.number, 2);
+  assert.equal(start2.body.data.attempt.status, "in_progress");
+
+  // 3) Submit attempt #2 (final attempt of limit=2) -> submit payload reports canStartNewAttempt = false
+  const submit2 = await invoke("post", "/attempts/:attemptId/submit", {
+    user: learner,
+    params: { attemptId: start2.body.data.attempt.id },
+    body: { answers: { [String(q.id)]: "B" } },
+  });
+  assert.equal(submit2.statusCode, 200);
+  assert.equal(submit2.body.data.score, 1);
+  assert.equal(submit2.body.data.attemptNumber, 2);
+  assert.equal(submit2.body.data.attemptLimit, 2);
+  assert.equal(submit2.body.data.canStartNewAttempt, false);
+
+  // 4) Teacher raises attempt_limit 2 -> 5: re-opening now reports canStartNewAttempt = true
+  await db.query("UPDATE quizzes SET attempt_limit = 5 WHERE id = $1", [quiz.id]);
+  const afterRaise = await invoke("get", "/quizzes/:quizId/start", { user: learner, params: { quizId: quiz.id } });
+  assert.equal(afterRaise.statusCode, 200);
+  assert.equal(afterRaise.body.data.canStartNewAttempt, true);
+  assert.equal(afterRaise.body.data.quiz.attemptLimit, 5);
+});
+
