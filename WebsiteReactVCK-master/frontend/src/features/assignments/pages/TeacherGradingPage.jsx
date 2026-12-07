@@ -32,42 +32,34 @@ const isRecordSubmission = (sub) => Boolean(
   sub?.isRecord || sub?.deliveryType === "record" || sub?.videoCourseProfileId || !sub?.classId
 );
 
-/* ── Mẫu nhận xét nhanh phong cách Á Đông & Chuyên nghiệp ───────── */
 const QUICK_FEEDBACK = [
   {
-    label: "🌟 Xuất sắc",
+    label: "Xuất sắc",
     text: "Bài làm rất xuất sắc! Em nắm vững kiến thức, trình bày rõ ràng và diễn đạt tự nhiên.",
-    badgeClass: "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30 dark:hover:bg-emerald-500/25",
   },
   {
-    label: "👍 Khá tốt",
+    label: "Khá tốt",
     text: "Bài làm tương đối tốt, hướng giải đúng nhưng cần diễn đạt mạch lạc hơn ở vài ý nhỏ. Cố gắng phát huy!",
-    badgeClass: "bg-teal-50 text-teal-700 border-teal-200 hover:bg-teal-100 dark:bg-teal-500/15 dark:text-teal-300 dark:border-teal-500/30 dark:hover:bg-teal-500/25",
   },
   {
-    label: "📐 Thiếu bước giải",
+    label: "Thiếu bước giải",
     text: "Em cần trình bày rõ các bước biến đổi và giải thích điều kiện để đạt điểm tối đa.",
-    badgeClass: "bg-sky-50 text-sky-700 border-sky-200 hover:bg-sky-100 dark:bg-sky-500/15 dark:text-sky-300 dark:border-sky-500/30 dark:hover:bg-sky-500/25",
   },
   {
-    label: "🗣️ Khẩu ngữ HSKK",
+    label: "Khẩu ngữ HSKK",
     text: "Phần phát âm thanh điệu (đặc biệt thanh 4) cần dứt khoát hơn. Ngắt nhịp câu khá trôi chảy.",
-    badgeClass: "bg-violet-50 text-violet-700 border-violet-200 hover:bg-violet-100 dark:bg-violet-500/15 dark:text-violet-300 dark:border-violet-500/30 dark:hover:bg-violet-500/25",
   },
   {
-    label: "✍️ Ngữ pháp 把/被",
+    label: "Ngữ pháp 把/被",
     text: "Cần chú ý bổ ngữ kết quả sau động từ chính trong câu chữ 把 và câu bị động 被.",
-    badgeClass: "bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100 dark:bg-indigo-500/15 dark:text-indigo-300 dark:border-indigo-500/30 dark:hover:bg-indigo-500/25",
   },
   {
-    label: "⚠️ Cần xem lại",
+    label: "Cần xem lại",
     text: "Bài làm còn một số lỗi cơ bản và thiếu ví dụ minh họa. Em hãy xem lại bài giảng và luyện thêm nhé.",
-    badgeClass: "bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30 dark:hover:bg-amber-500/25",
   },
   {
-    label: "⏳ Nhắc nộp đúng hạn",
+    label: "Nhắc nộp đúng hạn",
     text: "Lần sau em chú ý theo dõi deadline để nộp bài đúng hạn quy định của lớp nhé.",
-    badgeClass: "bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30 dark:hover:bg-rose-500/25",
   },
 ];
 
@@ -1230,31 +1222,16 @@ export default function TeacherGradingPage() {
                         })}
                       </div>
                     ) : (
-                      <div className="rounded-2xl border border-sky-100 bg-sky-50/50 p-4 dark:border-sky-950 dark:bg-sky-950/20">
-                        <label htmlFor="score-input" className="block text-xs font-black uppercase tracking-wider text-slate-600 dark:text-slate-400">
-                          Tổng điểm bài thi
-                        </label>
-                        <div className="mt-1 flex items-center justify-between gap-2">
-                          <div className="flex items-baseline gap-2">
-                            <input
-                              id="score-input"
-                              type="number"
-                              min="0"
-                              max={selectedSub.maxScore || 10}
-                              step="0.25"
-                              value={score}
-                              onChange={(event) => setScore(event.target.value)}
-                              className="w-24 border-b-2 border-blue-500 bg-transparent pb-0.5 text-3xl font-black font-mono text-[#102f63] outline-none focus:border-blue-700 dark:text-white"
-                            />
-                            <span className="text-sm font-bold text-slate-500 dark:text-slate-400">
-                              / {selectedSub.maxScore || 10} điểm
-                            </span>
-                          </div>
+                      <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-950/50 space-y-2.5">
+                        <div className="flex items-center justify-between">
+                          <label htmlFor="score-input" className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                            Tổng điểm
+                          </label>
                           <div className="flex items-center gap-1">
                             <button
                               type="button"
                               onClick={() => setScore((curr) => Math.max(0, Math.round(((Number(curr) || 0) - 0.5) * 4) / 4))}
-                              className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-black text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                              className="rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-bold text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                               title="Giảm 0.5 điểm"
                             >
                               -0.5
@@ -1262,7 +1239,7 @@ export default function TeacherGradingPage() {
                             <button
                               type="button"
                               onClick={() => setScore((curr) => Math.min(selectedSub.maxScore || 10, Math.round(((Number(curr) || 0) + 0.5) * 4) / 4))}
-                              className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-black text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                              className="rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-bold text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                               title="Tăng 0.5 điểm"
                             >
                               +0.5
@@ -1270,17 +1247,33 @@ export default function TeacherGradingPage() {
                           </div>
                         </div>
 
+                        <div className="flex items-baseline gap-2">
+                          <input
+                            id="score-input"
+                            type="number"
+                            min="0"
+                            max={selectedSub.maxScore || 10}
+                            step="0.25"
+                            value={score}
+                            onChange={(event) => setScore(event.target.value)}
+                            className="w-24 rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-mono text-2xl font-black text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                          />
+                          <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                            / {selectedSub.maxScore || 10} điểm
+                          </span>
+                        </div>
+
                         {/* Quick score buttons */}
-                        <div className="mt-3 flex flex-wrap gap-1.5">
+                        <div className="flex flex-wrap gap-1">
                           {getQuickScorePresets(selectedSub.maxScore || 10).map((value) => (
                             <button
                               key={value}
                               type="button"
                               onClick={() => setScore(value)}
-                              className={`min-w-[2.25rem] rounded-xl px-2 py-1 text-xs font-black transition ${
+                              className={`min-w-[2.1rem] rounded-lg px-2 py-1 text-[11px] font-bold transition ${
                                 Number(score) === value
-                                  ? "bg-blue-600 text-white shadow-xs"
-                                  : "bg-white text-slate-700 hover:bg-blue-50 border border-slate-200/80 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                                  ? "bg-blue-600 text-white"
+                                  : "bg-white text-slate-600 hover:border-blue-300 hover:text-blue-600 border border-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
                               }`}
                             >
                               {value}
@@ -1293,14 +1286,14 @@ export default function TeacherGradingPage() {
                     {/* Nhận xét của giảng viên */}
                     <div className="space-y-2">
                       <div className="flex items-center justify-between">
-                        <label htmlFor="feedback-input" className="text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-300">
-                          Nhận xét chi tiết cho học viên
+                        <label htmlFor="feedback-input" className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                          Nhận xét cho học viên
                         </label>
                         {feedback.trim() ? (
                           <button
                             type="button"
                             onClick={() => setFeedback("")}
-                            className="text-[11px] font-bold text-rose-500 hover:text-rose-600 dark:text-rose-400"
+                            className="text-[11px] font-semibold text-rose-500 hover:text-rose-600 dark:text-rose-400"
                           >
                             Xóa nhanh
                           </button>
@@ -1313,38 +1306,33 @@ export default function TeacherGradingPage() {
                         rows={4}
                         value={feedback}
                         onChange={(event) => setFeedback(event.target.value)}
-                        placeholder="Nhận xét ưu điểm, lỗi ngữ pháp, phát âm và hướng dẫn khắc phục..."
-                        className="w-full rounded-2xl border border-slate-200/90 bg-white/95 p-3 text-xs leading-5 outline-none placeholder:text-slate-400 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 shadow-2xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                        placeholder="Nhập nhận xét ưu điểm, lỗi cần sửa và hướng dẫn..."
+                        className="w-full resize-none rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs leading-5 text-slate-900 outline-none placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/15 dark:border-slate-700 dark:bg-slate-950 dark:text-white transition"
                       />
 
-                      {/* Mẫu nhận xét nhanh - Hiển thị trực tiếp 1 chạm */}
-                      <div className="space-y-1.5">
-                        <p className="text-[11px] font-bold text-blue-600 dark:text-sky-400 flex items-center gap-1">
-                          <Sparkles className="h-3.5 w-3.5" /> Chạm nhanh để chèn nhận xét:
-                        </p>
-                        <div className="flex flex-wrap gap-1.5">
-                          {QUICK_FEEDBACK.map((template) => (
-                            <button
-                              key={template.label}
-                              type="button"
-                              onClick={() =>
-                                setFeedback((current) =>
-                                  current.trim() ? `${current.trim()}\n${template.text}` : template.text
-                                )
-                              }
-                              className={`rounded-xl border px-2.5 py-1 text-[11px] font-bold transition shadow-2xs ${template.badgeClass}`}
-                            >
-                              {template.label}
-                            </button>
-                          ))}
-                        </div>
+                      {/* Mẫu nhận xét nhanh */}
+                      <div className="flex flex-wrap gap-1.5">
+                        {QUICK_FEEDBACK.map((template) => (
+                          <button
+                            key={template.label}
+                            type="button"
+                            onClick={() =>
+                              setFeedback((current) =>
+                                current.trim() ? `${current.trim()}\n${template.text}` : template.text
+                              )
+                            }
+                            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600 transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-300 dark:hover:border-sky-500/40 dark:hover:bg-sky-500/10 dark:hover:text-sky-300"
+                          >
+                            {template.label}
+                          </button>
+                        ))}
                       </div>
                     </div>
 
                     {/* Lý do sửa điểm nếu đã từng chấm */}
                     {selectedSub.status === "graded" && (
-                      <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-3 dark:border-amber-900/60 dark:bg-amber-950/20">
-                        <label className="block text-xs font-bold text-amber-800 dark:text-amber-200 mb-1">
+                      <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-3 dark:border-amber-800/60 dark:bg-amber-950/25">
+                        <label className="block text-xs font-bold text-amber-800 dark:text-amber-300 mb-1">
                           Lý do sửa điểm đã công bố:
                         </label>
                         <textarea
@@ -1354,31 +1342,31 @@ export default function TeacherGradingPage() {
                           value={changeReason}
                           onChange={(e) => setChangeReason(e.target.value)}
                           placeholder="Nêu rõ lý do điều chỉnh điểm để lưu vào nhật ký..."
-                          className="w-full rounded-xl border border-amber-300 bg-white p-2 text-xs outline-none focus:border-amber-500 dark:bg-slate-900"
+                          className="w-full rounded-lg border border-amber-300 bg-white p-2 text-xs text-slate-900 outline-none focus:border-amber-500 dark:border-amber-800/70 dark:bg-slate-900 dark:text-slate-100"
                           rows={2}
                         />
                       </div>
                     )}
 
                     {/* Các nút bấm hành động công bố điểm */}
-                    <div className="space-y-2 pt-2">
+                    <div className="space-y-2 pt-1">
                       <button
                         type="button"
                         onClick={() => handleGradeSubmit(true)}
                         disabled={grading || selectedSub.returnRequested}
-                        className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 px-4 py-3 text-xs sm:text-sm font-black text-white shadow-lg shadow-blue-500/25 transition hover:from-blue-700 hover:to-indigo-700 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
+                        className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-blue-700 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         <CheckCircle2 className="h-4 w-4" />
-                        {grading ? "Đang lưu điểm..." : "Công bố điểm & chuyển bài tiếp"}
+                        {grading ? "Đang lưu điểm..." : "Công bố điểm & bài tiếp →"}
                       </button>
 
                       <button
                         type="button"
                         onClick={() => handleGradeSubmit(false)}
                         disabled={grading}
-                        className="w-full rounded-2xl border border-slate-200 bg-white/80 px-4 py-2 text-xs font-bold text-slate-700 shadow-2xs transition hover:bg-white hover:text-blue-700 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                        className="w-full rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                       >
-                        Công bố điểm, giữ bài hiện tại
+                        Lưu điểm & giữ bài hiện tại
                       </button>
                     </div>
 
