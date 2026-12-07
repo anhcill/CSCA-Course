@@ -87,7 +87,7 @@ export default function TeacherClassCurriculumPage() {
   if (loading) {
     return (
       <div className="min-h-[60vh] p-4 flex items-center justify-center">
-        <div className="rounded-3xl border border-white/80 bg-white/90 p-12 shadow-[0_12px_35px_rgba(49,91,125,0.08)] backdrop-blur-md">
+        <div className="rounded-3xl border border-white/80 bg-white/90 p-12 shadow-[0_12px_35px_rgba(49,91,125,0.08)] backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/90">
           <Loading loading={true} text="Đang mở giáo trình lớp học..." fullScreen={false} />
         </div>
       </div>
@@ -97,7 +97,7 @@ export default function TeacherClassCurriculumPage() {
   if (error || !workspace) {
     return (
       <div className="mx-auto max-w-xl py-12 px-4">
-        <div className="rounded-3xl border border-white/80 bg-white/90 p-8 shadow-[0_12px_35px_rgba(49,91,125,0.08)] backdrop-blur-md">
+        <div className="rounded-3xl border border-white/80 bg-white/90 p-8 shadow-[0_12px_35px_rgba(49,91,125,0.08)] backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/90">
           <ErrorState title="Chưa thể mở giáo trình" message={error} onRetry={loadCurriculum} />
         </div>
       </div>
@@ -112,7 +112,7 @@ export default function TeacherClassCurriculumPage() {
         <div className="flex items-center justify-between">
           <Link
             to={classBasePath}
-            className="inline-flex items-center gap-2 rounded-2xl border border-white/80 bg-white/85 px-3.5 py-1.5 text-xs font-bold text-[#102f63] shadow-2xs backdrop-blur-md transition hover:bg-white hover:text-blue-700"
+            className="inline-flex items-center gap-2 rounded-2xl border border-white/80 bg-white/85 px-3.5 py-1.5 text-xs font-bold text-[#102f63] shadow-2xs backdrop-blur-md transition hover:bg-white hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900/90 dark:text-slate-100 dark:hover:bg-slate-800 dark:hover:text-sky-300"
           >
             <ArrowLeft className="h-3.5 w-3.5" /> Quay lại lớp và lịch dạy
           </Link>
@@ -120,7 +120,7 @@ export default function TeacherClassCurriculumPage() {
           {isAdmin && (
             <Link
               to="/admin/curriculum"
-              className="inline-flex items-center gap-1.5 rounded-2xl border border-blue-200 bg-white/90 px-3.5 py-1.5 text-xs font-bold text-blue-700 shadow-2xs backdrop-blur transition hover:bg-blue-50"
+              className="inline-flex items-center gap-1.5 rounded-2xl border border-blue-200 bg-white/90 px-3.5 py-1.5 text-xs font-bold text-blue-700 shadow-2xs backdrop-blur transition hover:bg-blue-50 dark:border-blue-800/70 dark:bg-slate-900/90 dark:text-sky-300 dark:hover:bg-slate-800"
             >
               <BookOpen className="h-3.5 w-3.5" /> Quản lý kho giáo trình
             </Link>
@@ -128,14 +128,14 @@ export default function TeacherClassCurriculumPage() {
         </div>
 
         {/* ================= 2. CALLIGRAPHIC HEADER HERO NỀN PHONG CẢNH Á ĐÔNG ================= */}
-        <section className="relative overflow-hidden rounded-3xl border border-white/85 bg-white/90 p-5 sm:p-6 shadow-[0_12px_35px_rgba(49,91,125,0.08)] backdrop-blur-md transition">
-          <div className="pointer-events-none absolute -right-12 -top-16 h-48 w-48 rounded-full bg-sky-200/35 blur-3xl" />
-          <div className="pointer-events-none absolute -bottom-16 left-1/3 h-40 w-40 rounded-full bg-amber-100/40 blur-3xl" />
+        <section className="relative overflow-hidden rounded-3xl border border-white/85 bg-white/90 p-5 sm:p-6 shadow-[0_12px_35px_rgba(49,91,125,0.08)] backdrop-blur-md transition dark:border-slate-800 dark:bg-slate-900/90">
+          <div className="pointer-events-none absolute -right-12 -top-16 h-48 w-48 rounded-full bg-sky-200/35 blur-3xl dark:bg-sky-500/10" />
+          <div className="pointer-events-none absolute -bottom-16 left-1/3 h-40 w-40 rounded-full bg-amber-100/40 blur-3xl dark:bg-amber-500/10" />
 
           <div className="relative flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
             <div className="min-w-0 space-y-1 sm:space-y-1.5">
-              <div className="inline-flex items-center gap-2 rounded-full border border-sky-200/80 bg-white/90 px-3 py-1 text-xs font-bold text-[#102f63] shadow-2xs">
-                <BookOpen className="h-3.5 w-3.5 text-blue-600" />
+              <div className="inline-flex items-center gap-2 rounded-full border border-sky-200/80 bg-white/90 px-3 py-1 text-xs font-bold text-[#102f63] shadow-2xs dark:border-sky-800/60 dark:bg-slate-800/90 dark:text-sky-300">
+                <BookOpen className="h-3.5 w-3.5 text-blue-600 dark:text-sky-400" />
                 <span>Giáo trình học phần & Lộ trình đào tạo</span>
               </div>
               <h1 className="font-['Dancing_Script',cursive] text-3xl sm:text-4xl font-extrabold tracking-tight text-[#102f63] dark:text-sky-200 drop-shadow-xs">
@@ -200,7 +200,7 @@ export default function TeacherClassCurriculumPage() {
 
         {/* ================= 4. DANH SÁCH CÁC CHƯƠNG VÀ BÀI HỌC ================= */}
         {sections.length === 0 && unassignedLessons.length === 0 ? (
-          <div className="rounded-3xl border border-dashed border-white/80 bg-white/85 p-12 text-center backdrop-blur-md">
+          <div className="rounded-3xl border border-dashed border-white/80 bg-white/85 p-12 text-center backdrop-blur-md dark:border-slate-700 dark:bg-slate-900/80">
             <EmptyState
               icon={BookOpen}
               title="Chưa có giáo trình được công bố"

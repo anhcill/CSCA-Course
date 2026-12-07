@@ -441,7 +441,7 @@ export default function ClassContentReuseModal({
                 type="button"
                 onClick={() => setModalTab("wizard")}
                 className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition ${
-                  modalTab === "wizard" ? "bg-white text-[#102f63] shadow-xs" : "text-white/85 hover:text-white"
+                  modalTab === "wizard" ? "bg-white text-[#102f63] shadow-xs dark:bg-slate-900 dark:text-sky-300" : "text-white/85 hover:text-white"
                 }`}
               >
                 <Layers className="h-3.5 w-3.5" /> Nhập học liệu
@@ -450,7 +450,7 @@ export default function ClassContentReuseModal({
                 type="button"
                 onClick={() => setModalTab("history")}
                 className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition ${
-                  modalTab === "history" ? "bg-white text-[#102f63] shadow-xs" : "text-white/85 hover:text-white"
+                  modalTab === "history" ? "bg-white text-[#102f63] shadow-xs dark:bg-slate-900 dark:text-sky-300" : "text-white/85 hover:text-white"
                 }`}
               >
                 <History className="h-3.5 w-3.5" /> Lịch sử & Hoàn tác

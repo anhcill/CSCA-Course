@@ -400,9 +400,9 @@ export default function ClassroomPage() {
         </div>
 
         {classId && (
-          <div className="border-b border-sky-100 bg-sky-50/70 px-6 py-2.5 text-xs text-[#244866] flex items-center justify-between">
+          <div className="border-b border-sky-100 bg-sky-50/70 px-6 py-2.5 text-xs text-[#244866] flex items-center justify-between dark:border-sky-900/60 dark:bg-sky-950/40 dark:text-slate-200">
             <span>Buổi học trực tuyến của lớp được tổ chức theo chương và lịch học.</span>
-            <Link to={`/lms/courses/${courseId}/classes/${classId}`} className="font-bold text-sky-700 underline underline-offset-2 hover:text-sky-900">Xem lộ trình & buổi học →</Link>
+            <Link to={`/lms/courses/${courseId}/classes/${classId}`} className="font-bold text-sky-700 underline underline-offset-2 hover:text-sky-900 dark:text-sky-300 dark:hover:text-sky-200">Xem lộ trình & buổi học →</Link>
           </div>
         )}
 

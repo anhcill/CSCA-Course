@@ -85,12 +85,12 @@ export default function GradebookPolicyPanel({ classId, sessionId, search = "" }
 
   if (error) {
     return (
-      <div className="rounded-3xl border border-rose-200 bg-rose-50/80 p-5 text-xs text-rose-700 shadow-sm backdrop-blur-md">
+      <div className="rounded-3xl border border-rose-200 bg-rose-50/80 p-5 text-xs text-rose-700 shadow-sm backdrop-blur-md dark:border-rose-900/60 dark:bg-rose-950/50 dark:text-rose-300">
         <p role="alert" className="font-bold">{error}</p>
         <button
           type="button"
           onClick={load}
-          className="mt-2 rounded-xl bg-white px-3 py-1.5 font-bold shadow-2xs hover:bg-rose-100"
+          className="mt-2 rounded-xl bg-white px-3 py-1.5 font-bold shadow-2xs hover:bg-rose-100 dark:bg-slate-800 dark:text-rose-200 dark:hover:bg-slate-700"
         >
           Thử lại
         </button>
@@ -100,7 +100,7 @@ export default function GradebookPolicyPanel({ classId, sessionId, search = "" }
 
   if (!book || !policy) {
     return (
-      <div className="rounded-3xl border border-white/80 bg-white/85 p-6 text-center text-xs font-semibold text-slate-500 shadow-sm backdrop-blur-md">
+      <div className="rounded-3xl border border-white/80 bg-white/85 p-6 text-center text-xs font-semibold text-slate-500 shadow-sm backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/90 dark:text-slate-400">
         Đang tính toán bảng điểm tổng kết theo trọng số...
       </div>
     );
@@ -430,7 +430,7 @@ export default function GradebookPolicyPanel({ classId, sessionId, search = "" }
             <button
               type="button"
               disabled={busy}
-              className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50"
+              className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
               onClick={() => setConfirm("")}
             >
               Hủy

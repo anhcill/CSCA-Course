@@ -563,7 +563,7 @@ export default function AssignmentSubmitPage() {
       <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
       <div className="container mx-auto max-w-4xl space-y-8 px-4 py-8 pb-16">
         {/* Assignment Header Card */}
-        <div className="space-y-4 rounded-3xl border border-white/85 bg-white/90 p-6 shadow-[0_12px_35px_rgba(49,91,125,0.08)] backdrop-blur-md md:p-8">
+        <div className="space-y-4 rounded-3xl border border-white/85 bg-white/90 p-6 shadow-[0_12px_35px_rgba(49,91,125,0.08)] backdrop-blur-md md:p-8 dark:border-slate-800 dark:bg-slate-900/90">
           <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
             <div className="space-y-2 flex-1">
               <div className="flex flex-wrap items-center gap-2">

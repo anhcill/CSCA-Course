@@ -25,12 +25,12 @@ import Loading from "../../../components/Loading.jsx";
 import usePersistentClassSelection from "../hooks/usePersistentClassSelection";
 
 const STATUS_LABELS = {
-  present: { label: "Có mặt", badge: "bg-emerald-50 text-emerald-700 border-emerald-200" },
-  absent: { label: "Vắng", badge: "bg-rose-50 text-rose-700 border-rose-200" },
-  excused: { label: "Có phép", badge: "bg-amber-50 text-amber-700 border-amber-200" },
-  pending: { label: "Chờ duyệt", badge: "bg-amber-50 text-amber-800 border-amber-300" },
-  approved: { label: "Đã duyệt", badge: "bg-emerald-50 text-emerald-800 border-emerald-300" },
-  rejected: { label: "Từ chối", badge: "bg-rose-50 text-rose-800 border-rose-300" },
+  present: { label: "Có mặt", badge: "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800/70" },
+  absent: { label: "Vắng", badge: "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800/70" },
+  excused: { label: "Có phép", badge: "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800/70" },
+  pending: { label: "Chờ duyệt", badge: "bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800/70" },
+  approved: { label: "Đã duyệt", badge: "bg-emerald-50 text-emerald-800 border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800/70" },
+  rejected: { label: "Từ chối", badge: "bg-rose-50 text-rose-800 border-rose-300 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800/70" },
 };
 
 function FinalizedSheetsPanel() {
@@ -140,7 +140,7 @@ function FinalizedSheetsPanel() {
       </div>
 
       {error && (
-        <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50/70 p-3 text-xs font-bold text-rose-700">
+        <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50/70 p-3 text-xs font-bold text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/50 dark:text-rose-300">
           {error}
         </div>
       )}
@@ -169,16 +169,16 @@ function FinalizedSheetsPanel() {
                     {new Date(row.finalizedAt).toLocaleString("vi-VN")}
                   </p>
                   <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-                    <span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-bold text-slate-700 font-mono">
+                    <span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-bold text-slate-700 font-mono dark:bg-slate-800 dark:text-slate-200">
                       {row.counts.total} học viên
                     </span>
-                    <span className="rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 font-bold font-mono">
+                    <span className="rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 font-bold font-mono dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800/70">
                       Có mặt: {row.counts.present}
                     </span>
-                    <span className="rounded-full bg-rose-50 text-rose-700 border border-rose-200 px-2 py-0.5 font-bold font-mono">
+                    <span className="rounded-full bg-rose-50 text-rose-700 border border-rose-200 px-2 py-0.5 font-bold font-mono dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800/70">
                       Vắng: {row.counts.absent}
                     </span>
-                    <span className="rounded-full bg-amber-50 text-amber-700 border border-amber-200 px-2 py-0.5 font-bold font-mono">
+                    <span className="rounded-full bg-amber-50 text-amber-700 border border-amber-200 px-2 py-0.5 font-bold font-mono dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800/70">
                       Có phép: {row.counts.excused}
                     </span>
                   </div>
@@ -188,8 +188,8 @@ function FinalizedSheetsPanel() {
                   <span
                     className={`rounded-full px-2.5 py-1 text-xs font-bold border ${
                       row.reviewedAt
-                        ? "bg-emerald-50 text-emerald-800 border-emerald-200"
-                        : "bg-amber-50 text-amber-800 border-amber-200"
+                        ? "bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800/70"
+                        : "bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800/70"
                     }`}
                   >
                     {row.reviewedAt ? "✓ Đã kiểm tra" : "⏳ Chờ kiểm tra"}
@@ -222,16 +222,16 @@ function FinalizedSheetsPanel() {
                       </thead>
                       <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                         {detail.students.map((student) => (
-                          <tr key={student.userId} className="hover:bg-slate-50/50">
+                          <tr key={student.userId} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/50">
                             <td className="py-2 px-3 font-bold text-slate-800 dark:text-slate-200">
                               {student.name}
                             </td>
                             <td className="py-2 px-3">
-                              <span className={`px-2 py-0.5 rounded-md border text-[11px] font-bold ${STATUS_LABELS[student.status]?.badge || "bg-slate-100"}`}>
+                              <span className={`px-2 py-0.5 rounded-md border text-[11px] font-bold ${STATUS_LABELS[student.status]?.badge || "bg-slate-100 dark:bg-slate-800 dark:text-slate-200"}`}>
                                 {STATUS_LABELS[student.status]?.label || student.status}
                               </span>
                             </td>
-                            <td className="py-2 px-3 text-slate-500">
+                            <td className="py-2 px-3 text-slate-500 dark:text-slate-400">
                               {student.note || "—"}
                             </td>
                           </tr>
@@ -243,11 +243,11 @@ function FinalizedSheetsPanel() {
                   {!row.reviewedAt && (
                     <div className="flex flex-wrap items-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                       <div className="min-w-64 flex-1">
-                        <label className="block text-xs font-bold text-slate-600 mb-1">
+                        <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
                           Ghi chú kiểm tra của ban đào tạo:
                         </label>
                         <input
-                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs outline-none focus:border-blue-500 shadow-2xs dark:bg-slate-800"
+                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs outline-none focus:border-blue-500 shadow-2xs dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                           maxLength={2000}
                           placeholder="Nhập ghi chú xác nhận (tùy chọn)..."
                           value={reviewNote}
@@ -293,7 +293,7 @@ function FinalizedSheetsPanel() {
               setPage(page - 1);
               setDetail(null);
             }}
-            className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-bold text-slate-700 shadow-2xs transition hover:bg-slate-50 disabled:opacity-40"
+            className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-bold text-slate-700 shadow-2xs transition hover:bg-slate-50 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
           >
             Trang trước
           </button>
@@ -304,7 +304,7 @@ function FinalizedSheetsPanel() {
               setPage(page + 1);
               setDetail(null);
             }}
-            className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-bold text-slate-700 shadow-2xs transition hover:bg-slate-50 disabled:opacity-40"
+            className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-bold text-slate-700 shadow-2xs transition hover:bg-slate-50 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
           >
             Trang tiếp
           </button>
@@ -394,30 +394,30 @@ export default function AttendanceReviewPage() {
         <div className="flex items-center justify-between">
           <Link
             to={isAdminView ? "/admin/attendance-report" : "/lms/teach/attendance"}
-            className="inline-flex items-center gap-2 rounded-2xl border border-white/80 bg-white/85 px-3.5 py-1.5 text-xs font-bold text-[#102f63] shadow-2xs backdrop-blur-md transition hover:bg-white hover:text-blue-700"
+            className="inline-flex items-center gap-2 rounded-2xl border border-white/80 bg-white/85 px-3.5 py-1.5 text-xs font-bold text-[#102f63] shadow-2xs backdrop-blur-md transition hover:bg-white hover:text-blue-700 dark:border-slate-700 dark:bg-slate-900/90 dark:text-slate-100 dark:hover:bg-slate-800 dark:hover:text-sky-300"
           >
             <ArrowLeft className="h-3.5 w-3.5" /> Quay lại Sổ điểm danh
           </Link>
         </div>
 
         {/* ================= 2. CALLIGRAPHIC HEADER HERO TRỰC TIẾP TRÊN NỀN Á ĐÔNG ================= */}
-        <section className="relative overflow-hidden rounded-3xl border border-white/85 bg-white/90 p-5 sm:p-6 shadow-[0_12px_35px_rgba(49,91,125,0.08)] backdrop-blur-md transition">
-          <div className="pointer-events-none absolute -right-12 -top-16 h-48 w-48 rounded-full bg-sky-200/35 blur-3xl" />
-          <div className="pointer-events-none absolute -bottom-16 left-1/3 h-40 w-40 rounded-full bg-amber-100/40 blur-3xl" />
+        <section className="relative overflow-hidden rounded-3xl border border-white/85 bg-white/90 p-5 sm:p-6 shadow-[0_12px_35px_rgba(49,91,125,0.08)] backdrop-blur-md transition dark:border-slate-800 dark:bg-slate-900/90">
+          <div className="pointer-events-none absolute -right-12 -top-16 h-48 w-48 rounded-full bg-sky-200/35 blur-3xl dark:bg-sky-500/10" />
+          <div className="pointer-events-none absolute -bottom-16 left-1/3 h-40 w-40 rounded-full bg-amber-100/40 blur-3xl dark:bg-amber-500/10" />
 
           <div className="relative flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
             <div className="space-y-1">
-              <div className="inline-flex items-center gap-2 rounded-full border border-sky-200/80 bg-white/90 px-3 py-1 text-xs font-bold text-[#102f63] shadow-2xs">
-                <ShieldCheck className="h-3.5 w-3.5 text-blue-600" />
+              <div className="inline-flex items-center gap-2 rounded-full border border-sky-200/80 bg-white/90 px-3 py-1 text-xs font-bold text-[#102f63] shadow-2xs dark:border-sky-800/60 dark:bg-slate-800/90 dark:text-sky-300">
+                <ShieldCheck className="h-3.5 w-3.5 text-blue-600 dark:text-sky-400" />
                 <span>Thẩm tra chuyên cần & Phê duyệt điểm danh</span>
               </div>
-              <h1 className="font-['Dancing_Script',cursive] text-4xl sm:text-5xl font-extrabold tracking-tight text-[#102f63] drop-shadow-xs">
+              <h1 className="font-['Dancing_Script',cursive] text-4xl sm:text-5xl font-extrabold tracking-tight text-[#102f63] dark:text-white drop-shadow-xs">
                 {authUser?.role === "admin" ? "Kiểm Tra & Phê Duyệt Điểm Danh" : "Duyệt Sửa Điểm Danh Giảng Dạy"}
               </h1>
-              <p className="text-xs font-semibold italic text-[#244866] sm:text-sm">
+              <p className="text-xs font-semibold italic text-[#244866] dark:text-slate-300 sm:text-sm">
                 “Trung thực và minh bạch là nền tảng của uy tín giáo dục.”
               </p>
-              <p className="font-['Ma_Shan_Zheng',cursive] text-sm sm:text-base tracking-wider text-slate-700">
+              <p className="font-['Ma_Shan_Zheng',cursive] text-sm sm:text-base tracking-wider text-slate-700 dark:text-slate-400">
                 —— 实事求是 · 明辨是非。
               </p>
             </div>
@@ -597,7 +597,7 @@ export default function AttendanceReviewPage() {
                             setReview({ ...r, decision: "rejected" });
                             setNote("");
                           }}
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-white px-3.5 py-1.5 text-xs font-bold text-rose-700 shadow-2xs transition hover:bg-rose-50 disabled:opacity-40"
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-white px-3.5 py-1.5 text-xs font-bold text-rose-700 shadow-2xs transition hover:bg-rose-50 disabled:opacity-40 dark:border-rose-800/70 dark:bg-rose-950/50 dark:text-rose-300 dark:hover:bg-rose-950/80"
                           title={isSelfRequested ? "Bạn không thể tự từ chối phiếu của mình" : "Từ chối phiếu"}
                         >
                           <XCircle className="h-3.5 w-3.5" /> Từ chối
@@ -626,7 +626,7 @@ export default function AttendanceReviewPage() {
                 type="button"
                 disabled={page === 1 || loading}
                 onClick={() => setPage(page - 1)}
-                className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-bold text-slate-700 shadow-2xs transition hover:bg-slate-50 disabled:opacity-40"
+                className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-bold text-slate-700 shadow-2xs transition hover:bg-slate-50 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
               >
                 Trang trước
               </button>
@@ -634,7 +634,7 @@ export default function AttendanceReviewPage() {
                 type="button"
                 disabled={page * 30 >= total || loading}
                 onClick={() => setPage(page + 1)}
-                className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-bold text-slate-700 shadow-2xs transition hover:bg-slate-50 disabled:opacity-40"
+                className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-bold text-slate-700 shadow-2xs transition hover:bg-slate-50 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
               >
                 Trang tiếp
               </button>
