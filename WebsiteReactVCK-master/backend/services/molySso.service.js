@@ -299,7 +299,7 @@ export function createMolySsoService({
     scopedExternalCourseId = null,
   }) {
     if (targetSystem !== "moly") {
-      throw new SsoPolicyError(400, "INVALID_SSO_TARGET_SYSTEM", "Course can only launch SSO toward Moly Studio.");
+      throw new SsoPolicyError(400, "INVALID_SSO_TARGET_SYSTEM", "Course can only launch SSO toward Moly CSCA.");
     }
     const safeTargetPath = validateSsoTargetPath(targetPath || "/khoa-hoc", { targetSystem: "moly" });
     const user = (await runner.query(

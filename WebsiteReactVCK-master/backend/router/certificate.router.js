@@ -5,7 +5,7 @@ import protectRoute from "../middleware/protectRoute.js";
 import requireRole from "../middleware/requireRole.js";
 
 const router = express.Router();
-const ISSUER = "Hệ Thống Đào Tạo Tiếng Trung CSCA MoliStudio";
+const ISSUER = "Hệ Thống Đào Tạo Tiếng Trung Moly CSCA";
 
 const validationError = (res, message) => res.status(422).json({
   success: false,

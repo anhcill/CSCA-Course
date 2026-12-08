@@ -589,7 +589,7 @@ export default function VideoCourseWorkspacePage() {
           ? "Bạn chưa được cấp quyền học khóa này"
           : "Không thể mở không gian học video";
     const message = isRevokedError
-      ? "Quyền truy cập khóa học video này đã bị thu hồi hoặc hoàn tiền. Nếu bạn cần kiểm tra lại giao dịch, hãy liên hệ Moly Studio hoặc Zalo hỗ trợ."
+      ? "Quyền truy cập khóa học video này đã bị thu hồi hoặc hoàn tiền. Nếu bạn cần kiểm tra lại giao dịch, hãy liên hệ Moly CSCA hoặc Zalo hỗ trợ."
       : isDeviceLimitError
         ? errorMessage
         : isAccessError

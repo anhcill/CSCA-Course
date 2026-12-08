@@ -58,7 +58,7 @@ export default function SsoStartPage() {
               Đang khởi tạo đăng nhập an toàn
             </h1>
             <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
-              Trình duyệt đang thiết lập phiên xác thực một lần với Moly Studio...
+              Trình duyệt đang thiết lập phiên xác thực một lần với Moly CSCA...
             </p>
           </>
         ) : (

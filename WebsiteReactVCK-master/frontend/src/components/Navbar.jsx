@@ -122,9 +122,9 @@ const Navbar = () => {
         window.location.assign(parsed.toString());
         return;
       }
-      toast.error('Liên kết mở Moly Studio không hợp lệ.');
+      toast.error('Liên kết mở Moly CSCA không hợp lệ.');
     } catch (err) {
-      toast.error(err?.message || 'Không thể kết nối tới Moly Studio.');
+      toast.error(err?.message || 'Không thể kết nối tới Moly CSCA.');
     } finally {
       setLaunchingMoly(false);
     }
@@ -499,7 +499,7 @@ const Navbar = () => {
                             className="flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2 text-left text-xs font-bold text-sky-700 transition hover:bg-sky-50 disabled:opacity-60 dark:text-sky-300 dark:hover:bg-sky-500/15"
                           >
                             <ExternalLink className="h-3.5 w-3.5" />{' '}
-                            {launchingMoly ? 'Đang chuyển sang Moly...' : 'Mở Moly Studio'}
+                            {launchingMoly ? 'Đang chuyển sang Moly CSCA...' : 'Mở Moly CSCA'}
                           </button>
                         )}
                       </div>
@@ -650,7 +650,7 @@ const Navbar = () => {
                   >
                     <span className="flex items-center gap-3">
                       <ExternalLink className="h-4 w-4" />{' '}
-                      {launchingMoly ? 'Đang chuyển sang Moly...' : 'Mở Moly Studio'}
+                      {launchingMoly ? 'Đang chuyển sang Moly CSCA...' : 'Mở Moly CSCA'}
                     </span>
                     <ArrowRight className="h-4 w-4" aria-hidden="true" />
                   </button>

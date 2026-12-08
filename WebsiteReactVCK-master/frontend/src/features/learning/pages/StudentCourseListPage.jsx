@@ -72,9 +72,9 @@ export default function StudentCourseListPage() {
         window.location.assign(parsed.toString());
         return;
       }
-      setError("Liên kết mở Moly Studio không hợp lệ.");
+      setError("Liên kết mở Moly CSCA không hợp lệ.");
     } catch (err) {
-      setError(err?.message || "Không thể kết nối tới Moly Studio.");
+      setError(err?.message || "Không thể kết nối tới Moly CSCA.");
     } finally {
       setLaunchingMoly(false);
     }
@@ -145,7 +145,7 @@ export default function StudentCourseListPage() {
                 className="inline-flex w-fit items-center gap-2 rounded-xl border border-sky-200 bg-white/90 px-4 py-2.5 text-xs font-black text-sky-800 shadow-sm transition hover:bg-sky-50 disabled:opacity-60 dark:border-sky-800/60 dark:bg-slate-900/90 dark:text-sky-200 dark:hover:bg-slate-800"
               >
                 <ExternalLink className="h-3.5 w-3.5" />
-                {launchingMoly ? "Đang chuyển sang Moly Studio..." : "Mở Moly Studio"}
+                {launchingMoly ? "Đang chuyển sang Moly CSCA..." : "Mở Moly CSCA"}
               </button>
             )}
           </div>

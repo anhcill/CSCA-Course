@@ -25,14 +25,14 @@ function mapSsoError(error) {
   if (code === "SSO_CODE_EXPIRED" || code === "SSO_BROWSER_TX_EXPIRED") {
     return {
       code,
-      message: "Phiên đăng nhập SSO đã hết hạn. Vui lòng quay lại Moly Studio và bấm \"Vào học\" lại.",
+      message: "Phiên đăng nhập SSO đã hết hạn. Vui lòng quay lại Moly CSCA và bấm \"Vào học\" lại.",
       devices,
     };
   }
   if (code === "SSO_CODE_ALREADY_USED" || code === "SSO_BROWSER_TX_ALREADY_USED") {
     return {
       code,
-      message: "Phiên đăng nhập SSO này đã được sử dụng. Vui lòng tạo phiên đăng nhập mới từ Moly Studio.",
+      message: "Phiên đăng nhập SSO này đã được sử dụng. Vui lòng tạo phiên đăng nhập mới từ Moly CSCA.",
       devices,
     };
   }
@@ -73,7 +73,7 @@ function mapSsoError(error) {
   }
   return {
     code,
-    message: rawMessage || "Không thể xác thực đăng nhập SSO từ Moly Studio. Vui lòng thử lại.",
+    message: rawMessage || "Không thể xác thực đăng nhập SSO từ Moly CSCA. Vui lòng thử lại.",
     devices,
   };
 }
@@ -95,7 +95,7 @@ export default function SsoCallbackPage() {
       if (!pending) {
         setErrorInfo({
           code: "SSO_PARAMS_MISSING",
-          message: "Thiếu mã đăng nhập SSO hợp lệ. Vui lòng mở lại từ Moly Studio.",
+          message: "Thiếu mã đăng nhập SSO hợp lệ. Vui lòng mở lại từ Moly CSCA.",
           devices: [],
         });
         setPhase("error");
@@ -123,7 +123,7 @@ export default function SsoCallbackPage() {
           clearPendingSafeLink();
           setErrorInfo({
             code: "SSO_PARAMS_MISSING",
-            message: "Phiên xác minh liên kết không còn hiệu lực trên trình duyệt này. Vui lòng mở lại từ Moly Studio.",
+            message: "Phiên xác minh liên kết không còn hiệu lực trên trình duyệt này. Vui lòng mở lại từ Moly CSCA.",
             devices: [],
           });
           setPhase("error");
@@ -229,7 +229,7 @@ export default function SsoCallbackPage() {
             Đang kết nối tài khoản học tập
           </h1>
           <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
-            Hệ thống đang xác thực phiên một lần từ Moly Studio...
+            Hệ thống đang xác thực phiên một lần từ Moly CSCA...
           </p>
         </div>
       </div>
@@ -249,7 +249,7 @@ export default function SsoCallbackPage() {
             <h1 className="text-xl font-black">Xác minh liên kết tài khoản</h1>
           </div>
           <p className="mt-3 text-sm leading-6 text-slate-600 dark:text-slate-300">
-            Email <strong className="text-slate-900 dark:text-white">{linkState.email}</strong> đã tồn tại trên CSCA-Course nhưng chưa liên kết với Moly Studio. Vì lý do bảo mật, hãy xác nhận quyền sở hữu trước khi gộp liên kết.
+            Email <strong className="text-slate-900 dark:text-white">{linkState.email}</strong> đã tồn tại trên CSCA-Course nhưng chưa liên kết với Moly CSCA. Vì lý do bảo mật, hãy xác nhận quyền sở hữu trước khi gộp liên kết.
           </p>
 
           {errorInfo.message ? (

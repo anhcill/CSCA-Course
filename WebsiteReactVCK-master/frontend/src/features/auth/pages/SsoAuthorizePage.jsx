@@ -18,7 +18,7 @@ export default function SsoAuthorizePage() {
     const targetPath = isSafeRelativeRedirectPath(rawTarget) ? rawTarget : "/khoa-hoc";
 
     if (!state || !codeChallenge) {
-      setErrorMsg("Thiếu tham số bảo mật PKCE hoặc state để kết nối với Moly Studio.");
+      setErrorMsg("Thiếu tham số bảo mật PKCE hoặc state để kết nối với Moly CSCA.");
       return;
     }
 
@@ -40,14 +40,14 @@ export default function SsoAuthorizePage() {
         if (cancelled) return;
         const parsed = new URL(result?.redirectUrl || result?.launchUrl || "");
         if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-          setErrorMsg("Liên kết chuyển hướng Moly Studio không hợp lệ.");
+          setErrorMsg("Liên kết chuyển hướng Moly CSCA không hợp lệ.");
           return;
         }
         window.location.assign(parsed.toString());
       })
       .catch((err) => {
         if (cancelled) return;
-        setErrorMsg(err?.message || "Không thể xác nhận chuyển hướng sang Moly Studio.");
+        setErrorMsg(err?.message || "Không thể xác nhận chuyển hướng sang Moly CSCA.");
       })
       .finally(() => {
         setTimeout(() => pendingAuthorizeMap.delete(dedupeKey), 3000);
@@ -65,7 +65,7 @@ export default function SsoAuthorizePage() {
           <>
             <Loading loading={true} fullScreen={false} size="sm" className="min-h-[112px]" />
             <h1 className="mt-2 text-xl font-black text-slate-900 dark:text-white">
-              Đang cấp quyền đăng nhập sang Moly Studio
+              Đang cấp quyền đăng nhập sang Moly CSCA
             </h1>
             <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
               Hệ thống đang xác thực tài khoản CSCA-Course của bạn...
@@ -75,7 +75,7 @@ export default function SsoAuthorizePage() {
           <div role="alert">
             <AlertTriangle className="mx-auto h-10 w-10 text-red-500" />
             <h1 className="mt-4 text-xl font-black text-slate-900 dark:text-white">
-              Không thể mở Moly Studio
+              Không thể mở Moly CSCA
             </h1>
             <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">{errorMsg}</p>
             <div className="mt-6 flex justify-center gap-3">

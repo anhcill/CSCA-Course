@@ -57,7 +57,7 @@ export function createCourseToMolyClient({ config = {}, env = process.env, fetch
     correlationId,
     idempotencyKey = null,
     errorFallbackCode = "MOLY_SSO_EXCHANGE_FAILED",
-    errorFallbackMessage = "Moly Studio request failed.",
+    errorFallbackMessage = "Moly CSCA request failed.",
     timeoutCode = "MOLY_SSO_TIMEOUT",
     networkCode = "MOLY_SSO_NETWORK_ERROR",
   } = {}) {
@@ -66,7 +66,7 @@ export function createCourseToMolyClient({ config = {}, env = process.env, fetch
       throw new CourseToMolyClientError(
         503,
         "MOLY_SSO_NOT_CONFIGURED",
-        "Moly Studio outbound credentials are not configured.",
+        "Moly CSCA outbound credentials are not configured.",
       );
     }
     if (typeof fetchImpl !== "function") {
@@ -116,9 +116,9 @@ export function createCourseToMolyClient({ config = {}, env = process.env, fetch
     } catch (error) {
       if (error instanceof CourseToMolyClientError) throw error;
       if (error?.name === "AbortError") {
-        throw new CourseToMolyClientError(504, timeoutCode, "Moly Studio request timed out.", { retryable: true });
+        throw new CourseToMolyClientError(504, timeoutCode, "Moly CSCA request timed out.", { retryable: true });
       }
-      throw new CourseToMolyClientError(502, networkCode, "Unable to reach Moly Studio endpoint.", { retryable: true });
+      throw new CourseToMolyClientError(502, networkCode, "Unable to reach Moly CSCA endpoint.", { retryable: true });
     } finally {
       clearTimeout(timer);
     }

@@ -675,7 +675,7 @@ export default function CertificatePage() {
                       </div>
                       <div className="space-y-1">
                         <span className="text-slate-400 text-xs block">Đơn vị cấp phát:</span>
-                        <span className="text-slate-200">{verifiedResult.issuer || "Học Viện CSCA MoliStudio"}</span>
+                        <span className="text-slate-200">{verifiedResult.issuer || "Học Viện Moly CSCA"}</span>
                       </div>
                     </div>
                   </div>
@@ -842,13 +842,13 @@ export default function CertificatePage() {
                       {/* Con dấu đỏ mô phỏng */}
                       <div className="absolute right-4 bottom-4 w-16 h-16 rounded-full border-2 border-dashed border-red-600/60 bg-red-500/5 flex items-center justify-center rotate-12 pointer-events-none select-none">
                         <div className="text-[7px] text-red-600/80 font-bold font-serif text-center leading-tight uppercase">
-                          CSCA<br />MOLISTUDIO<br />ĐÃ CẤP
+                          MOLY<br />CSCA<br />ĐÃ CẤP
                         </div>
                       </div>
 
                       {/* Chữ ký số viết tay cách điệu */}
                       <div className="h-10 flex items-center justify-center font-serif text-amber-300 print:text-slate-800 text-2xl italic tracking-widest select-none relative z-10 pr-4">
-                        Moli Studio
+                        Moly CSCA
                       </div>
 
                       <div className="text-right border-t border-slate-800 print:border-slate-300 pt-1 w-full max-w-[150px]">
