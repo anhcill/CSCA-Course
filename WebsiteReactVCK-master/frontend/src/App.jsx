@@ -110,6 +110,7 @@ const StudentSupportPage = lazy(() => import("./features/teacher/pages/StudentSu
 const StudentFilesPage = lazy(() => import("./features/learning/pages/StudentFilesPage.jsx"));
 const TeacherFilesPage = lazy(() => import("./features/teacher/pages/TeacherFilesPage.jsx"));
 const TeacherQuizPage = lazy(() => import("./features/teacher/pages/TeacherQuizPage.jsx"));
+const TeacherCreateStudioPage = lazy(() => import("./features/teacher/pages/TeacherCreateStudioPage.jsx"));
 const NotificationCenterPage = lazy(() => import("./features/notifications/pages/NotificationCenterPage.jsx"));
 const StudentRecordingsPage = lazy(() => import("./features/learning/pages/StudentRecordingsPage.jsx"));
 const AdminRecordingsPage = lazy(() => import("./pages/admin/AdminRecordingsPage.jsx"));
@@ -278,6 +279,8 @@ function AppRoutes({ pathname }) {
       <Route path="/lms/teach/settings" element={<TeacherSettingsPage />} />
       <Route path="/lms/teacher/settings" element={<Navigate to="/lms/teach/settings" replace />} />
       <Route path="/lms/teacher/assignments/review" element={<TeacherGradingPage />} />
+      <Route path="/lms/teacher/create" element={<TeacherCreateStudioPage />} />
+      <Route path="/lms/teach/create" element={<TeacherCreateStudioPage />} />
       <Route path="/lms/teacher/quizzes" element={<TeacherQuizPage />} />
       <Route path="/lms/teacher/quizzes/new" element={<MoliQuizEditorPage />} />
       <Route path="/lms/teacher/quizzes/:quizId/edit" element={<MoliQuizEditorPage />} />

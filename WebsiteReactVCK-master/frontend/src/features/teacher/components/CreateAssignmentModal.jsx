@@ -42,14 +42,23 @@ export default function CreateAssignmentModal({
 
   const openQuizBuilder = () => {
     onClose();
+    if (location.pathname.startsWith("/admin/")) {
+      const params = new URLSearchParams({
+        classId: String(classId),
+        new: "1",
+        scope: homeworkOnly ? "homework" : "session",
+      });
+      if (sessionId) params.set("sessionId", String(sessionId));
+      navigate(`/admin/quizzes?${params.toString()}`);
+      return;
+    }
     const params = new URLSearchParams({
+      type: "quiz",
       classId: String(classId),
-      new: "1",
       scope: homeworkOnly ? "homework" : "session",
     });
     if (sessionId) params.set("sessionId", String(sessionId));
-    const quizPath = location.pathname.startsWith("/admin/") ? "/admin/quizzes" : "/lms/teacher/quizzes";
-    navigate(`${quizPath}?${params.toString()}`);
+    navigate(`/lms/teacher/create?${params.toString()}`);
   };
 
   const handleDeleteAttachment = async () => {

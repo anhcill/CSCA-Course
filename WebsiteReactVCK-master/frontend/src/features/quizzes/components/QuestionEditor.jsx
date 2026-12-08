@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { FiEye, FiEyeOff, FiTrash2, FiSave, FiX } from 'react-icons/fi';
+import { FiDivide, FiEye, FiEyeOff, FiTrash2, FiSave, FiX } from 'react-icons/fi';
 import ImageUpload from './ImageUpload.jsx';
 import MathInput from './MathInput.jsx';
 import SingleQuestionOcrPaste from './SingleQuestionOcrPaste.jsx';
@@ -55,8 +55,6 @@ const QUESTION_TYPE_LABELS = {
 };
 
 const ANSWER_KEYS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
-const ADMIN_TEXTAREA_CLASS =
-  'w-full rounded-lg border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2 text-sm text-gray-900 dark:text-gray-100 placeholder:text-gray-400 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100';
 const ADMIN_INPUT_CLASS =
   'w-full rounded-lg border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs text-gray-900 dark:text-gray-100 placeholder:text-gray-400 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100';
 const ADMIN_SELECT_CLASS =
@@ -74,7 +72,7 @@ export default function QuestionEditor({
   const [form, setForm] = useState(() => getDefaults(initialData));
   const [saving, setSaving] = useState(false);
   const [showMathPreviews, setShowMathPreviews] = useState(true);
-  const [previewDrafts, setPreviewDrafts] = useState({});
+  const [mathOptionIndex, setMathOptionIndex] = useState(null);
 
   useEffect(() => {
     setForm(getDefaults(initialData));
@@ -91,7 +89,7 @@ export default function QuestionEditor({
   const setMathText = (key, value) =>
     setForm(prev => ({ ...prev, [key]: preservePlainTextMathMode(prev[key], value) }));
 
-  const renderMathPreview = (value, onChange, title = 'Xem trước:', draftKey = title) => {
+  const renderMathPreview = (value, onChange, title = 'Hiển thị cho học viên:') => {
     const isPlainText = isPlainTextMathValue(value);
     const editableValue = stripPlainTextMathMarker(value);
     if (!editableValue) return null;
@@ -113,13 +111,13 @@ export default function QuestionEditor({
       return (
         <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-amber-800">Đang dùng text thường, không render LaTeX</span>
+            <span className="text-xs font-semibold text-amber-800">Đang dùng text thường, không tự chuyển công thức</span>
             <button
               type="button"
               onClick={() => onChange(editableValue)}
               className="rounded border border-blue-200 bg-white px-2 py-0.5 text-xs font-semibold text-blue-700 hover:bg-blue-50"
             >
-              Dùng LaTeX lại
+              Bật lại hiển thị công thức
             </button>
           </div>
         </div>
@@ -128,71 +126,41 @@ export default function QuestionEditor({
 
     const normalized = normalizeRichMathText(editableValue);
     const canApplyNormalized = Boolean(normalized && normalized !== editableValue);
-    const draftValue = previewDrafts[draftKey] ?? editableValue;
-    const editorRows = Math.min(5, Math.max(2, draftValue.split('\n').length));
-
-    const applyDraftValue = () => {
-      onChange(draftValue);
-      setPreviewDrafts(prev => ({ ...prev, [draftKey]: draftValue }));
-      setShowMathPreviews(false);
-    };
-
-    const applyPlainTextValue = () => {
-      onChange(markPlainTextMathValue(draftValue));
-      setPreviewDrafts(prev => ({ ...prev, [draftKey]: draftValue }));
-      setShowMathPreviews(false);
-    };
 
     return (
-      <div className="mt-2 rounded-lg border border-gray-200 dark:border-slate-700 bg-gray-50 dark:bg-slate-800/50 p-3">
+      <div className="mt-2 rounded-xl border border-gray-200 dark:border-slate-700 bg-gray-50/80 dark:bg-slate-800/50 p-2.5">
         <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-          <span className="block text-xs font-semibold text-gray-500 dark:text-gray-400">{title}</span>
+          <span className="block text-[11px] font-semibold text-gray-500 dark:text-gray-400">{title}</span>
           <div className="flex flex-wrap items-center gap-1.5">
             {canApplyNormalized && (
               <button
                 type="button"
                 onClick={() => onChange(normalized)}
-                className="rounded border border-blue-200 bg-white dark:bg-slate-800 px-2 py-0.5 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-50"
+                className="rounded border border-blue-200 bg-white dark:bg-slate-800 px-2 py-0.5 text-[11px] font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-50"
               >
-                Dùng bản chuẩn hóa
+                Tự chuẩn hóa
               </button>
             )}
             <button
               type="button"
-              onClick={applyDraftValue}
-              className="rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100"
+              onClick={() => onChange(markPlainTextMathValue(editableValue))}
+              className="rounded border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700 hover:bg-amber-100"
             >
-              Dùng ô dưới
-            </button>
-            <button
-              type="button"
-              onClick={applyPlainTextValue}
-              className="rounded border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-700 hover:bg-amber-100"
-            >
-              Text thường
+              Giữ text thường
             </button>
             <button
               type="button"
               onClick={() => setShowMathPreviews(false)}
-              className="inline-flex items-center gap-1 rounded border border-gray-200 bg-white dark:bg-slate-800 px-2 py-0.5 text-xs font-semibold text-gray-600 dark:text-gray-400 hover:bg-gray-50"
+              className="inline-flex items-center gap-1 rounded border border-gray-200 bg-white dark:bg-slate-800 px-2 py-0.5 text-[11px] font-semibold text-gray-600 dark:text-gray-400 hover:bg-gray-50"
             >
               <FiEyeOff size={11} />
               Ẩn
             </button>
           </div>
         </div>
-        <div className="rounded-md border border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2">
+        <div className="rounded-lg border border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2">
           <RichMathText value={normalized || editableValue} className="admin-question-preview-math text-gray-900 dark:text-gray-100 text-sm" />
         </div>
-        <label className="mt-2 block text-[10px] font-bold uppercase tracking-wide text-gray-400">
-          Mã nguồn LaTeX · sửa nhanh
-        </label>
-        <textarea
-          value={draftValue}
-          onChange={event => setPreviewDrafts(prev => ({ ...prev, [draftKey]: event.target.value }))}
-          rows={editorRows}
-          className="mt-1 w-full rounded-md border border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 font-mono text-xs leading-5 text-gray-900 dark:text-gray-100 outline-none focus:border-blue-400"
-        />
       </div>
     );
   };
@@ -373,31 +341,29 @@ export default function QuestionEditor({
         {/* 2. Nội dung câu hỏi */}
         <div className="space-y-3">
           <div>
-            <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
-              Câu hỏi (Tiếng Việt)
-            </label>
-            <textarea
-              value={stripPlainTextMathMarker(form.questionText)}
-              onChange={e => setMathText('questionText', e.target.value)}
+            <MathInput
+              compact
               rows={2}
-              className={ADMIN_TEXTAREA_CLASS}
-              placeholder="Nhập câu hỏi (hỗ trợ công thức LaTeX: \(...\) hoặc $$...$$)..."
+              label="Câu hỏi (Tiếng Việt)"
+              value={stripPlainTextMathMarker(form.questionText)}
+              onChange={value => setMathText('questionText', value)}
+              placeholder="Nhập đề bài... (Gõ x^2, >= hoặc bấm 'Công thức toán' để tạo phân số/căn thức)"
+              showInlinePreview={false}
             />
-            {renderMathPreview(form.questionText, value => set('questionText', value), undefined, 'questionText')}
+            {renderMathPreview(form.questionText, value => set('questionText', value))}
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
-              问题 (中文 - Tùy chọn)
-            </label>
-            <textarea
-              value={stripPlainTextMathMarker(form.questionTextCn)}
-              onChange={e => setMathText('questionTextCn', e.target.value)}
+            <MathInput
+              compact
               rows={2}
-              className={ADMIN_TEXTAREA_CLASS}
-              placeholder="输入中文问题..."
+              label="问题 (中文 - Tùy chọn)"
+              value={stripPlainTextMathMarker(form.questionTextCn)}
+              onChange={value => setMathText('questionTextCn', value)}
+              placeholder="输入中文问题 (tùy chọn)..."
+              showInlinePreview={false}
             />
-            {renderMathPreview(form.questionTextCn, value => set('questionTextCn', value), undefined, 'questionTextCn')}
+            {renderMathPreview(form.questionTextCn, value => set('questionTextCn', value))}
           </div>
 
           <ImageUpload
@@ -450,30 +416,60 @@ export default function QuestionEditor({
                       <span className={`font-bold text-xs ${isCorrect ? 'text-green-700 dark:text-green-300' : 'text-gray-500'}`}>
                         {key}. {isCorrect && <span className="text-green-600 dark:text-green-400 text-xs ml-1">✓ Đáp án đúng</span>}
                       </span>
-                      {form.answers.length > 2 && (
+                      <div className="ml-auto flex items-center gap-1.5">
                         <button
                           type="button"
-                          onClick={() => set('answers', form.answers.filter((_, j) => j !== i))}
-                          className="ml-auto text-gray-400 hover:text-red-500"
-                          title="Xóa lựa chọn này"
+                          onClick={() => setMathOptionIndex(mathOptionIndex === i ? null : i)}
+                          className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-bold transition ${
+                            mathOptionIndex === i
+                              ? 'bg-purple-600 text-white'
+                              : 'border border-purple-200 bg-purple-50 text-purple-700 hover:bg-purple-100 dark:border-purple-800 dark:bg-purple-950/60 dark:text-purple-200'
+                          }`}
+                          title="Mở bảng chèn phân số, căn thức cho lựa chọn này"
                         >
-                          <FiTrash2 size={13} />
+                          <FiDivide size={10} />
+                          <span>{mathOptionIndex === i ? 'Đóng' : 'Công thức'}</span>
                         </button>
-                      )}
+                        {form.answers.length > 2 && (
+                          <button
+                            type="button"
+                            onClick={() => set('answers', form.answers.filter((_, j) => j !== i))}
+                            className="text-gray-400 hover:text-red-500"
+                            title="Xóa lựa chọn này"
+                          >
+                            <FiTrash2 size={13} />
+                          </button>
+                        )}
+                      </div>
                     </div>
 
                     <div className="space-y-1.5">
-                      <input
-                        type="text"
-                        value={stripPlainTextMathMarker(ans.text)}
-                        onChange={e => {
-                          const a = [...form.answers];
-                          a[i] = { ...a[i], text: preservePlainTextMathMode(ans.text, e.target.value) };
-                          set('answers', a);
-                        }}
-                        className={ADMIN_INPUT_CLASS}
-                        placeholder={`Lựa chọn ${key} (Tiếng Việt hoặc công thức LaTeX)...`}
-                      />
+                      {mathOptionIndex === i ? (
+                        <MathInput
+                          compact
+                          rows={2}
+                          value={stripPlainTextMathMarker(ans.text)}
+                          onChange={val => {
+                            const a = [...form.answers];
+                            a[i] = { ...a[i], text: preservePlainTextMathMode(ans.text, val) };
+                            set('answers', a);
+                          }}
+                          placeholder={`Lựa chọn ${key}...`}
+                          showInlinePreview={false}
+                        />
+                      ) : (
+                        <input
+                          type="text"
+                          value={stripPlainTextMathMarker(ans.text)}
+                          onChange={e => {
+                            const a = [...form.answers];
+                            a[i] = { ...a[i], text: preservePlainTextMathMode(ans.text, e.target.value) };
+                            set('answers', a);
+                          }}
+                          className={ADMIN_INPUT_CLASS}
+                          placeholder={`Lựa chọn ${key} (gõ thường hoặc bấm 'Công thức')...`}
+                        />
+                      )}
                       <input
                         type="text"
                         value={stripPlainTextMathMarker(ans.textCn)}
@@ -491,7 +487,7 @@ export default function QuestionEditor({
                       const a = [...form.answers];
                       a[i] = { ...a[i], text: value };
                       set('answers', a);
-                    }, `Xem trước ${key}:`, `answer-${i}-text`)}
+                    }, `Xem trước ${key}:`)}
 
                     <div className="mt-2">
                       <ImageUpload

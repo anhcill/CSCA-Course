@@ -9,6 +9,7 @@ import {
   normalizeMathText,
   repairMathFormatArtifacts,
 } from '../math/normalizeMath.js';
+import { buildVisualTemplateLatex, naturalMathToLatex } from '../math/naturalMathToLatex.js';
 import './MathInput.css';
 
 const PRESET_TEMPLATES = [
@@ -34,10 +35,28 @@ const PRESET_TEMPLATES = [
   { symbol: '÷', label: 'Chia', formula: '\\div' },
 ];
 
-function insertMathIntoText(text, latex) {
-  const formatted = formatCustomMathInput(latex);
-  return text ? `${text} ${formatted}` : formatted;
-}
+const VISUAL_TEMPLATE_DEFS = [
+  { id: 'fraction', label: 'Phân số' },
+  { id: 'root', label: 'Căn thức' },
+  { id: 'integral', label: 'Tích phân' },
+  { id: 'limit', label: 'Giới hạn lim' },
+  { id: 'system', label: 'Hệ PT' },
+];
+
+const DEFAULT_TEMPLATE_FIELDS = {
+  numerator: '',
+  denominator: '',
+  degree: '',
+  radicand: '',
+  lower: '0',
+  upper: '1',
+  integrand: '',
+  approaches: 'x -> 0',
+  expression: '',
+  row1: '',
+  row2: '',
+  row3: '',
+};
 
 function displayMath(latex) {
   return `\\(${latex}\\)`;
@@ -296,8 +315,14 @@ export default function MathInput({
   defaultTab = 'vi',
   showInlinePreview = true,
   commitDelayMs = 0,
+  rows = 3,
+  compact = false,
 }) {
   const [showMath, setShowMath] = useState(false);
+  const [mathBuilderTab, setMathBuilderTab] = useState('visual'); // 'visual' | 'natural' | 'latex'
+  const [visualTemplate, setVisualTemplate] = useState('fraction');
+  const [templateFields, setTemplateFields] = useState(DEFAULT_TEMPLATE_FIELDS);
+  const [naturalInput, setNaturalInput] = useState('');
   const [mathInput, setMathInput] = useState('');
   const [previewHtml, setPreviewHtml] = useState('');
   const [tab, setTab] = useState(defaultTab);
@@ -305,6 +330,9 @@ export default function MathInput({
   const [draftValue, setDraftValue] = useState(value || '');
   const [draftCnValue, setDraftCnValue] = useState(cnValue || '');
   const [draftEnValue, setDraftEnValue] = useState(enValue || '');
+
+  const mainTextareaRef = useRef(null);
+  const selectionRef = useRef({ start: null, end: null });
   const mathRef = useRef(null);
   const commitTimerRef = useRef(null);
   const latestDraftRef = useRef({ vi: value || '', cn: cnValue || '', en: enValue || '' });
@@ -317,6 +345,7 @@ export default function MathInput({
   const currentValue = tab === 'vi' ? draftValue : tab === 'cn' ? draftCnValue : draftEnValue;
   const deferredCurrentValue = useDeferredValue(currentValue);
   const deferredMathInput = useDeferredValue(mathInput);
+  const deferredNaturalInput = useDeferredValue(naturalInput);
   const currentRepairCandidate = useMemo(
     () => repairMathFormatArtifacts(currentValue),
     [currentValue],
@@ -326,6 +355,15 @@ export default function MathInput({
     [deferredCurrentValue],
   );
   const canRepairCurrentValue = Boolean(currentValue && currentRepairCandidate !== currentValue);
+
+  const naturalConvertedLatex = useMemo(
+    () => naturalMathToLatex(deferredNaturalInput),
+    [deferredNaturalInput],
+  );
+  const visualConvertedLatex = useMemo(
+    () => buildVisualTemplateLatex(visualTemplate, templateFields),
+    [templateFields, visualTemplate],
+  );
 
   useEffect(() => {
     onChangeRef.current = onChange;
@@ -433,54 +471,36 @@ export default function MathInput({
   }, [cnLabel, cnValue, enLabel, enValue, defaultTab]);
 
   useEffect(() => {
-    if (showMath && mathRef.current) {
+    if (showMath && mathBuilderTab === 'latex' && mathRef.current) {
       mathRef.current.focus();
     }
-  }, [showMath]);
+  }, [mathBuilderTab, showMath]);
 
   useEffect(() => {
-    if (!showMath || !deferredMathInput.trim()) {
+    if (!showMath) {
       setPreviewHtml('');
-      return;
+      return undefined;
+    }
+
+    const activeSource =
+      mathBuilderTab === 'visual'
+        ? visualConvertedLatex
+        : mathBuilderTab === 'natural'
+        ? naturalConvertedLatex
+        : formatCustomMathInput(deferredMathInput);
+
+    if (!activeSource || !activeSource.trim()) {
+      setPreviewHtml('');
+      return undefined;
     }
 
     const previewTimer = window.setTimeout(() => {
-      setPreviewHtml(renderMathDisplay(formatCustomMathInput(deferredMathInput)));
-    }, 80);
+      const wrapped = activeSource.startsWith('\\(') ? activeSource : displayMath(activeSource);
+      setPreviewHtml(renderMathDisplay(wrapped));
+    }, 60);
 
     return () => window.clearTimeout(previewTimer);
-  }, [deferredMathInput, showMath]);
-
-  const handleInsertPreset = (formula) => {
-    const wrapped = displayMath(formula);
-    const newVal = currentValue ? `${currentValue} ${wrapped}` : wrapped;
-    if (tab === 'vi') {
-      setDraftValue(newVal);
-    } else if (tab === 'cn') {
-      setDraftCnValue(newVal);
-    } else {
-      setDraftEnValue(newVal);
-    }
-    scheduleCommit(tab, newVal);
-  };
-
-  const handleInsertCustom = () => {
-    if (!mathInput.trim()) return;
-    const newVal = insertMathIntoText(currentValue, mathInput);
-    if (tab === 'vi') {
-      setDraftValue(newVal);
-    } else if (tab === 'cn') {
-      setDraftCnValue(newVal);
-    } else {
-      setDraftEnValue(newVal);
-    }
-    scheduleCommit(tab, newVal);
-    startTransition(() => {
-      setMathInput('');
-      setPreviewHtml('');
-      setShowMath(false);
-    });
-  };
+  }, [deferredMathInput, mathBuilderTab, naturalConvertedLatex, showMath, visualConvertedLatex]);
 
   const handleCurrentValueChange = (nextValue) => {
     if (tab === 'vi') {
@@ -493,8 +513,59 @@ export default function MathInput({
     scheduleCommit(tab, nextValue);
   };
 
-  const handleRawInput = (e) => {
-    handleCurrentValueChange(e.target.value);
+  const trackSelection = () => {
+    const el = mainTextareaRef.current;
+    if (!el) return;
+    selectionRef.current = { start: el.selectionStart, end: el.selectionEnd };
+  };
+
+  const insertWrappedAtCursor = (wrappedText) => {
+    const start = selectionRef.current.start ?? currentValue.length;
+    const end = selectionRef.current.end ?? start;
+    const before = currentValue.slice(0, start);
+    const after = currentValue.slice(end);
+    const needLeadSpace = before.length > 0 && !/\s$/.test(before);
+    const needTrailSpace = after.length > 0 && !/^\s/.test(after);
+    const snippet = `${needLeadSpace ? ' ' : ''}${wrappedText}${needTrailSpace ? ' ' : ''}`;
+    const nextValue = `${before}${snippet}${after}`;
+    const nextCaret = before.length + snippet.length;
+    handleCurrentValueChange(nextValue);
+    selectionRef.current = { start: nextCaret, end: nextCaret };
+    window.requestAnimationFrame(() => {
+      const el = mainTextareaRef.current;
+      if (el) {
+        el.focus();
+        el.setSelectionRange(nextCaret, nextCaret);
+      }
+    });
+  };
+
+  const handleInsertPreset = (formula) => {
+    insertWrappedAtCursor(displayMath(formula));
+  };
+
+  const handleInsertBuilderOutput = () => {
+    if (mathBuilderTab === 'visual') {
+      if (!visualConvertedLatex) return;
+      insertWrappedAtCursor(displayMath(visualConvertedLatex));
+      setTemplateFields(DEFAULT_TEMPLATE_FIELDS);
+      setShowMath(false);
+      return;
+    }
+    if (mathBuilderTab === 'natural') {
+      if (!naturalConvertedLatex) return;
+      insertWrappedAtCursor(displayMath(naturalConvertedLatex));
+      setNaturalInput('');
+      setShowMath(false);
+      return;
+    }
+    if (!mathInput.trim()) return;
+    insertWrappedAtCursor(formatCustomMathInput(mathInput));
+    startTransition(() => {
+      setMathInput('');
+      setPreviewHtml('');
+      setShowMath(false);
+    });
   };
 
   const handleRepairFormat = () => {
@@ -502,6 +573,8 @@ export default function MathInput({
     if (!repairedValue || repairedValue === currentValue) return;
     handleCurrentValueChange(repairedValue);
   };
+
+  const hasCurrentLabel = Boolean(label || (tab === 'cn' && cnLabel) || (tab === 'en' && enLabel));
 
   return (
     <div
@@ -512,11 +585,32 @@ export default function MathInput({
         }
       }}
     >
-      {(label || (tab === 'cn' && cnLabel) || (tab === 'en' && enLabel)) && (
-        <label className="block text-sm font-medium text-gray-700 dark:text-gray-200">
-          {tab === 'cn' && cnLabel ? cnLabel : tab === 'en' && enLabel ? enLabel : label}
-        </label>
-      )}
+      {/* Header row with label & visible Formula Builder toggle */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {hasCurrentLabel ? (
+          <label className="block text-xs font-semibold text-gray-700 dark:text-gray-200">
+            {tab === 'cn' && cnLabel ? cnLabel : tab === 'en' && enLabel ? enLabel : label}
+          </label>
+        ) : (
+          <span className="text-[11px] font-medium text-slate-400">
+            Hỗ trợ gõ thường (x^2, &lt;=) hoặc chèn công thức trực quan
+          </span>
+        )}
+
+        <button
+          type="button"
+          onClick={() => setShowMath((isOpen) => !isOpen)}
+          className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition-colors ${
+            showMath
+              ? 'bg-purple-600 text-white shadow-xs'
+              : 'border border-purple-200 bg-purple-50 text-purple-700 hover:bg-purple-100 dark:border-purple-800 dark:bg-purple-950/60 dark:text-purple-200'
+          }`}
+          aria-expanded={showMath}
+        >
+          <FiDivide size={12} />
+          <span>{showMath ? 'Đóng bảng công thức' : 'Công thức toán'}</span>
+        </button>
+      </div>
 
       {(cnLabel || enLabel) && (
         <div className="flex gap-2 mb-1">
@@ -567,118 +661,273 @@ export default function MathInput({
         </div>
       )}
 
-      <div className="relative">
+      <div>
         <textarea
+          ref={mainTextareaRef}
           value={currentValue}
-          onChange={handleRawInput}
+          onChange={(e) => {
+            trackSelection();
+            handleCurrentValueChange(e.target.value);
+          }}
+          onClick={trackSelection}
+          onKeyUp={trackSelection}
+          onSelect={trackSelection}
           placeholder={tab === 'cn' ? (cnPlaceholder || placeholder) : tab === 'en' ? (enPlaceholder || placeholder) : placeholder}
-          rows={4}
-          className="w-full px-3 py-2 border border-gray-300 dark:border-gray-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 rounded-lg text-base leading-relaxed resize-y font-mono focus:ring-2 focus:ring-blue-500 focus:outline-none"
+          rows={rows}
+          className={`w-full px-3 py-2 border border-gray-300 dark:border-gray-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 rounded-lg leading-relaxed resize-y focus:ring-2 focus:ring-blue-500 focus:outline-none ${
+            compact ? 'text-sm' : 'text-base'
+          }`}
         />
-
-        <button
-          type="button"
-          onClick={() => setShowMath((isOpen) => !isOpen)}
-          className="absolute top-2 right-2 p-1.5 rounded-lg bg-purple-100 hover:bg-purple-200 text-purple-700 dark:bg-purple-900/60 dark:hover:bg-purple-800 dark:text-purple-200 transition-colors"
-          title="Chèn công thức toán học"
-          aria-expanded={showMath}
-        >
-          <FiDivide size={16} />
-        </button>
       </div>
 
       {canRepairCurrentValue && (
         <button
           type="button"
           onClick={handleRepairFormat}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 dark:border-amber-900/40 dark:bg-amber-950/40 px-2.5 py-1.5 text-xs font-semibold text-amber-700 dark:text-amber-300 transition-colors hover:bg-amber-100"
-          title="Tự sửa lỗi format OCR/PDF như $$, khoảng tập hợp, \\cup, C ℝ"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 dark:border-amber-900/40 dark:bg-amber-950/40 px-2.5 py-1 text-xs font-semibold text-amber-700 dark:text-amber-300 transition-colors hover:bg-amber-100"
+          title="Tự sửa lỗi format OCR/PDF như $$, khoảng tập hợp"
         >
-          <FiRefreshCw size={13} />
-          Tự sửa format
+          <FiRefreshCw size={12} />
+          Tự sửa format OCR
         </button>
       )}
 
       {showMath && (
-        <div
-          className="border-2 border-purple-300 dark:border-purple-700 rounded-xl bg-purple-50 dark:bg-purple-950/30 p-4 space-y-3 animate-in fade-in slide-in-from-top-2 duration-200"
-        >
-          <div className="flex items-center gap-2 mb-2">
-            <FiDivide className="text-purple-600 dark:text-purple-400" size={16} />
-            <span className="text-sm font-semibold text-purple-700 dark:text-purple-300">
-              Chèn công thức toán học
+        <div className="border border-purple-200 dark:border-purple-800 rounded-2xl bg-purple-50/70 dark:bg-purple-950/30 p-3.5 space-y-3">
+          {/* 3 Formula Builder Tabs */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex rounded-xl bg-white/90 p-1 shadow-2xs dark:bg-slate-900">
+              {[
+                { id: 'visual', label: 'Điền ô trực quan' },
+                { id: 'natural', label: 'Gõ kiểu phổ thông' },
+                { id: 'latex', label: 'Ký hiệu & LaTeX' },
+              ].map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setMathBuilderTab(t.id)}
+                  className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                    mathBuilderTab === t.id
+                      ? 'bg-purple-600 text-white'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+            <span className="text-[10px] font-medium text-purple-700 dark:text-purple-300">
+              Không cần thuộc cú pháp LaTeX
             </span>
           </div>
 
-          <div className="grid grid-cols-5 sm:grid-cols-10 gap-1">
-            {PRESET_TEMPLATES.map((t) => (
-              <button
-                key={t.label}
-                type="button"
-                onClick={() => handleInsertPreset(t.formula)}
-                className="flex flex-col items-center justify-center p-1.5 rounded-lg bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 hover:border-purple-400 hover:bg-purple-100 dark:hover:bg-purple-900/40 transition-colors"
-                title={`${t.label}: ${t.formula}`}
-              >
-                <span className="text-base leading-none font-semibold text-purple-800 dark:text-purple-200">
-                  {t.symbol}
-                </span>
-              </button>
-            ))}
-          </div>
-
-          <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-start">
-            <div className="flex-1">
-              <textarea
-                ref={mathRef}
-                value={mathInput}
-                onChange={(e) => setMathInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-                    e.preventDefault();
-                    handleInsertCustom();
-                  }
-                }}
-                rows={3}
-                placeholder="Nhập công thức LaTeX, VD: \sqrt{2} hoặc x^{2}+1"
-                className="w-full px-3 py-2 border border-purple-300 dark:border-purple-700 rounded-lg text-sm font-mono bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 resize-y focus:outline-none focus:ring-2 focus:ring-purple-500"
-              />
-            </div>
-            <button
-              type="button"
-              onClick={handleInsertCustom}
-              disabled={!mathInput.trim()}
-              className="px-4 py-2 bg-purple-600 text-white rounded-lg text-sm font-medium hover:bg-purple-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-            >
-              Chèn
-            </button>
-          </div>
-
-          {previewHtml && (
-            <div className="bg-white dark:bg-slate-900 rounded-lg border border-gray-200 dark:border-slate-700 p-3">
-              <div className="flex items-center gap-2 mb-1">
-                <FiHash size={12} className="text-gray-400" />
-                <span className="text-xs text-gray-500 dark:text-gray-400">Xem trước:</span>
+          {mathBuilderTab === 'visual' && (
+            <div className="space-y-3">
+              <div className="flex flex-wrap gap-1.5">
+                {VISUAL_TEMPLATE_DEFS.map((tpl) => (
+                  <button
+                    key={tpl.id}
+                    type="button"
+                    onClick={() => setVisualTemplate(tpl.id)}
+                    className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+                      visualTemplate === tpl.id
+                        ? 'bg-purple-600 text-white'
+                        : 'border border-purple-200 bg-white text-purple-800 hover:bg-purple-100 dark:border-purple-800 dark:bg-slate-900 dark:text-purple-200'
+                    }`}
+                  >
+                    {tpl.label}
+                  </button>
+                ))}
               </div>
-              <div
-                className="math-preview"
-                dangerouslySetInnerHTML={{ __html: previewHtml }}
-              />
+
+              {visualTemplate === 'fraction' && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    value={templateFields.numerator}
+                    onChange={(e) => setTemplateFields((p) => ({ ...p, numerator: e.target.value }))}
+                    placeholder="Tử số (VD: x^2 + 1)"
+                    className="rounded-lg border border-purple-200 bg-white px-3 py-1.5 text-xs dark:border-purple-800 dark:bg-slate-900 dark:text-white"
+                  />
+                  <input
+                    value={templateFields.denominator}
+                    onChange={(e) => setTemplateFields((p) => ({ ...p, denominator: e.target.value }))}
+                    placeholder="Mẫu số (VD: x - 2)"
+                    className="rounded-lg border border-purple-200 bg-white px-3 py-1.5 text-xs dark:border-purple-800 dark:bg-slate-900 dark:text-white"
+                  />
+                </div>
+              )}
+
+              {visualTemplate === 'root' && (
+                <div className="grid grid-cols-1 sm:grid-cols-[120px_minmax(0,1fr)] gap-2">
+                  <input
+                    value={templateFields.degree}
+                    onChange={(e) => setTemplateFields((p) => ({ ...p, degree: e.target.value }))}
+                    placeholder="Bậc (trống = căn 2)"
+                    className="rounded-lg border border-purple-200 bg-white px-3 py-1.5 text-xs dark:border-purple-800 dark:bg-slate-900 dark:text-white"
+                  />
+                  <input
+                    value={templateFields.radicand}
+                    onChange={(e) => setTemplateFields((p) => ({ ...p, radicand: e.target.value }))}
+                    placeholder="Biểu thức trong căn (VD: x^2 + 4)"
+                    className="rounded-lg border border-purple-200 bg-white px-3 py-1.5 text-xs dark:border-purple-800 dark:bg-slate-900 dark:text-white"
+                  />
+                </div>
+              )}
+
+              {visualTemplate === 'integral' && (
+                <div className="grid grid-cols-2 sm:grid-cols-[90px_90px_minmax(0,1fr)] gap-2">
+                  <input
+                    value={templateFields.lower}
+                    onChange={(e) => setTemplateFields((p) => ({ ...p, lower: e.target.value }))}
+                    placeholder="Cận dưới"
+                    className="rounded-lg border border-purple-200 bg-white px-2.5 py-1.5 text-xs dark:border-purple-800 dark:bg-slate-900 dark:text-white"
+                  />
+                  <input
+                    value={templateFields.upper}
+                    onChange={(e) => setTemplateFields((p) => ({ ...p, upper: e.target.value }))}
+                    placeholder="Cận trên (VD: pi/2)"
+                    className="rounded-lg border border-purple-200 bg-white px-2.5 py-1.5 text-xs dark:border-purple-800 dark:bg-slate-900 dark:text-white"
+                  />
+                  <input
+                    value={templateFields.integrand}
+                    onChange={(e) => setTemplateFields((p) => ({ ...p, integrand: e.target.value }))}
+                    placeholder="Hàm số (VD: sin(x) dx)"
+                    className="col-span-2 sm:col-span-1 rounded-lg border border-purple-200 bg-white px-3 py-1.5 text-xs dark:border-purple-800 dark:bg-slate-900 dark:text-white"
+                  />
+                </div>
+              )}
+
+              {visualTemplate === 'limit' && (
+                <div className="grid grid-cols-1 sm:grid-cols-[150px_minmax(0,1fr)] gap-2">
+                  <input
+                    value={templateFields.approaches}
+                    onChange={(e) => setTemplateFields((p) => ({ ...p, approaches: e.target.value }))}
+                    placeholder="VD: x -> +oo"
+                    className="rounded-lg border border-purple-200 bg-white px-3 py-1.5 text-xs dark:border-purple-800 dark:bg-slate-900 dark:text-white"
+                  />
+                  <input
+                    value={templateFields.expression}
+                    onChange={(e) => setTemplateFields((p) => ({ ...p, expression: e.target.value }))}
+                    placeholder="Biểu thức (VD: (x^2 - 1)/(x - 1))"
+                    className="rounded-lg border border-purple-200 bg-white px-3 py-1.5 text-xs dark:border-purple-800 dark:bg-slate-900 dark:text-white"
+                  />
+                </div>
+              )}
+
+              {visualTemplate === 'system' && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    value={templateFields.row1}
+                    onChange={(e) => setTemplateFields((p) => ({ ...p, row1: e.target.value }))}
+                    placeholder="Phương trình 1 (VD: 2x + y = 5)"
+                    className="rounded-lg border border-purple-200 bg-white px-3 py-1.5 text-xs dark:border-purple-800 dark:bg-slate-900 dark:text-white"
+                  />
+                  <input
+                    value={templateFields.row2}
+                    onChange={(e) => setTemplateFields((p) => ({ ...p, row2: e.target.value }))}
+                    placeholder="Phương trình 2 (VD: x - y = 1)"
+                    className="rounded-lg border border-purple-200 bg-white px-3 py-1.5 text-xs dark:border-purple-800 dark:bg-slate-900 dark:text-white"
+                  />
+                </div>
+              )}
+
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={handleInsertBuilderOutput}
+                  disabled={!visualConvertedLatex}
+                  className="rounded-xl bg-purple-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-purple-700 disabled:opacity-50"
+                >
+                  Chèn vào vị trí con trỏ
+                </button>
+              </div>
             </div>
           )}
 
-          <details className="text-xs text-gray-500 dark:text-gray-400">
-            <summary className="cursor-pointer hover:text-gray-700 dark:hover:text-gray-200">
-              Mẹo: Viết công thức nhanh
-            </summary>
-            <div className="mt-2 grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-1 bg-white dark:bg-slate-800 rounded p-2 border border-gray-200 dark:border-slate-700">
-              <span className="font-mono">{"\\sqrt{x}"}</span><span>→ √x</span>
-              <span className="font-mono">{"\\frac{a}{b}"}</span><span>→ a/b</span>
-              <span className="font-mono">{"x^{2}"}</span><span>→ x²</span>
-              <span className="font-mono">{"\\sum_{i=1}^{n}"}</span><span>→ Σ</span>
-              <span className="font-mono">{"\\int_{a}^{b}"}</span><span>→ ∫</span>
-              <span className="font-mono">{"\\pi"}</span><span>→ π</span>
+          {mathBuilderTab === 'natural' && (
+            <div className="space-y-2.5">
+              <p className="text-[11px] text-purple-800 dark:text-purple-200">
+                Gõ như máy tính bỏ túi: <b>(x^2 + 1)/(x - 2) &gt;= 0</b>, <b>sqrt(x+1)</b>, <b>vec(AB)</b>, <b>pi/3</b>, <b>oo</b>, <b>!=</b>, <b>&lt;=&gt;</b>
+              </p>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  value={naturalInput}
+                  onChange={(e) => setNaturalInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleInsertBuilderOutput();
+                    }
+                  }}
+                  placeholder="VD: (x^2 + 1)/(x - 2) >= 0 hoặc sqrt(x + 1)"
+                  className="flex-1 rounded-xl border border-purple-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 outline-none focus:ring-2 focus:ring-purple-500 dark:border-purple-700 dark:bg-slate-900 dark:text-white"
+                />
+                <button
+                  type="button"
+                  onClick={handleInsertBuilderOutput}
+                  disabled={!naturalConvertedLatex}
+                  className="rounded-xl bg-purple-600 px-4 py-2 text-xs font-bold text-white hover:bg-purple-700 disabled:opacity-50"
+                >
+                  Chèn công thức
+                </button>
+              </div>
             </div>
-          </details>
+          )}
+
+          {mathBuilderTab === 'latex' && (
+            <div className="space-y-3">
+              <div className="grid grid-cols-5 sm:grid-cols-10 gap-1">
+                {PRESET_TEMPLATES.map((t) => (
+                  <button
+                    key={t.label}
+                    type="button"
+                    onClick={() => handleInsertPreset(t.formula)}
+                    className="flex flex-col items-center justify-center p-1.5 rounded-lg bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 hover:border-purple-400 hover:bg-purple-100 dark:hover:bg-purple-900/40 transition-colors"
+                    title={`${t.label}: ${t.formula}`}
+                  >
+                    <span className="text-base leading-none font-semibold text-purple-800 dark:text-purple-200">
+                      {t.symbol}
+                    </span>
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-start">
+                <textarea
+                  ref={mathRef}
+                  value={mathInput}
+                  onChange={(e) => setMathInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                      e.preventDefault();
+                      handleInsertBuilderOutput();
+                    }
+                  }}
+                  rows={2}
+                  placeholder="Nhập mã LaTeX, VD: \sqrt{2} hoặc \frac{a}{b}"
+                  className="flex-1 px-3 py-2 border border-purple-300 dark:border-purple-700 rounded-lg text-xs font-mono bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 resize-y focus:outline-none focus:ring-2 focus:ring-purple-500"
+                />
+                <button
+                  type="button"
+                  onClick={handleInsertBuilderOutput}
+                  disabled={!mathInput.trim()}
+                  className="px-4 py-2 bg-purple-600 text-white rounded-lg text-xs font-bold hover:bg-purple-700 disabled:opacity-50"
+                >
+                  Chèn
+                </button>
+              </div>
+            </div>
+          )}
+
+          {previewHtml && (
+            <div className="bg-white dark:bg-slate-900 rounded-xl border border-purple-200/80 dark:border-slate-700 p-2.5">
+              <div className="flex items-center gap-1.5 mb-1">
+                <FiHash size={11} className="text-purple-500" />
+                <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">Xem trước công thức sẽ chèn:</span>
+              </div>
+              <div className="math-preview text-sm" dangerouslySetInnerHTML={{ __html: previewHtml }} />
+            </div>
+          )}
         </div>
       )}
 
@@ -686,27 +935,27 @@ export default function MathInput({
         <button
           type="button"
           onClick={() => setShowPreview(true)}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs font-semibold text-gray-600 dark:text-gray-300 transition-colors hover:bg-gray-50"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1 text-xs font-semibold text-gray-600 dark:text-gray-300 transition-colors hover:bg-gray-50"
         >
-          <FiEye size={13} />
+          <FiEye size={12} />
           Hiện xem trước
         </button>
       )}
 
       {showInlinePreview && currentValue && showPreview && (
-        <div className="bg-gray-50 dark:bg-slate-900/60 rounded-lg border border-gray-200 dark:border-slate-700 p-3">
-          <div className="text-xs text-gray-500 dark:text-gray-400 mb-1 flex justify-between items-center">
-            <span>Xem trước định dạng:</span>
+        <div className="bg-gray-50 dark:bg-slate-900/60 rounded-lg border border-gray-200 dark:border-slate-700 p-2.5">
+          <div className="text-[11px] text-gray-500 dark:text-gray-400 mb-1 flex justify-between items-center">
+            <span>Hiển thị cho học viên:</span>
             <button
               type="button"
               onClick={() => setShowPreview(false)}
-              className="inline-flex items-center gap-1 rounded border border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1 text-xs font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-50"
+              className="inline-flex items-center gap-1 rounded border border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-0.5 text-[11px] font-semibold text-gray-600 dark:text-gray-300 hover:bg-gray-50"
             >
-              <FiEyeOff size={12} />
+              <FiEyeOff size={11} />
               Ẩn
             </button>
           </div>
-          <RichMathText value={repairedPreviewValue} className="text-base leading-relaxed text-gray-800 dark:text-gray-200" />
+          <RichMathText value={repairedPreviewValue} className="text-sm leading-relaxed text-gray-800 dark:text-gray-200" />
         </div>
       )}
     </div>

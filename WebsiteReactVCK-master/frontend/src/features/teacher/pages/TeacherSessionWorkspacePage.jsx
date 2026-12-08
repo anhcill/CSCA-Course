@@ -1111,7 +1111,11 @@ export default function TeacherSessionWorkspacePage() {
             sessionId={sessionId}
             assessmentBasePath={assessmentBasePath}
             onCreateHomework={() => setIsCreateHomeworkOpen(true)}
-            onCreateSessionQuiz={() => navigate(`${assessmentBasePath}/quizzes?classId=${classId}&sessionId=${sessionId}&scope=session&new=1`)}
+            onCreateSessionQuiz={() => navigate(
+              assessmentBasePath === "/admin"
+                ? `/admin/quizzes?classId=${classId}&sessionId=${sessionId}&scope=session&new=1`
+                : `/lms/teacher/create?type=quiz&classId=${classId}&sessionId=${sessionId}&scope=session`
+            )}
             onOpenGrading={(assignmentId) => navigate(`${gradingPath}?classId=${classId}&sessionId=${sessionId}&assignmentId=${assignmentId}`)}
             onPublishQuiz={async (quizId) => {
               try {

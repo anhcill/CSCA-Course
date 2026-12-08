@@ -9,6 +9,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
+  FilePlus2,
   FileQuestion,
   FolderOpen,
   Globe,
@@ -39,6 +40,7 @@ import { fetchMyLmsPermissions } from '../../features/api/lmsClient';
 
 const TEACHER_NAV = [
   { label: 'Tổng quan', path: '/lms/teach', icon: Presentation, end: true, permission: 'lms.student.view' },
+  { label: 'Tạo Quiz & BTVN', path: '/lms/teacher/create', icon: FilePlus2, permission: 'lms.quiz.manage' },
   { label: 'Lịch dạy', path: '/lms/teach/calendar', icon: CalendarDays, permission: 'lms.schedule.manage' },
   {
     label: 'Kiểm tra & Chấm bài',
@@ -103,6 +105,9 @@ const MOBILE_BOTTOM_NAV_RIGHT = [
 ];
 
 const getTeacherRouteAccess = (pathname) => {
+  if (pathname.startsWith('/lms/teacher/create') || pathname.startsWith('/lms/teach/create')) {
+    return { label: 'tạo Quiz và BTVN', path: '/lms/teacher/create', permission: 'lms.quiz.manage' };
+  }
   if (pathname.startsWith('/lms/teacher/assignments/review')) {
     return { label: 'chấm bài tập', permission: 'lms.assignment.grade' };
   }
@@ -277,7 +282,13 @@ function TeacherNavItem({ item, onNavigate, collapsed = false }) {
 function TeacherSidebarContent({ onNavigate, isAdmin = false, canViewSalary = false, permissions = new Set(), collapsed = false, onToggleCollapse }) {
   const navigation = TEACHER_NAV.filter((item) => {
     if (item.requiresSalaryUnlock && !isAdmin && !canViewSalary) return false;
-    return isAdmin || !item.permission || permissions.has(item.permission) || (item.path === '/lms/teach/student-progress' && permissions.has('lms.attendance.manage'));
+    return (
+      isAdmin ||
+      !item.permission ||
+      permissions.has(item.permission) ||
+      (item.path === '/lms/teacher/create' && permissions.has('lms.assignment.manage')) ||
+      (item.path === '/lms/teach/student-progress' && permissions.has('lms.attendance.manage'))
+    );
   });
   return (
     <div className={`flex h-full min-h-0 flex-col overflow-hidden transition-[padding] duration-300 ${collapsed ? 'px-2 py-3.5' : 'px-3 py-3.5'}`}>
@@ -459,6 +470,7 @@ export default function TeacherLmsLayout({ children }) {
   const currentAccessItem = getTeacherRouteAccess(location.pathname) || currentNavItem;
   const deniedByMatrix = !isAdmin && permissionsReady && currentAccessItem?.permission &&
     !permissions.has(currentAccessItem.permission) &&
+    !(currentAccessItem.path === '/lms/teacher/create' && permissions.has('lms.assignment.manage')) &&
     !(currentAccessItem.path === '/lms/teach/student-progress' && permissions.has('lms.attendance.manage'));
   useEffect(() => {
     let active = true;

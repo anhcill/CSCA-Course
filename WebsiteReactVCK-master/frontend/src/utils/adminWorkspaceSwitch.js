@@ -49,6 +49,8 @@ export function resolveWorkspaceTargetPath(targetWorkspace, currentPathname = '/
   const isAssessments = (
     p.startsWith('/admin/quizzes')
     || p.startsWith('/admin/assignments')
+    || p.startsWith('/lms/teacher/create')
+    || p.startsWith('/lms/teach/create')
     || p.startsWith('/lms/teacher/quizzes')
     || p.startsWith('/lms/teach/quizzes')
     || p.startsWith('/lms/teacher/assignments')

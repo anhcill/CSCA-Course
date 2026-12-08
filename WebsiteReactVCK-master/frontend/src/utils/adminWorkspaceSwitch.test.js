@@ -10,6 +10,8 @@ test('getActiveWorkspace detects admin, teacher, student, and public paths', () 
   assert.equal(getActiveWorkspace('/admin/calendar'), WORKSPACES.ADMIN);
   assert.equal(getActiveWorkspace('/lms/teach/calendar'), WORKSPACES.TEACHER);
   assert.equal(getActiveWorkspace('/lms/teacher/quizzes'), WORKSPACES.TEACHER);
+  assert.equal(getActiveWorkspace('/lms/teacher/create'), WORKSPACES.TEACHER);
+  assert.equal(getActiveWorkspace('/lms/teach/create'), WORKSPACES.TEACHER);
   assert.equal(getActiveWorkspace('/lms/calendar'), WORKSPACES.STUDENT);
   assert.equal(getActiveWorkspace('/lms/dashboard'), WORKSPACES.STUDENT);
   assert.equal(getActiveWorkspace('/'), 'public');
@@ -27,6 +29,8 @@ test('resolveWorkspaceTargetPath maps files, quizzes, classes, and falls back to
   assert.equal(resolveWorkspaceTargetPath(WORKSPACES.STUDENT, '/lms/teach/files'), '/lms/files');
   assert.equal(resolveWorkspaceTargetPath(WORKSPACES.ADMIN, '/lms/files'), '/admin/files');
   assert.equal(resolveWorkspaceTargetPath(WORKSPACES.STUDENT, '/admin/quizzes'), '/lms/assignments');
+  assert.equal(resolveWorkspaceTargetPath(WORKSPACES.ADMIN, '/lms/teacher/create'), '/admin/quizzes');
+  assert.equal(resolveWorkspaceTargetPath(WORKSPACES.STUDENT, '/lms/teacher/create'), '/lms/assignments');
   assert.equal(resolveWorkspaceTargetPath(WORKSPACES.TEACHER, '/lms/my-learning'), '/lms/teach/classes');
   assert.equal(resolveWorkspaceTargetPath(WORKSPACES.STUDENT, '/admin/users'), '/lms/dashboard');
   assert.equal(resolveWorkspaceTargetPath(WORKSPACES.TEACHER, '/'), '/lms/teach');
