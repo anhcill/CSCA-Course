@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { enterAssessmentFullscreen } from "../../../utils/assessmentDisplay.js";
 import { Calendar, FileText } from "lucide-react";
 import { fetchAssignments, fetchMyLiveSchedule } from "../../api/lmsClient";
@@ -10,8 +10,10 @@ import usePersistentClassSelection from "../../learning/hooks/usePersistentClass
 import AssignmentHeroHeader from "../components/AssignmentHeroHeader";
 import AssignmentFilterBar from "../components/AssignmentFilterBar";
 import AssignmentTable from "../components/AssignmentTable";
+import AssignmentHistoryView from "../components/AssignmentHistoryView";
 import AssignmentWeekDeadlines from "../components/AssignmentWeekDeadlines";
 import AssignmentUpcomingExams from "../components/AssignmentUpcomingExams";
+import { hasCompletedHistory, sortHistoryItems } from "../utils/assignmentHistory";
 
 function itemType(item) {
   const value = String(item.type || item.assignment_type || "homework").toLowerCase();
@@ -62,14 +64,39 @@ function buildDeadlineMeta(dueTimestamp, normalizedStatus, now) {
 
 export default function AssignmentListPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { courseId, classId } = useParams();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const [rawAssignments, setRawAssignments] = useState([]);
   const [sessions, setSessions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState("");
-  const [activeFilter, setActiveFilter] = useState("active"); // "active" | "all" | "quiz" | "submitted" | "overdue"
+  const [activeFilter, setActiveFilter] = useState(
+    () => (searchParams.get("tab") === "history" ? "history" : "active")
+  ); // "active" | "all" | "quiz" | "submitted" | "overdue" | "history"
   const [searchQuery, setSearchQuery] = useState("");
+
+  useEffect(() => {
+    const tabParam = searchParams.get("tab");
+    if (tabParam === "history") {
+      setActiveFilter("history");
+    } else if (activeFilter === "history") {
+      setActiveFilter("active");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams]);
+
+  const handleFilterChange = useCallback((nextFilter) => {
+    setActiveFilter(nextFilter);
+    const nextParams = new URLSearchParams(searchParams);
+    if (nextFilter === "history") {
+      nextParams.set("tab", "history");
+    } else {
+      nextParams.delete("tab");
+    }
+    setSearchParams(nextParams, { replace: true });
+  }, [searchParams, setSearchParams]);
 
   const loadAssignments = useCallback(async ({ silent = false } = {}) => {
     if (!silent) {
@@ -249,10 +276,12 @@ export default function AssignmentListPage() {
     let quiz = 0;
     let submitted = 0;
     let overdue = 0;
+    let history = 0;
 
     classScopedItems.forEach((it) => {
       if (it.isActionable) active += 1;
       if (it.isQuiz) quiz += 1;
+      if (hasCompletedHistory(it)) history += 1;
 
       if (it.normalizedStatus === "completed" || it.normalizedStatus === "grading") {
         submitted += 1;
@@ -267,8 +296,22 @@ export default function AssignmentListPage() {
       quiz,
       submitted,
       overdue,
+      history,
     };
   }, [classScopedItems]);
+
+  const historyItems = useMemo(() => {
+    const q = searchQuery.toLowerCase().trim();
+    const completed = classScopedItems.filter((it) => {
+      if (!hasCompletedHistory(it)) return false;
+      if (!q) return true;
+      const inTitle = String(it.title || "").toLowerCase().includes(q);
+      const inCourse = String(it.courseTitle || "").toLowerCase().includes(q);
+      const inCode = String(it.courseCode || "").toLowerCase().includes(q);
+      return inTitle || inCourse || inCode;
+    });
+    return sortHistoryItems(completed);
+  }, [classScopedItems, searchQuery]);
 
   // Lọc theo tabs & tìm kiếm + Sắp xếp thông minh theo hạn nộp gần nhất cho Cần làm / Quá hạn
   const visibleItems = useMemo(() => {
@@ -455,6 +498,46 @@ export default function AssignmentListPage() {
     navigate("/lms/assignments");
   };
 
+  const historyReturnUrl = `${location.pathname}?tab=history`;
+
+  const handleInspectQuizAttempt = useCallback((item, attempt) => {
+    const raw = item?.raw || item;
+    if (!raw?.id) return;
+    if (attempt?.status === "in_progress") {
+      enterAssessmentFullscreen();
+    }
+    const params = new URLSearchParams();
+    if (attempt?.id) params.set("attemptId", String(attempt.id));
+    params.set("backUrl", historyReturnUrl);
+    const basePath = courseId && classId
+      ? `/lms/courses/${courseId}/classes/${classId}/quizzes/${raw.id}`
+      : `/lms/quiz/${raw.id}`;
+    navigate(`${basePath}?${params.toString()}`);
+  }, [classId, courseId, historyReturnUrl, navigate]);
+
+  const handleStartNewQuizAttempt = useCallback((item) => {
+    const raw = item?.raw || item;
+    if (!raw?.id) return;
+    enterAssessmentFullscreen();
+    const params = new URLSearchParams();
+    params.set("newAttempt", "1");
+    params.set("backUrl", historyReturnUrl);
+    const basePath = courseId && classId
+      ? `/lms/courses/${courseId}/classes/${classId}/quizzes/${raw.id}`
+      : `/lms/quiz/${raw.id}`;
+    navigate(`${basePath}?${params.toString()}`);
+  }, [classId, courseId, historyReturnUrl, navigate]);
+
+  const handleOpenAssignmentDetail = useCallback((item) => {
+    const raw = item?.raw || item;
+    if (!raw?.id) return;
+    navigate(
+      courseId && classId
+        ? `/lms/courses/${courseId}/classes/${classId}/assignments/${raw.id}/submit`
+        : `/lms/assignment/${raw.id}/submit`
+    );
+  }, [classId, courseId, navigate]);
+
   const handleExamClick = (examItem) => {
     if (examItem.type === "quiz" && examItem.rawItem) {
       handleAction(examItem.rawItem, "open");
@@ -497,7 +580,7 @@ export default function AssignmentListPage() {
 
             <AssignmentFilterBar
               activeFilter={activeFilter}
-              onFilterChange={setActiveFilter}
+              onFilterChange={handleFilterChange}
               counts={counts}
               searchQuery={searchQuery}
               onSearchChange={setSearchQuery}
@@ -507,10 +590,19 @@ export default function AssignmentListPage() {
               hideClassSelect={Boolean(classId)}
             />
 
-            <AssignmentTable
-              items={visibleItems}
-              onAction={handleAction}
-            />
+            {activeFilter === "history" ? (
+              <AssignmentHistoryView
+                items={historyItems}
+                onInspectQuizAttempt={handleInspectQuizAttempt}
+                onStartNewQuizAttempt={handleStartNewQuizAttempt}
+                onOpenAssignmentDetail={handleOpenAssignmentDetail}
+              />
+            ) : (
+              <AssignmentTable
+                items={visibleItems}
+                onAction={handleAction}
+              />
+            )}
           </div>
 
           <div className="space-y-4">

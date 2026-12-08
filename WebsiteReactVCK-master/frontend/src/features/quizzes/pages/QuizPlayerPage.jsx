@@ -91,6 +91,7 @@ export default function QuizPlayerPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const backUrl = searchParams.get('backUrl') || searchParams.get('returnUrl');
+  const requestedAttemptId = searchParams.get('attemptId') || null;
   const rawProfileId = searchParams.get('videoCourseProfileId');
   const initialNewAttemptRef = useRef(
     searchParams.get('newAttempt') === '1' || searchParams.get('newAttempt') === 'true'
@@ -199,7 +200,13 @@ export default function QuizPlayerPage() {
       setShowChinese(true);
     }
 
-    fetchStudentQuizStart(quizId, { newAttempt, videoCourseProfileId, backUrl })
+    const targetAttemptId = newAttempt ? null : requestedAttemptId;
+    fetchStudentQuizStart(quizId, {
+      attemptId: targetAttemptId,
+      newAttempt,
+      videoCourseProfileId,
+      backUrl,
+    })
       .then((res) => {
         if (!isMounted) return;
         const data = res?.data || res;
@@ -353,7 +360,7 @@ export default function QuizPlayerPage() {
     return () => {
       isMounted = false;
     };
-  }, [backUrl, quizId, videoCourseProfileId]);
+  }, [backUrl, quizId, requestedAttemptId, videoCourseProfileId]);
 
   useEffect(() => {
     const wantsNewAttempt = initialNewAttemptRef.current;
@@ -761,6 +768,27 @@ export default function QuizPlayerPage() {
               <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100 mt-1">
                 {quiz.title}
               </h1>
+              {!isOverdue && (submitResult.attemptNumber || submitResult.submittedAt) && (
+                <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                  {submitResult.attemptNumber && (
+                    <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                      Lần làm #{submitResult.attemptNumber}
+                    </span>
+                  )}
+                  {submitResult.submittedAt && (
+                    <span>
+                      Nộp lúc {new Date(submitResult.submittedAt).toLocaleString('vi-VN', {
+                        timeZone: 'Asia/Ho_Chi_Minh',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                        day: '2-digit',
+                        month: '2-digit',
+                        year: 'numeric',
+                      })}
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="flex items-center justify-center gap-8 py-4 border-y border-slate-100 dark:border-slate-800 max-w-md mx-auto">
@@ -837,7 +865,7 @@ export default function QuizPlayerPage() {
             {(!isOverdue || Boolean(videoCourseProfileId)) && canStartNewAttempt && (() => {
               const limitVal = submitResult.attemptLimit !== undefined ? submitResult.attemptLimit : quiz.attemptLimit;
               const usedVal = Number(submitResult.attemptNumber || 1);
-              const remainingVal = (limitVal !== null && limitVal !== undefined)
+              const remainingVal = (!requestedAttemptId && limitVal !== null && limitVal !== undefined)
                 ? Math.max(0, Number(limitVal) - usedVal)
                 : null;
               return (
@@ -845,11 +873,16 @@ export default function QuizPlayerPage() {
                   type="button"
                   onClick={() => {
                     enterAssessmentFullscreen();
+                    if (requestedAttemptId) {
+                      const nextParams = new URLSearchParams(searchParams);
+                      nextParams.delete('attemptId');
+                      setSearchParams(nextParams, { replace: true });
+                    }
                     loadQuiz({ newAttempt: true });
                   }}
                   className="inline-flex items-center justify-center rounded-xl bg-blue-600 px-5 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-blue-700"
                 >
-                  {remainingVal !== null ? `Làm lại lượt thi (còn ${remainingVal} lượt)` : 'Làm lại lượt thi'}
+                  {remainingVal !== null ? `Làm lại lượt thi (còn ${remainingVal} lượt)` : 'Làm thêm lượt thi'}
                 </button>
               );
             })()}
@@ -989,7 +1022,13 @@ export default function QuizPlayerPage() {
                     : navigate('/lms/assignments'))}
                 className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs transition-colors shadow-sm"
               >
-                {backUrl ? 'Tiếp tục khóa học' : 'Quay lại danh sách bài tập'}
+                {backUrl?.includes('tab=history')
+                  ? 'Quay lại lịch sử làm bài'
+                  : backUrl?.startsWith('/lms/assignments')
+                    ? 'Quay lại bài tập & kiểm tra'
+                    : backUrl
+                      ? 'Tiếp tục khóa học'
+                      : 'Quay lại danh sách bài tập'}
               </button>
             </div>
           </div>

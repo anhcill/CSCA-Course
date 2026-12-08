@@ -139,7 +139,8 @@ const getQuiz = async (db, quizId, { lock = false } = {}) => (await db.query(
           q.duration_minutes, q.passing_score, q.instructor_id, q.paper_file_id, q.solution_file_id,
           COALESCE(q.live_class_id, cs.live_class_id) AS live_class_id,
           q.class_session_id, q.course_id AS quiz_course_id, q.lesson_id,
-          q.attempt_limit, q.available_from, q.available_until, q.review_policy, q.shuffle_questions,
+          q.attempt_limit, COALESCE(q.attempt_score_policy, 'best') AS attempt_score_policy,
+          q.available_from, q.available_until, q.review_policy, q.shuffle_questions,
           COALESCE(q.course_id, l.course_id, lc.course_id, class_course.id) AS resolved_course_id,
           COALESCE(c.is_published, class_course.is_published, FALSE) AS course_is_published,
           COALESCE(c.is_management_managed, FALSE) AS course_is_management_managed,
@@ -399,10 +400,86 @@ const computeCanStartNewAttempt = async ({ client, quiz, user, totalAttemptsCoun
   return true;
 };
 
-const getStudentAttempt = async ({ client, quiz, user, userId, questions, startNewAttempt = false }) => {
+const getStudentAttempt = async ({
+  client,
+  quiz,
+  user,
+  userId,
+  questions,
+  startNewAttempt = false,
+  requestedAttemptId = null,
+}) => {
   const isPrivileged = user?.role === "admin" || user?.role === "creator";
   const isPreview = Boolean(quiz.session_is_public_preview || (quiz.lesson_is_public_preview && quiz.lesson_is_published !== false));
   const isRecordScope = Boolean(quiz.video_course_profile_id);
+  const now = new Date();
+
+  if (requestedAttemptId && !startNewAttempt) {
+    const targetResult = await client.query(
+      `SELECT * FROM quiz_attempts
+       WHERE id=$1 AND quiz_id=$2 AND user_id=$3
+         AND video_course_profile_id IS NOT DISTINCT FROM $4::bigint
+       FOR UPDATE`,
+      [requestedAttemptId, quiz.id, userId, quiz.video_course_profile_id || null],
+    );
+    const target = targetResult.rows[0] || null;
+    if (!target) {
+      throw Object.assign(new Error("Không tìm thấy lượt làm bài này"), { status: 404 });
+    }
+    if (target.status === "in_progress") {
+      const { expiresAt, shouldPersist } = resolveAttemptExpiry({ attempt: target, quiz, user, now });
+      if (shouldPersist) {
+        target.expires_at = (await client.query(
+          "UPDATE quiz_attempts SET expires_at=$1, updated_at=NOW() WHERE id=$2 RETURNING expires_at",
+          [expiresAt.toISOString(), target.id],
+        )).rows[0].expires_at;
+      }
+      if (expiresAt && expiresAt.getTime() <= now.getTime()) {
+        const autoSubmittedResult = await submitAttempt({
+          client,
+          attempt: target,
+          questions: attemptQuestions(target, questions),
+          autoSubmitted: true,
+        });
+        const totalAttemptsCount = Number((await client.query(
+          `SELECT COUNT(*)::int AS count FROM quiz_attempts
+           WHERE quiz_id=$1 AND user_id=$2
+             AND video_course_profile_id IS NOT DISTINCT FROM $3::bigint`,
+          [quiz.id, userId, quiz.video_course_profile_id || null],
+        )).rows[0]?.count || 1);
+        const canStartNewAttempt = await computeCanStartNewAttempt({
+          client,
+          quiz,
+          user,
+          totalAttemptsCount,
+          now,
+        });
+        return { ...autoSubmittedResult, created: false, timedOut: true, canStartNewAttempt };
+      }
+      return { attempt: target, computed: null, created: false, timedOut: false };
+    }
+
+    const totalAttemptsCount = Number((await client.query(
+      `SELECT COUNT(*)::int AS count FROM quiz_attempts
+       WHERE quiz_id=$1 AND user_id=$2
+         AND video_course_profile_id IS NOT DISTINCT FROM $3::bigint`,
+      [quiz.id, userId, quiz.video_course_profile_id || null],
+    )).rows[0]?.count || 1);
+    const canStartNewAttempt = await computeCanStartNewAttempt({
+      client,
+      quiz,
+      user,
+      totalAttemptsCount,
+      now,
+    });
+    return {
+      attempt: target,
+      computed: buildQuizResult(attemptQuestions(target, questions), target.answers_json || {}),
+      created: false,
+      timedOut: false,
+      canStartNewAttempt,
+    };
+  }
 
   const active = await client.query(
     `SELECT * FROM quiz_attempts
@@ -412,7 +489,6 @@ const getStudentAttempt = async ({ client, quiz, user, userId, questions, startN
      ORDER BY attempt_number DESC LIMIT 1 FOR UPDATE`,
     [quiz.id, userId, quiz.video_course_profile_id || null],
   );
-  const now = new Date();
   let attempt = active.rows[0] || null;
   if (attempt) {
     const { expiresAt, shouldPersist } = resolveAttemptExpiry({ attempt, quiz, user, now });
@@ -684,10 +760,30 @@ const resultPayload = ({ quiz, attempt, computed, alreadySubmitted = false, gami
     hasSolution: Boolean(quiz.solution_file_id),
     alreadySubmitted,
     autoSubmitted: Boolean(attempt.auto_submitted),
+    startedAt: attempt.started_at || null,
+    submittedAt: attempt.submitted_at || null,
     gamification,
     isOverdueUnsubmitted,
     ...(typeof canStartNewAttempt === "boolean" ? { canStartNewAttempt } : {}),
   };
+};
+
+const pickRepresentativeAttemptId = (attempts, policy = "best") => {
+  const submitted = attempts.filter((item) => item.status === "submitted");
+  if (!submitted.length) return null;
+  const normalizedPolicy = ["best", "latest", "first"].includes(policy) ? policy : "best";
+  const sorted = [...submitted].sort((a, b) => {
+    if (normalizedPolicy === "first") {
+      return Number(a.attempt_number || 0) - Number(b.attempt_number || 0);
+    }
+    if (normalizedPolicy === "latest") {
+      return Number(b.attempt_number || 0) - Number(a.attempt_number || 0);
+    }
+    const scoreDiff = Number(b.score ?? -Infinity) - Number(a.score ?? -Infinity);
+    if (scoreDiff !== 0) return scoreDiff;
+    return Number(b.attempt_number || 0) - Number(a.attempt_number || 0);
+  });
+  return String(sorted[0].id);
 };
 
 const quizWindowError = (res, error) => {
@@ -717,12 +813,149 @@ const quizWindowError = (res, error) => {
   );
 };
 
+router.get("/quizzes/:quizId/my-attempts", protectRoute, requireQuizPlayerAccess, async (req, res) => {
+  const client = await getClient();
+  try {
+    const quizId = parsePositiveId(req.params.quizId);
+    if (!quizId) return validationError(res, "quizId không hợp lệ");
+    const rawProfileParam = req.query?.videoCourseProfileId || req.headers?.["x-video-course-profile-id"] || null;
+    const backUrl = req.query?.backUrl || null;
+    const quiz = await getQuiz(client, quizId);
+    if (!quiz) return notFound(res, "Không tìm thấy đề thi");
+    const isPrivileged = req.user?.role === "admin" || req.user?.role === "creator";
+    const resolvedProfile = await resolveVideoCourseProfile(
+      client,
+      rawProfileParam,
+      backUrl,
+      {
+        expectedCourseId: quiz.resolved_course_id,
+        expectedLiveClassId: quiz.live_class_id,
+      },
+    );
+    const requestedVideoCourseProfileId = resolvedProfile ? Number(resolvedProfile.id) : null;
+    if (rawProfileParam && !resolvedProfile && !isPrivileged) {
+      return validationError(res, "videoCourseProfileId không hợp lệ");
+    }
+    if (!(await ensureQuizAccess(client, quiz, req.user, { recordProfile: resolvedProfile }))) {
+      return forbidden(res, "Bạn chưa được cấp quyền xem lịch sử đề thi này");
+    }
+    const unitType = quiz.class_session_id ? "class_session" : (quiz.lesson_id ? "lesson" : null);
+    const unitId = quiz.class_session_id || quiz.lesson_id;
+    let recordScopeId = null;
+    if (requestedVideoCourseProfileId && unitType && !isPrivileged) {
+      const recordAccess = await getVideoCourseUnitAccessContext({
+        db: client,
+        userId: req.user.id,
+        unitType,
+        unitId,
+        videoCourseProfileId: requestedVideoCourseProfileId,
+      });
+      if (!recordAccess.isVideoCourseUnit || (!recordAccess.isRecordMember && !recordAccess.isPublicPreview)) {
+        return forbidden(res, "Bạn chưa được cấp quyền vào lớp Record này");
+      }
+      recordScopeId = requestedVideoCourseProfileId;
+    }
+
+    const accommodation = await getAccommodation(client, quizId, req.user.id);
+    const isLiveReviewMember = Boolean(resolvedProfile && await hasLiveReviewMembership(client, resolvedProfile, req.user.id));
+    const effectiveQuiz = effectiveQuizForStudent(quiz, accommodation, {
+      recordScopeId,
+      freeLiveReview: isLiveReviewMember,
+    });
+    const fallbackMaxScore = Number((await client.query(
+      "SELECT COALESCE(SUM(points), 0)::numeric AS total FROM quiz_questions WHERE quiz_id=$1",
+      [quizId],
+    )).rows[0]?.total || 0);
+    const rows = (await client.query(
+      `SELECT id, quiz_id, user_id, attempt_number, status, score, max_score,
+              started_at, expires_at, submitted_at, auto_submitted, answers_json, updated_at
+       FROM quiz_attempts
+       WHERE quiz_id=$1 AND user_id=$2
+         AND video_course_profile_id IS NOT DISTINCT FROM $3::bigint
+       ORDER BY attempt_number DESC, id DESC`,
+      [quizId, req.user.id, effectiveQuiz.video_course_profile_id || null],
+    )).rows;
+
+    const scorePolicy = effectiveQuiz.attempt_score_policy || "best";
+    const representativeId = pickRepresentativeAttemptId(rows, scorePolicy);
+    const reviewAvailable = Boolean(effectiveQuiz.can_review_freely) || reviewIsAvailable(effectiveQuiz);
+    const passingScore = Number(effectiveQuiz.passing_score || 0);
+    const canStartNewAttempt = await computeCanStartNewAttempt({
+      client,
+      quiz: effectiveQuiz,
+      user: req.user,
+      totalAttemptsCount: rows.length,
+    });
+    const hasInProgress = rows.some((row) => row.status === "in_progress");
+
+    const attempts = rows.map((row) => {
+      const maxScore = row.max_score !== null && row.max_score !== undefined
+        ? Number(row.max_score)
+        : fallbackMaxScore;
+      const score = row.score !== null && row.score !== undefined ? Number(row.score) : null;
+      const percentage = score !== null && maxScore > 0
+        ? Number(((score / maxScore) * 100).toFixed(2))
+        : (score !== null && maxScore === 0 ? 100 : null);
+      const startedMs = row.started_at ? new Date(row.started_at).getTime() : null;
+      const submittedMs = row.submitted_at ? new Date(row.submitted_at).getTime() : null;
+      const durationSeconds = startedMs && submittedMs && submittedMs >= startedMs
+        ? Math.round((submittedMs - startedMs) / 1000)
+        : null;
+      const essayGrade = row.answers_json?._essayGrade || row.answers_json?.essayGrade || null;
+      return {
+        id: String(row.id),
+        attemptNumber: Number(row.attempt_number || 1),
+        status: row.status,
+        score,
+        maxScore,
+        percentage,
+        passed: row.status === "submitted" && percentage !== null ? percentage >= passingScore : null,
+        startedAt: row.started_at || null,
+        submittedAt: row.submitted_at || null,
+        expiresAt: row.expires_at || null,
+        durationSeconds,
+        autoSubmitted: Boolean(row.auto_submitted),
+        isRepresentative: representativeId === String(row.id),
+        essayGrade: essayGrade && typeof essayGrade === "object" ? essayGrade : null,
+      };
+    });
+
+    return res.json({
+      success: true,
+      data: {
+        quizId: String(quizId),
+        quizTitle: effectiveQuiz.title,
+        attemptLimit: (effectiveQuiz.is_record_course_access || effectiveQuiz.can_review_freely)
+          ? null
+          : (effectiveQuiz.attempt_limit !== null && effectiveQuiz.attempt_limit !== undefined ? Number(effectiveQuiz.attempt_limit) : null),
+        attemptScorePolicy: scorePolicy,
+        passingScore,
+        reviewPolicy: effectiveQuiz.review_policy || "after_submit",
+        reviewAvailable,
+        maxScore: fallbackMaxScore,
+        canStartNewAttempt: Boolean(canStartNewAttempt && !hasInProgress),
+        hasInProgress,
+        attempts,
+      },
+    });
+  } catch (error) {
+    console.error("Error listing student quiz attempts:", error);
+    return internalError(res, "Không thể tải lịch sử lượt làm bài");
+  } finally {
+    client.release();
+  }
+});
+
 router.get("/quizzes/:quizId/start", protectRoute, requireQuizPlayerAccess, async (req, res) => {
   const client = await getClient();
   let committed = false;
   try {
     const quizId = parsePositiveId(req.params.quizId);
     if (!quizId) return validationError(res, "quizId không hợp lệ");
+    const rawAttemptId = req.query?.attemptId;
+    const hasAttemptIdParam = rawAttemptId !== undefined && rawAttemptId !== null && String(rawAttemptId).trim() !== "";
+    const requestedAttemptId = hasAttemptIdParam ? parsePositiveId(rawAttemptId) : null;
+    if (hasAttemptIdParam && !requestedAttemptId) return validationError(res, "attemptId không hợp lệ");
     const rawProfileParam = req.query?.videoCourseProfileId || req.headers?.["x-video-course-profile-id"] || null;
     const backUrl = req.query?.backUrl || null;
     await client.query("BEGIN");
@@ -788,6 +1021,7 @@ router.get("/quizzes/:quizId/start", protectRoute, requireQuizPlayerAccess, asyn
       userId: req.user.id,
       questions,
       startNewAttempt: req.query?.newAttempt === "1" || req.query?.newAttempt === "true",
+      requestedAttemptId,
     });
     await client.query("COMMIT");
     committed = true;

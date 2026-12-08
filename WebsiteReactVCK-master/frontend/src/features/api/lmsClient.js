@@ -701,6 +701,17 @@ export const fetchStudentQuizStart = async (quizId, { attemptId, newAttempt = fa
   });
 };
 
+export const fetchStudentQuizAttempts = async (quizId, { videoCourseProfileId, backUrl } = {}) => {
+  const params = new URLSearchParams();
+  if (videoCourseProfileId) params.set("videoCourseProfileId", videoCourseProfileId);
+  if (backUrl) params.set("backUrl", backUrl);
+  const query = toQuerySuffix(params);
+  return request(`/assignments/quizzes/${encodeURIComponent(quizId)}/my-attempts${query}`, {
+    cache: "no-store",
+    headers: { "Cache-Control": "no-cache" },
+  });
+};
+
 export const saveQuizAttemptAnswer = async (attemptId, payload) => request(
   `/assignments/attempts/${encodeURIComponent(attemptId)}/answers`,
   {

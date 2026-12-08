@@ -40,8 +40,8 @@ import { fetchMyLmsPermissions } from '../../features/api/lmsClient';
 
 const TEACHER_NAV = [
   { label: 'Tổng quan', path: '/lms/teach', icon: Presentation, end: true, permission: 'lms.student.view' },
-  { label: 'Tạo Quiz & BTVN', path: '/lms/teacher/create', icon: FilePlus2, permission: 'lms.quiz.manage' },
   { label: 'Lịch dạy', path: '/lms/teach/calendar', icon: CalendarDays, permission: 'lms.schedule.manage' },
+  { label: 'Tạo Quiz & BTVN', path: '/lms/teacher/create', icon: FilePlus2, permission: 'lms.quiz.manage' },
   {
     label: 'Kiểm tra & Chấm bài',
     path: '/lms/teacher/quizzes?tab=manage',

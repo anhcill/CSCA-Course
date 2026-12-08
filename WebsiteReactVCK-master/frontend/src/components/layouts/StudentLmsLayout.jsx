@@ -11,6 +11,7 @@ import {
   FolderOpen,
   Globe,
   GraduationCap,
+  History,
   Home,
   Layers,
   LayoutDashboard,
@@ -38,7 +39,15 @@ const STUDENT_NAV = [
   { label: "Tổng quan", path: "/lms/dashboard", icon: LayoutDashboard, end: true },
   { label: "Lớp học của tôi", path: "/lms/my-learning", icon: BookOpen, end: true },
   { label: "Lịch học", path: "/lms/calendar", icon: CalendarDays },
-  { label: "Bài tập & Quiz", path: "/lms/assignments", icon: FileCheck2 },
+  {
+    label: "Bài tập & Quiz",
+    path: "/lms/assignments",
+    icon: FileCheck2,
+    children: [
+      { label: "Bài tập & Kiểm tra", path: "/lms/assignments", icon: FileCheck2 },
+      { label: "Lịch sử làm bài", path: "/lms/assignments?tab=history", icon: History },
+    ],
+  },
   {
     label: "Kho ôn tập & Học liệu",
     path: "/lms/files",
@@ -115,6 +124,34 @@ function preloadLearningRoute(path) {
   }
 }
 
+function matchesStudentSubItem(subPath, location) {
+  const [basePath, rawQuery] = subPath.split("?");
+  const params = new URLSearchParams(location.search || "");
+  if (rawQuery) {
+    const targetParams = new URLSearchParams(rawQuery);
+    if (location.pathname !== basePath) return false;
+    for (const [key, value] of targetParams.entries()) {
+      if (params.get(key) !== value) return false;
+    }
+    return true;
+  }
+  if (basePath === "/lms/assignments") {
+    if (location.pathname === "/lms/assignments") {
+      return params.get("tab") !== "history";
+    }
+    const backUrl = params.get("backUrl") || params.get("returnUrl") || "";
+    if (location.pathname.startsWith("/lms/assignment/") || location.pathname.startsWith("/lms/quiz")) {
+      return !backUrl.includes("tab=history");
+    }
+    return false;
+  }
+  return (
+    location.pathname === basePath
+    || location.pathname.startsWith(`${basePath}/`)
+    || (basePath === "/lms/files" && location.pathname.startsWith("/lms/materials"))
+  );
+}
+
 function StudentNavItem({ item, onNavigate, collapsed = false }) {
   const location = useLocation();
   const Icon = item.icon;
@@ -125,13 +162,14 @@ function StudentNavItem({ item, onNavigate, collapsed = false }) {
   );
   const isCalendarSection = item.path === "/lms/calendar" && location.pathname === "/lms/live-schedule";
   const isAssignmentSection = item.path === "/lms/assignments" && (
-    location.pathname.startsWith("/lms/assignment/") || location.pathname.startsWith("/lms/quiz")
+    location.pathname.startsWith("/lms/assignments")
+    || location.pathname.startsWith("/lms/assignment/")
+    || location.pathname.startsWith("/lms/quiz")
   );
-  const isChildMatch = hasChildren && item.children.some((sub) => (
-    location.pathname === sub.path
-    || location.pathname.startsWith(`${sub.path}/`)
-    || (sub.path === "/lms/files" && location.pathname.startsWith("/lms/materials"))
-  ));
+  const isChildMatch = hasChildren && (
+    isAssignmentSection
+    || item.children.some((sub) => matchesStudentSubItem(sub.path, location))
+  );
 
   const [isOpen, setIsOpen] = useState(isChildMatch);
 
@@ -209,10 +247,13 @@ function StudentNavItem({ item, onNavigate, collapsed = false }) {
         <div className="ml-3 pl-3 border-l-2 border-sky-200/80 dark:border-slate-800 space-y-1 py-1">
           {item.children.map((sub) => {
             const SubIcon = sub.icon;
-            const isSubActive =
-              location.pathname === sub.path
-              || location.pathname.startsWith(`${sub.path}/`)
-              || (sub.path === "/lms/files" && location.pathname.startsWith("/lms/materials"));
+            const currentParams = new URLSearchParams(location.search || "");
+            const currentBackUrl = currentParams.get("backUrl") || currentParams.get("returnUrl") || "";
+            const isQuizHistoryReturn =
+              sub.path === "/lms/assignments?tab=history"
+              && (location.pathname.startsWith("/lms/quiz") || location.pathname.startsWith("/lms/assignment/"))
+              && currentBackUrl.includes("tab=history");
+            const isSubActive = matchesStudentSubItem(sub.path, location) || isQuizHistoryReturn;
             return (
               <Link
                 key={sub.path}

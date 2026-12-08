@@ -76,10 +76,11 @@ test("new player endpoints require authentication", async () => {
   await withServer(async (baseUrl) => {
     const responses = await Promise.all([
       fetch(`${baseUrl}/api/assignments/quizzes/1/start`),
+      fetch(`${baseUrl}/api/assignments/quizzes/1/my-attempts`),
       fetch(`${baseUrl}/api/assignments/attempts/1/answers`, { method: "PUT", headers: { "content-type": "application/json" }, body: "{}" }),
       fetch(`${baseUrl}/api/assignments/attempts/1/submit`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }),
     ]);
-    assert.deepEqual(responses.map((response) => response.status), [401, 401, 401]);
+    assert.deepEqual(responses.map((response) => response.status), [401, 401, 401, 401]);
   });
 });
 
@@ -829,4 +830,146 @@ test("timed-out auto-submit and manual submit both return accurate canStartNewAt
   assert.equal(afterRaise.body.data.canStartNewAttempt, true);
   assert.equal(afterRaise.body.data.quiz.attemptLimit, 5);
 });
+
+test("my-attempts lists all student attempts and start?attemptId reviews a specific older attempt", async (t) => {
+  const db = await loadDatabase();
+  t.after(() => db.close());
+
+  const teacher = (await db.query(
+    "INSERT INTO users(username,email,role) VALUES ('hist-teacher','hist-teacher@example.test','creator') RETURNING id",
+  )).rows[0];
+  const learner = (await db.query(
+    "INSERT INTO users(username,email,role) VALUES ('hist-learner','hist-learner@example.test','user') RETURNING id,role",
+  )).rows[0];
+  const otherLearner = (await db.query(
+    "INSERT INTO users(username,email,role) VALUES ('hist-other','hist-other@example.test','user') RETURNING id,role",
+  )).rows[0];
+  const course = (await db.query(
+    "INSERT INTO courses(name,slug,author_id,is_published) VALUES ('History Course','history-course',$1,TRUE) RETURNING id",
+    [teacher.id],
+  )).rows[0];
+  const liveClass = (await db.query(
+    "INSERT INTO live_classes(title,course_id,instructor_id,status) VALUES ('History Class',$1,$2,'active') RETURNING id",
+    [course.id, teacher.id],
+  )).rows[0];
+  for (const student of [learner, otherLearner]) {
+    await db.query(
+      "INSERT INTO class_enrollments(user_id,live_class_id,status) VALUES ($1,$2,'active')",
+      [student.id, liveClass.id],
+    );
+    await db.query(
+      `INSERT INTO lms_access_grants(user_id,course_id,access_status,valid_from,source_updated_at)
+       VALUES ($1,$2,'active',NOW() - interval '1 day',NOW())`,
+      [student.id, course.id],
+    );
+  }
+
+  const quiz = (await db.query(
+    `INSERT INTO quizzes(title,course_id,live_class_id,instructor_id,status,duration_minutes,passing_score,attempt_limit,attempt_score_policy,review_policy)
+     VALUES ('Quiz Lịch Sử',$1,$2,$3,'PUBLISHED',30,60,5,'best','after_submit') RETURNING id`,
+    [course.id, liveClass.id, teacher.id],
+  )).rows[0];
+  const q1 = (await db.query(
+    `INSERT INTO quiz_questions(quiz_id,question_text,question_type,options_json,correct_answer,points,sort_order)
+     VALUES ($1,'1 + 1 = ?','single_choice',$2::jsonb,'A',2,1) RETURNING id`,
+    [quiz.id, JSON.stringify([{ key: "A", text: "2" }, { key: "B", text: "3" }])],
+  )).rows[0];
+  const q2 = (await db.query(
+    `INSERT INTO quiz_questions(quiz_id,question_text,question_type,options_json,correct_answer,points,sort_order)
+     VALUES ($1,'2 + 2 = ?','single_choice',$2::jsonb,'B',2,2) RETURNING id`,
+    [quiz.id, JSON.stringify([{ key: "A", text: "3" }, { key: "B", text: "4" }])],
+  )).rows[0];
+
+  // Attempt #1: 4/4 (100% - best score)
+  const start1 = await invoke("get", "/quizzes/:quizId/start", { user: learner, params: { quizId: quiz.id } });
+  assert.equal(start1.statusCode, 200);
+  const attempt1Id = start1.body.data.attempt.id;
+  const submit1 = await invoke("post", "/attempts/:attemptId/submit", {
+    user: learner,
+    params: { attemptId: attempt1Id },
+    body: { answers: { [String(q1.id)]: "A", [String(q2.id)]: "B" } },
+  });
+  assert.equal(submit1.statusCode, 200);
+  assert.equal(submit1.body.data.score, 4);
+
+  // Attempt #2: 2/4 (50% - lower score, latest attempt)
+  const start2 = await invoke("get", "/quizzes/:quizId/start", {
+    user: learner,
+    params: { quizId: quiz.id },
+    query: { newAttempt: "1" },
+  });
+  assert.equal(start2.statusCode, 200);
+  const attempt2Id = start2.body.data.attempt.id;
+  const submit2 = await invoke("post", "/attempts/:attemptId/submit", {
+    user: learner,
+    params: { attemptId: attempt2Id },
+    body: { answers: { [String(q1.id)]: "A", [String(q2.id)]: "A" } },
+  });
+  assert.equal(submit2.statusCode, 200);
+  assert.equal(submit2.body.data.score, 2);
+
+  // List my-attempts -> descending order (#2 then #1), attempt #1 flagged as representative ('best')
+  const historyRes = await invoke("get", "/quizzes/:quizId/my-attempts", {
+    user: learner,
+    params: { quizId: quiz.id },
+  });
+  assert.equal(historyRes.statusCode, 200, JSON.stringify(historyRes.body));
+  const list = historyRes.body.data.attempts;
+  assert.equal(list.length, 2);
+  assert.equal(list[0].id, String(attempt2Id));
+  assert.equal(list[0].attemptNumber, 2);
+  assert.equal(list[0].score, 2);
+  assert.equal(list[0].passed, false);
+  assert.equal(list[0].isRepresentative, false);
+
+  assert.equal(list[1].id, String(attempt1Id));
+  assert.equal(list[1].attemptNumber, 1);
+  assert.equal(list[1].score, 4);
+  assert.equal(list[1].passed, true);
+  assert.equal(list[1].isRepresentative, true);
+
+  // Opening /start?attemptId=<attempt1Id> returns exact attempt #1 review without creating attempt #3
+  const review1 = await invoke("get", "/quizzes/:quizId/start", {
+    user: learner,
+    params: { quizId: quiz.id },
+    query: { attemptId: String(attempt1Id) },
+  });
+  assert.equal(review1.statusCode, 200, JSON.stringify(review1.body));
+  assert.equal(review1.body.data.attempt.id, String(attempt1Id));
+  assert.equal(review1.body.data.attempt.number, 1);
+  assert.equal(review1.body.data.result.score, 4);
+  assert.equal(review1.body.data.result.attemptNumber, 1);
+  assert.equal(review1.body.data.result.review.length, 2);
+  assert.equal(
+    review1.body.data.result.review.find((item) => String(item.questionId) === String(q2.id))?.isCorrect,
+    true,
+  );
+
+  // Opening /start?attemptId=<attempt2Id> returns exact attempt #2 review
+  const review2 = await invoke("get", "/quizzes/:quizId/start", {
+    user: learner,
+    params: { quizId: quiz.id },
+    query: { attemptId: String(attempt2Id) },
+  });
+  assert.equal(review2.statusCode, 200);
+  assert.equal(review2.body.data.attempt.id, String(attempt2Id));
+  assert.equal(review2.body.data.result.score, 2);
+  assert.equal(
+    review2.body.data.result.review.find((item) => String(item.questionId) === String(q2.id))?.isCorrect,
+    false,
+  );
+
+  // Total attempts in DB is still 2 (no accidental attempt #3 created)
+  const count = Number((await db.query("SELECT COUNT(*)::int AS c FROM quiz_attempts WHERE quiz_id=$1", [quiz.id])).rows[0].c);
+  assert.equal(count, 2);
+
+  // Another student cannot inspect learner's attemptId -> 404
+  const foreignReview = await invoke("get", "/quizzes/:quizId/start", {
+    user: otherLearner,
+    params: { quizId: quiz.id },
+    query: { attemptId: String(attempt1Id) },
+  });
+  assert.equal(foreignReview.statusCode, 404);
+});
+
 

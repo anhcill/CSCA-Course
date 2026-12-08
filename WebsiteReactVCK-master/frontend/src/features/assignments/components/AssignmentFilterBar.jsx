@@ -1,4 +1,4 @@
-import { AlertCircle, Calendar, CheckCircle2, FileText, GraduationCap, LayoutGrid, Search } from "lucide-react";
+import { AlertCircle, Calendar, CheckCircle2, FileText, GraduationCap, History, LayoutGrid, Search } from "lucide-react";
 
 export default function AssignmentFilterBar({
   activeFilter,
@@ -17,6 +17,7 @@ export default function AssignmentFilterBar({
     { id: "quiz", label: "Kiểm tra", icon: Calendar, count: counts.quiz ?? 0 },
     { id: "submitted", label: "Đã nộp", icon: CheckCircle2, count: counts.submitted ?? 0 },
     { id: "overdue", label: "Quá hạn", icon: AlertCircle, count: counts.overdue ?? 0 },
+    { id: "history", label: "Lịch sử làm bài", icon: History, count: counts.history ?? 0 },
   ];
 
   const showClassSelect = !hideClassSelect && classes.length > 1 && typeof onClassChange === "function";
