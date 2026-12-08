@@ -4,7 +4,9 @@ import {
   buildCanonicalQuery,
   generateLearningFileUploadPresignedUrl,
   generateLearningFilePlaybackSignedUrl,
+  generateSubmissionUploadPresignedUrl,
   MAX_LEARNING_FILE_SIZE_BYTES,
+  normalizeSubmissionMimeType,
 } from "./video.service.js";
 
 const R2_TEST_ENV = {
@@ -109,4 +111,44 @@ test("R2 learning file upload accepts 400 MB and rejects larger files", async (t
     }),
     /vượt quá 400MB/,
   );
+});
+
+test("submission MIME normalization handles aliases, casing, HEIC/JFIF, and empty browser types", async (t) => {
+  const originalEnv = Object.fromEntries(Object.keys(R2_TEST_ENV).map((key) => [key, process.env[key]]));
+  Object.assign(process.env, R2_TEST_ENV);
+  t.after(() => {
+    for (const [key, value] of Object.entries(originalEnv)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+
+  assert.equal(normalizeSubmissionMimeType("image/jpg", "bai1.jpg"), "image/jpeg");
+  assert.equal(normalizeSubmissionMimeType("IMAGE/PJPEG; charset=utf-8", "bai1.JPG"), "image/jpeg");
+  assert.equal(normalizeSubmissionMimeType("image/x-png", "bai1.png"), "image/png");
+  assert.equal(normalizeSubmissionMimeType("", "IMG_1234.HEIC"), "image/heic");
+  assert.equal(normalizeSubmissionMimeType("application/octet-stream", "zalo_photo.jfif"), "image/jpeg");
+  assert.equal(normalizeSubmissionMimeType("image/heic-sequence", "live.heic"), "image/heic");
+  assert.equal(normalizeSubmissionMimeType("", "scan.avif"), "image/avif");
+  assert.equal(normalizeSubmissionMimeType("", "photo.bmp"), "image/bmp");
+
+  const heicUpload = await generateSubmissionUploadPresignedUrl({
+    userId: 99,
+    filename: "IMG_1234.HEIC",
+    mimeType: "",
+    sizeBytes: 120_000,
+    assetKind: "file",
+  });
+  assert.equal(heicUpload.mimeType, "image/heic");
+  assert.equal(heicUpload.headers["Content-Type"], "image/heic");
+
+  const jfifUpload = await generateSubmissionUploadPresignedUrl({
+    userId: 99,
+    filename: "zalo.jfif",
+    mimeType: "image/jfif",
+    sizeBytes: 95_000,
+    assetKind: "file",
+  });
+  assert.equal(jfifUpload.mimeType, "image/jpeg");
+  assert.equal(jfifUpload.headers["Content-Type"], "image/jpeg");
 });

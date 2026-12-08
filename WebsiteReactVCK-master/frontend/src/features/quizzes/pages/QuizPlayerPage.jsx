@@ -107,6 +107,7 @@ export default function QuizPlayerPage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
   const [submitting, setSubmitting] = useState(false);
+  const [essayUploading, setEssayUploading] = useState(false);
   const [showSubmitModal, setShowSubmitModal] = useState(false);
   const [showMobilePalette, setShowMobilePalette] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
@@ -136,6 +137,7 @@ export default function QuizPlayerPage() {
   const autosaveTimeoutRef = useRef(null);
   const answersRef = useRef({});
   const reviewSectionRef = useRef(null);
+  const pickerSuppressUntilRef = useRef(0);
 
   // Flattened questions list for index-based palette and count
   const flattenedQuestions = useMemo(() => {
@@ -398,6 +400,7 @@ export default function QuizPlayerPage() {
   useEffect(() => {
     const handleVisibilityChange = () => {
       if (document.hidden && !isSubmitted) {
+        if (Date.now() < pickerSuppressUntilRef.current) return;
         setTabViolations((prev) => {
           const updated = prev + 1;
           setShowViolationBanner(true);
@@ -1372,10 +1375,10 @@ export default function QuizPlayerPage() {
             <button
               type="button"
               onClick={() => setShowSubmitModal(true)}
-              disabled={submitting}
+              disabled={submitting || essayUploading}
               className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-colors shadow-sm disabled:opacity-50"
             >
-              Nộp bài
+              {essayUploading ? 'Đang tải ảnh...' : 'Nộp bài'}
             </button>
           </div>
         </div>
@@ -1469,9 +1472,14 @@ export default function QuizPlayerPage() {
                   {/* Answer workspace */}
                   {isEssayQuestion(currentItem) ? (
                     <EssayAnswerInput
+                      key={currentItem.id}
                       questionId={currentItem.id}
                       value={essayAnswerFor(answers, currentItem.id)}
                       onChange={(value) => handleSelectAnswer(currentItem.id, value)}
+                      onUploadingChange={setEssayUploading}
+                      onPickerOpen={() => {
+                        pickerSuppressUntilRef.current = Date.now() + 60_000;
+                      }}
                     />
                   ) : (
                   <div className="grid grid-cols-1 gap-2 pt-1 md:grid-cols-2">
@@ -1855,10 +1863,10 @@ export default function QuizPlayerPage() {
               <button
                 type="button"
                 onClick={executeSubmit}
-                disabled={submitting}
+                disabled={submitting || essayUploading}
                 className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition-colors shadow-sm disabled:opacity-50"
               >
-                {submitting ? 'Đang nộp...' : 'Xác nhận nộp'}
+                {submitting ? 'Đang nộp...' : essayUploading ? 'Đang tải ảnh...' : 'Xác nhận nộp'}
               </button>
             </div>
           </div>

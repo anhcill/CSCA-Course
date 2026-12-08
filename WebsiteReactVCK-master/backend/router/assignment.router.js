@@ -13,6 +13,7 @@ import {
   generateSubmissionHeadSignedUrl,
   generateSubmissionPlaybackSignedUrl,
   generateSubmissionUploadPresignedUrl,
+  normalizeSubmissionMimeType,
 } from "../services/video.service.js";
 import { recordAuditEvent } from "../services/audit.service.js";
 import { awardXp, XP_VALUES } from "../services/gamification.service.js";
@@ -1920,14 +1921,38 @@ router.post("/submission-assets/upload-url", protectRoute, requireSubmissionUplo
     const allowedTypes = assetKind === "audio" ? ALLOWED_SUBMISSION_AUDIO_MIME_TYPES : ALLOWED_SUBMISSION_FILE_MIME_TYPES;
     const maxSize = assetKind === "audio" ? MAX_SUBMISSION_AUDIO_SIZE_BYTES : MAX_SUBMISSION_FILE_SIZE_BYTES;
     if (assetKind !== "file" && assetKind !== "audio") return validationError(res, "assetKind phải là file hoặc audio");
-    if (typeof filename !== "string" || !filename.trim() || filename.length > 255 || /[\u0000-\u001f]/.test(filename) || /[\\/]/.test(filename)) return validationError(res, "Tên tệp không hợp lệ");
-    if (!allowedTypes.has(mimeType)) return validationError(res, "Định dạng tệp không được hỗ trợ");
-    if (!Number.isSafeInteger(parsedSize) || parsedSize <= 0 || parsedSize > maxSize) return validationError(res, `Kích thước tệp vượt giới hạn ${Math.round(maxSize / 1024 / 1024)}MB`);
-    const upload = await generateSubmissionUploadPresignedUrl({ userId: req.user.id, filename, mimeType, sizeBytes: parsedSize, assetKind });
+    if (typeof filename !== "string" || !filename.trim() || filename.length > 255 || /[\u0000-\u001f]/.test(filename) || /[\\/]/.test(filename)) {
+      console.warn("[submission-upload] invalid filename", { userId: req.user?.id, assetKind, filenameLength: typeof filename === "string" ? filename.length : null });
+      return validationError(res, "Tên tệp không hợp lệ");
+    }
+    const cleanFilename = filename.trim();
+    const normalizedMimeType = normalizeSubmissionMimeType(mimeType, cleanFilename, assetKind);
+    if (!allowedTypes.has(normalizedMimeType)) {
+      console.warn("[submission-upload] unsupported mimeType", {
+        userId: req.user?.id,
+        assetKind,
+        rawMimeType: mimeType || "",
+        normalizedMimeType,
+        ext: cleanFilename.includes(".") ? cleanFilename.slice(cleanFilename.lastIndexOf(".")).toLowerCase() : "",
+        sizeBytes: parsedSize,
+      });
+      return validationError(res, "Định dạng tệp không được hỗ trợ. Hỗ trợ ảnh (JPG, PNG, WEBP, HEIC, GIF) hoặc PDF, Word, ZIP.");
+    }
+    if (!Number.isSafeInteger(parsedSize) || parsedSize <= 0 || parsedSize > maxSize) {
+      console.warn("[submission-upload] invalid sizeBytes", { userId: req.user?.id, assetKind, normalizedMimeType, sizeBytes: parsedSize, maxSize });
+      return validationError(res, `Kích thước tệp vượt giới hạn ${Math.round(maxSize / 1024 / 1024)}MB`);
+    }
+    const upload = await generateSubmissionUploadPresignedUrl({
+      userId: req.user.id,
+      filename: cleanFilename,
+      mimeType: normalizedMimeType,
+      sizeBytes: parsedSize,
+      assetKind,
+    });
     const assetResult = await query(
       `INSERT INTO submission_assets (user_id, asset_kind, original_filename, storage_key, mime_type, size_bytes, status)
        VALUES ($1, $2, $3, $4, $5, $6, 'pending') RETURNING id`,
-      [req.user.id, assetKind, filename.trim(), upload.fileKey, mimeType, parsedSize],
+      [req.user.id, assetKind, cleanFilename, upload.fileKey, normalizedMimeType, parsedSize],
     );
     return res.status(201).json({ success: true, data: { assetId: assetResult.rows[0].id, ...upload } });
   } catch (error) {
@@ -1943,28 +1968,50 @@ router.post("/submission-assets/:assetId/confirm", protectRoute, requireSubmissi
     const assetId = parsePositiveId(req.params.assetId);
     if (!assetId) return validationError(res, "assetId không hợp lệ");
     const assetResult = await query(
-      `SELECT id, storage_key, asset_kind, mime_type, size_bytes, status FROM submission_assets
+      `SELECT id, original_filename, storage_key, asset_kind, mime_type, size_bytes, status FROM submission_assets
        WHERE id = $1 AND user_id = $2`,
       [assetId, req.user.id],
     );
     const asset = assetResult.rows[0];
     if (!asset || asset.status !== "pending") return conflict(res, "Tệp không tồn tại hoặc đã xác nhận", "ASSET_NOT_READY");
-    if (req.body.sizeBytes !== undefined && Number(req.body.sizeBytes) !== Number(asset.size_bytes)) return validationError(res, "Kích thước tệp không khớp");
-    if (req.body.mimeType !== undefined && req.body.mimeType !== asset.mime_type) return validationError(res, "Định dạng tệp không khớp");
+    const allowedTypes = asset.asset_kind === "audio" ? ALLOWED_SUBMISSION_AUDIO_MIME_TYPES : ALLOWED_SUBMISSION_FILE_MIME_TYPES;
+    const maxSize = asset.asset_kind === "audio" ? MAX_SUBMISSION_AUDIO_SIZE_BYTES : MAX_SUBMISSION_FILE_SIZE_BYTES;
+    if (req.body.sizeBytes !== undefined) {
+      const requestedSize = Number(req.body.sizeBytes);
+      if (!Number.isSafeInteger(requestedSize) || requestedSize <= 0 || requestedSize > maxSize) {
+        return validationError(res, "Kích thước tệp không hợp lệ");
+      }
+    }
+    if (req.body.mimeType !== undefined) {
+      const requestedMime = normalizeSubmissionMimeType(req.body.mimeType, asset.original_filename, asset.asset_kind);
+      const storedMime = normalizeSubmissionMimeType(asset.mime_type, asset.original_filename, asset.asset_kind);
+      if (requestedMime !== storedMime) return validationError(res, "Định dạng tệp không khớp");
+    }
     const { headUrl } = await generateSubmissionHeadSignedUrl({ r2Key: asset.storage_key });
     const objectResponse = await fetch(headUrl, { method: "HEAD" });
     const actualSize = Number(objectResponse.headers.get("content-length"));
-    const actualMime = (objectResponse.headers.get("content-type") || "").split(";")[0].trim();
-    const allowedTypes = asset.asset_kind === "audio" ? ALLOWED_SUBMISSION_AUDIO_MIME_TYPES : ALLOWED_SUBMISSION_FILE_MIME_TYPES;
-    const maxSize = asset.asset_kind === "audio" ? MAX_SUBMISSION_AUDIO_SIZE_BYTES : MAX_SUBMISSION_FILE_SIZE_BYTES;
-    if (!objectResponse.ok || !Number.isSafeInteger(actualSize) || actualSize !== Number(asset.size_bytes) || actualSize > maxSize || !allowedTypes.has(actualMime)) {
+    const actualMime = normalizeSubmissionMimeType(
+      objectResponse.headers.get("content-type"),
+      asset.original_filename,
+      asset.asset_kind,
+    );
+    if (!objectResponse.ok || !Number.isSafeInteger(actualSize) || actualSize <= 0 || actualSize > maxSize || !allowedTypes.has(actualMime)) {
+      console.warn("[submission-confirm] verification failed", {
+        userId: req.user?.id,
+        assetId,
+        headStatus: objectResponse.status,
+        expectedSize: Number(asset.size_bytes),
+        actualSize,
+        expectedMime: asset.mime_type,
+        actualMime,
+      });
       await query("UPDATE submission_assets SET status = 'failed', updated_at = NOW() WHERE id = $1", [assetId]);
       return conflict(res, "Tệp upload không tồn tại hoặc metadata thực tế không hợp lệ", "ASSET_VERIFICATION_FAILED");
     }
     const result = await query(
-      `UPDATE submission_assets SET status = 'ready', updated_at = NOW() WHERE id = $1
+      `UPDATE submission_assets SET status = 'ready', size_bytes = $2, mime_type = $3, updated_at = NOW() WHERE id = $1
        RETURNING id, asset_kind, original_filename, mime_type, size_bytes, status`,
-      [assetId],
+      [assetId, actualSize, actualMime],
     );
     return res.json({ success: true, data: result.rows[0] });
   } catch (error) {

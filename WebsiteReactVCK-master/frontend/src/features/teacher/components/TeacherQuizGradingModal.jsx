@@ -28,6 +28,12 @@ import {
 import Loading from "../../../components/Loading.jsx";
 import { attachmentsForQuestion, normalizeEssayResponse } from "../../assignments/utils/quizQuestionPresentation";
 import RichMathText from "../../../components/common/RichMathText.jsx";
+import {
+  isSubmissionImageFile,
+  isSubmissionPdfFile,
+  SUBMISSION_IMAGE_PDF_ACCEPT,
+  uploadSubmissionFileToR2,
+} from "../../../utils/submissionUpload.js";
 
 const QUESTION_QUICK_CHIPS = [
   { label: "Chính xác", text: "Lời giải rõ ràng, chính xác hoàn toàn." },
@@ -285,46 +291,28 @@ export default function TeacherQuizGradingModal({
   const handleTeacherFileUpload = async (qId, files) => {
     if (!files || files.length === 0) return;
     const file = files[0];
-    const isImage = file.type.startsWith("image/");
-    const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
+    const isImage = isSubmissionImageFile(file);
+    const isPdf = isSubmissionPdfFile(file);
     if (!isImage && !isPdf) {
-      toast.error("Vui lòng chọn file hình ảnh (JPG, PNG, WEBP) hoặc file PDF bài chữa.");
+      toast.error("Vui lòng chọn file hình ảnh (JPG, PNG, WEBP, HEIC) hoặc file PDF bài chữa.");
       return;
     }
     setUploadingForQuestionId(qId);
     const toastId = toast.loading(`Đang tải tệp bài chữa "${file.name}"...`);
     try {
-      const mimeType = file.type || (isPdf ? "application/pdf" : "image/jpeg");
-      const uploadRes = await requestSubmissionUploadUrl({
-        filename: file.name,
-        mimeType,
-        sizeBytes: file.size,
+      const uploaded = await uploadSubmissionFileToR2(file, {
         assetKind: "file",
+        requestUploadUrl: requestSubmissionUploadUrl,
+        confirmAsset: confirmSubmissionAsset,
       });
-      const uploadData = uploadRes?.data;
-      if (!uploadData?.uploadUrl || !uploadData?.assetId) throw new Error("Không thể khởi tạo upload");
-
-      const putRes = await fetch(uploadData.uploadUrl, {
-        method: "PUT",
-        headers: uploadData.headers || { "Content-Type": mimeType },
-        body: file,
-      });
-      if (!putRes.ok) throw new Error("Kho lưu trữ từ chối tệp tải lên");
-
-      const confirmed = await confirmSubmissionAsset({
-        assetId: uploadData.assetId,
-        mimeType,
-        sizeBytes: file.size,
-      });
-      const assetId = confirmed?.data?.id || uploadData.assetId;
       const fileItem = {
-        assetId,
-        id: `asset-${assetId}`,
-        name: file.name,
-        size: file.size,
-        mimeType,
-        isPdf,
-        url: `/api/assignments/submission-assets/${assetId}/access`,
+        assetId: uploaded.assetId,
+        id: `asset-${uploaded.assetId}`,
+        name: uploaded.filename,
+        size: uploaded.sizeBytes,
+        mimeType: uploaded.mimeType,
+        isPdf: uploaded.isPdf,
+        url: uploaded.url,
         uploadedAt: new Date().toISOString(),
       };
 
@@ -339,7 +327,7 @@ export default function TeacherQuizGradingModal({
           },
         };
       });
-      toast.success(`Đã tải lên tệp bài chữa "${file.name}"!`, { id: toastId });
+      toast.success(`Đã tải lên tệp bài chữa "${uploaded.filename}"!`, { id: toastId });
     } catch (err) {
       console.error("Upload error:", err);
       toast.error(err?.message || "Lỗi khi tải tệp", { id: toastId });
@@ -798,25 +786,25 @@ export default function TeacherQuizGradingModal({
                                     {isPreviewingLatex ? <><FiEyeOff className="h-3 w-3" /> Ẩn LaTeX</> : <><FiEye className="h-3 w-3" /> LaTeX</>}
                                   </button>
 
-                                  <input
-                                    type="file"
-                                    ref={(el) => { fileInputRefs.current[qId] = el; }}
-                                    accept="image/*,application/pdf"
-                                    className="hidden"
-                                    disabled={uploadingForQuestionId === qId}
-                                    onChange={(e) => {
-                                      if (e.target.files) handleTeacherFileUpload(qId, e.target.files);
-                                    }}
-                                  />
-                                  <button
-                                    type="button"
-                                    disabled={uploadingForQuestionId === qId}
-                                    onClick={() => fileInputRefs.current[qId]?.click()}
-                                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-blue-400 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-sky-500/50 dark:hover:text-sky-300 transition disabled:opacity-50"
+                                  <label
+                                    className={`inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-blue-400 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-sky-500/50 dark:hover:text-sky-300 transition ${
+                                      uploadingForQuestionId === qId ? "pointer-events-none opacity-50" : "cursor-pointer"
+                                    }`}
                                   >
                                     <FiUploadCloud className="h-3.5 w-3.5" />
-                                    {uploadingForQuestionId === qId ? "Đang tải..." : "Ảnh chữa bài"}
-                                  </button>
+                                    <span>{uploadingForQuestionId === qId ? "Đang tải..." : "Ảnh chữa bài"}</span>
+                                    <input
+                                      type="file"
+                                      ref={(el) => { fileInputRefs.current[qId] = el; }}
+                                      accept={SUBMISSION_IMAGE_PDF_ACCEPT}
+                                      className="sr-only"
+                                      disabled={uploadingForQuestionId === qId}
+                                      onChange={(e) => {
+                                        if (e.target.files?.length) handleTeacherFileUpload(qId, e.target.files);
+                                        e.target.value = "";
+                                      }}
+                                    />
+                                  </label>
                                 </div>
                               </div>
 

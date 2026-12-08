@@ -37,13 +37,13 @@ import {
   normalizeEssayResponse,
   preserveQuestionOrder,
 } from "../utils/quizQuestionPresentation";
-
-const readFileAsDataUrl = (file) => new Promise((resolve, reject) => {
-  const reader = new FileReader();
-  reader.onload = () => resolve(reader.result);
-  reader.onerror = () => reject(reader.error || new Error("Không thể đọc file ảnh."));
-  reader.readAsDataURL(file);
-});
+import {
+  isSubmissionImageFile,
+  isSubmissionPdfFile,
+  SUBMISSION_IMAGE_ONLY_ACCEPT,
+  SUBMISSION_IMAGE_PDF_ACCEPT,
+  uploadSubmissionFileToR2,
+} from "../../../utils/submissionUpload";
 
 export default function QuizPlayerPage() {
   const { quizId, courseId, classId } = useParams();
@@ -246,104 +246,71 @@ export default function QuizPlayerPage() {
     loadQuiz();
   }, [loadQuiz]);
 
-  // Upload the original file bytes (image or PDF) so handwriting and metadata are preserved.
+  // Prepare, normalize (HEIC/JFIF/large camera photos -> JPEG), and upload to Cloudflare R2.
   const handleAddImages = useCallback(async (files, question = null) => {
     if (result || reviewMode) return;
-    const fileList = Array.from(files);
-    const validFiles = fileList.filter((file) => {
-      const isImage = file.type.startsWith("image/");
-      const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
-      return isImage || isPdf;
-    });
+    const fileList = Array.from(files || []);
+    const validFiles = fileList.filter((file) => isSubmissionImageFile(file) || isSubmissionPdfFile(file));
 
     if (validFiles.length === 0) {
-      toast.error("Vui lòng chọn file hình ảnh (JPG, PNG, WEBP...) hoặc file PDF bài làm.");
+      toast.error("Vui lòng chọn file hình ảnh (JPG, PNG, WEBP, HEIC...) hoặc file PDF bài làm.");
       return;
     }
     setUploadingEssay(true);
-    const toastId = toast.loading(`Đang xử lý & lưu ${validFiles.length} file vào kho Cloudflare R2...`);
+    const toastId = toast.loading(`Đang xử lý & tải ${validFiles.length} file lên Cloudflare R2...`);
+    const newItems = [];
+    const failedMessages = [];
     try {
-      const newItems = [];
       for (let i = 0; i < validFiles.length; i++) {
         const file = validFiles[i];
-        const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
-        let previewUrl = null;
-        if (!isPdf) {
-          previewUrl = await readFileAsDataUrl(file);
-        }
-        const rawName = file.name || (isPdf ? `document_${Date.now()}_${i + 1}.pdf` : `photo_${Date.now()}_${i + 1}.jpg`);
-        const extension = rawName.match(/\.[a-zA-Z0-9]+$/)?.[0] || (isPdf ? ".pdf" : ".jpg");
-        const cleanBase = rawName.replace(/\.[^/.]+$/, "").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 100) || `file_${Date.now()}`;
-        const filename = `${cleanBase}${extension}`;
-        const mimeType = file.type || (isPdf ? "application/pdf" : "application/octet-stream");
-
-        let cloudflareAssetId = null;
-        let cloudflareUrl = null;
-
         try {
-          const uploadRes = await requestSubmissionUploadUrl({
-            filename,
-            mimeType,
-            sizeBytes: file.size,
-            assetKind: "file",
-          });
-
-          const uploadData = uploadRes?.data;
-          if (uploadData?.uploadUrl && uploadData?.assetId) {
-            const r2Put = await fetch(uploadData.uploadUrl, {
-              method: "PUT",
-              headers: uploadData.headers || { "Content-Type": mimeType },
-              body: file,
-            });
-
-            if (!r2Put.ok) throw new Error(`Kho lưu trữ từ chối file ${rawName}.`);
-            const confirmed = await confirmSubmissionAsset({
-              assetId: uploadData.assetId,
-              mimeType,
-              sizeBytes: file.size,
-            });
-            cloudflareAssetId = confirmed?.data?.id || uploadData.assetId;
-            cloudflareUrl = `/api/assignments/submission-assets/${cloudflareAssetId}/access`;
+          if (validFiles.length > 1) {
+            toast.loading(`Đang tải ${i + 1}/${validFiles.length}: ${file.name || "ảnh bài làm"}...`, { id: toastId });
           }
-        } catch (r2Err) {
-          throw new Error(r2Err?.message || `Không thể lưu file ${rawName} lên kho bài nộp.`);
+          const uploaded = await uploadSubmissionFileToR2(file, {
+            assetKind: "file",
+            requestUploadUrl: requestSubmissionUploadUrl,
+            confirmAsset: confirmSubmissionAsset,
+          });
+          newItems.push({
+            id: `asset-${uploaded.assetId}`,
+            assetId: uploaded.assetId,
+            name: uploaded.filename,
+            size: uploaded.sizeBytes,
+            mimeType: uploaded.mimeType,
+            isPdf: uploaded.isPdf,
+            url: uploaded.url,
+            previewUrl: uploaded.previewUrl,
+            isCloudflare: true,
+            questionId: question?.id || null,
+            questionNumber: question?.displayNumber || null,
+            uploadedAt: new Date().toISOString(),
+          });
+        } catch (fileErr) {
+          console.error("Lỗi tải file tự luận:", fileErr);
+          failedMessages.push(fileErr?.message || `Không thể tải "${file.name || "file"}" lên kho bài nộp.`);
         }
-
-        if (!cloudflareAssetId || !cloudflareUrl) {
-          throw new Error(`Không thể xác nhận file ${rawName}. Vui lòng thử lại.`);
-        }
-
-        newItems.push({
-          id: cloudflareAssetId ? `asset-${cloudflareAssetId}` : `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-          assetId: cloudflareAssetId || null,
-          name: filename,
-          size: file.size,
-          mimeType,
-          isPdf,
-          url: cloudflareUrl,
-          previewUrl,
-          isCloudflare: true,
-          questionId: question?.id || null,
-          questionNumber: question?.displayNumber || null,
-          uploadedAt: new Date().toISOString(),
-        });
       }
 
-      setEssayAttachments((prev) => [...prev, ...newItems]);
-      const cloudflareCount = newItems.filter((item) => item.isCloudflare).length;
-      if (cloudflareCount > 0) {
+      if (newItems.length > 0) {
+        setEssayAttachments((prev) => [...prev, ...newItems]);
+      }
+
+      if (newItems.length > 0 && failedMessages.length === 0) {
         toast.success(
           question
-            ? `Đã lưu ${cloudflareCount} file cho Câu ${question.displayNumber} vào Cloudflare R2! ☁️`
-            : `Đã lưu ${cloudflareCount} file bài làm vào Cloudflare R2! ☁️`,
+            ? `Đã lưu ${newItems.length} file cho Câu ${question.displayNumber} vào Cloudflare R2! ☁️`
+            : `Đã lưu ${newItems.length} file bài làm vào Cloudflare R2! ☁️`,
           { id: toastId }
         );
+      } else if (newItems.length > 0 && failedMessages.length > 0) {
+        toast.error(
+          `Đã lưu ${newItems.length} file, nhưng ${failedMessages.length} file lỗi: ${failedMessages[0]}`,
+          { id: toastId, duration: 5000 }
+        );
       } else {
-        toast.success(`Đã thêm ${newItems.length} file bài làm!`, { id: toastId });
+        toast.error(failedMessages[0] || "Không thể xử lý file, vui lòng thử lại!", { id: toastId, duration: 5000 });
       }
-    } catch (err) {
-      console.error("Lỗi tải file tự luận:", err);
-      toast.error(err?.message || "Không thể xử lý file, vui lòng thử lại!", { id: toastId });
     } finally {
       setUploadingEssay(false);
     }
@@ -461,6 +428,10 @@ export default function QuizPlayerPage() {
 
   const doSubmit = useCallback(async () => {
     if (submitting || result) return;
+    if (uploadingEssay) {
+      toast.error("Đang tải ảnh bài làm lên máy chủ, vui lòng chờ tải xong rồi bấm nộp bài.");
+      return;
+    }
     setSubmitting(true);
     try {
       const payloadAnswers = {
@@ -498,7 +469,7 @@ export default function QuizPlayerPage() {
       setSubmitting(false);
       setShowConfirm(false);
     }
-  }, [answers, essayPayload, hasEssay, quizData?.paperUrl, quizId, result, submitting]);
+  }, [answers, essayPayload, hasEssay, quizData?.paperUrl, quizId, result, submitting, uploadingEssay]);
 
   // Timer countdown
   useEffect(() => {
@@ -599,12 +570,18 @@ export default function QuizPlayerPage() {
         {!reviewMode && !result ? (
           <button
             type="button"
-            onClick={() => setShowConfirm(true)}
-            disabled={submitting}
+            onClick={() => {
+              if (uploadingEssay) {
+                toast.error("Đang tải ảnh bài làm lên máy chủ, vui lòng chờ tải xong.");
+                return;
+              }
+              setShowConfirm(true);
+            }}
+            disabled={submitting || uploadingEssay}
             className="flex-[1.3] inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 py-2.5 px-4 text-xs font-black text-white shadow-lg shadow-rose-950/50 transition hover:from-red-500 hover:to-rose-500 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <FiSend className="h-3.5 w-3.5" />
-            <span>{submitting ? "Đang nộp..." : "Nộp bài"}</span>
+            <span>{submitting ? "Đang nộp..." : uploadingEssay ? "Đang tải ảnh..." : "Nộp bài"}</span>
           </button>
         ) : (
           <button
@@ -967,32 +944,49 @@ export default function QuizPlayerPage() {
                     <p className="line-clamp-2 text-[11px] leading-4 text-slate-400 font-medium">{question.question_text}</p>
                   )}
 
-                  {/* Action Buttons for this question: Up ảnh, Gửi file, Dán ảnh */}
+                  {/* Action Buttons for this question: Up ảnh, Chụp ảnh (mobile), Gửi file, Dán ảnh */}
                   {!reviewMode && !result && (
                     <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                      <input
-                        id={`essay-card-upload-${question.id}`}
-                        type="file"
-                        accept="image/*,application/pdf"
-                        multiple
-                        disabled={uploadingEssay}
-                        onChange={(e) => {
-                          if (e.target.files) handleAddImages(e.target.files, question);
-                          e.target.value = "";
-                        }}
-                        className="hidden"
-                      />
                       <label
-                        htmlFor={`essay-card-upload-${question.id}`}
-                        className="cursor-pointer inline-flex items-center gap-1 rounded-lg bg-amber-600/90 hover:bg-amber-500 px-2.5 py-1.5 text-[11px] font-bold text-white transition active:scale-95 shadow-xs"
+                        className={`inline-flex items-center gap-1 rounded-lg bg-amber-600/90 hover:bg-amber-500 px-2.5 py-1.5 text-[11px] font-bold text-white transition active:scale-95 shadow-xs ${uploadingEssay ? "pointer-events-none opacity-60" : "cursor-pointer"}`}
+                      >
+                        <FiUploadCloud className="h-3 w-3" />
+                        <span>Up ảnh</span>
+                        <input
+                          id={`essay-card-upload-${question.id}`}
+                          type="file"
+                          accept={SUBMISSION_IMAGE_PDF_ACCEPT}
+                          multiple
+                          disabled={uploadingEssay}
+                          onChange={(e) => {
+                            if (e.target.files?.length) handleAddImages(e.target.files, question);
+                            e.target.value = "";
+                          }}
+                          className="sr-only"
+                        />
+                      </label>
+
+                      <label
+                        className={`sm:hidden inline-flex items-center gap-1 rounded-lg bg-emerald-600/90 hover:bg-emerald-500 px-2.5 py-1.5 text-[11px] font-bold text-white transition active:scale-95 shadow-xs ${uploadingEssay ? "pointer-events-none opacity-60" : "cursor-pointer"}`}
                       >
                         <FiCamera className="h-3 w-3" />
-                        <span>Up ảnh</span>
+                        <span>Chụp ảnh</span>
+                        <input
+                          type="file"
+                          accept={SUBMISSION_IMAGE_ONLY_ACCEPT}
+                          capture="environment"
+                          disabled={uploadingEssay}
+                          onChange={(e) => {
+                            if (e.target.files?.length) handleAddImages(e.target.files, question);
+                            e.target.value = "";
+                          }}
+                          className="sr-only"
+                        />
                       </label>
 
                       <label
                         htmlFor={`essay-card-upload-${question.id}`}
-                        className="cursor-pointer inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800/90 hover:bg-slate-700 px-2.5 py-1.5 text-[11px] font-bold text-slate-200 transition active:scale-95"
+                        className={`inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800/90 hover:bg-slate-700 px-2.5 py-1.5 text-[11px] font-bold text-slate-200 transition active:scale-95 ${uploadingEssay ? "pointer-events-none opacity-60" : "cursor-pointer"}`}
                       >
                         <FiFileText className="h-3 w-3 text-sky-400" />
                         <span>Gửi file PDF</span>
@@ -1170,19 +1164,19 @@ export default function QuizPlayerPage() {
               isDraggingOver ? "border-amber-400 bg-amber-500/10" : "border-slate-800 bg-[#070e1b] dark:border-slate-800 dark:bg-slate-950/80 hover:border-slate-700 dark:hover:border-slate-700"
             }`}
           >
-            <input
-              type="file"
-              accept="image/*,application/pdf"
-              multiple
-              disabled={uploadingEssay}
-              onChange={(e) => {
-                if (e.target.files) handleAddImages(e.target.files, null);
-                e.target.value = "";
-              }}
-              id="student-general-essay-file-input"
-              className="hidden"
-            />
-            <label htmlFor="student-general-essay-file-input" className="cursor-pointer flex flex-col items-center gap-1.5 py-1">
+            <label className={`flex flex-col items-center gap-1.5 py-1 ${uploadingEssay ? "pointer-events-none opacity-60" : "cursor-pointer"}`}>
+              <input
+                type="file"
+                accept={SUBMISSION_IMAGE_PDF_ACCEPT}
+                multiple
+                disabled={uploadingEssay}
+                onChange={(e) => {
+                  if (e.target.files?.length) handleAddImages(e.target.files, null);
+                  e.target.value = "";
+                }}
+                id="student-general-essay-file-input"
+                className="sr-only"
+              />
               <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-500/20 text-amber-400">
                 <FiUploadCloud className="h-4 w-4" />
               </div>
@@ -1191,7 +1185,7 @@ export default function QuizPlayerPage() {
                   {uploadingEssay ? "Đang tải file bài làm..." : "Tải toàn bộ bài tự luận (nhiều trang gộp)"}
                 </span>
                 <p className="mt-0.5 text-[10px] text-slate-400">
-                  Dành cho bài thi làm trên nhiều trang giấy • Hỗ trợ ảnh JPG, PNG hoặc PDF
+                  Dành cho bài thi làm trên nhiều trang giấy • Hỗ trợ ảnh JPG, PNG, HEIC hoặc PDF
                 </p>
               </div>
             </label>
@@ -1726,21 +1720,37 @@ export default function QuizPlayerPage() {
                               <p className="text-slate-300 text-xs leading-relaxed">Làm bài ra giấy rồi tải ảnh đúng cho câu này.</p>
                               {!reviewMode && !result && (
                                 <>
-                                  <input
-                                    id={`essay-upload-${question.id}`}
-                                    type="file"
-                                    accept="image/*"
-                                    multiple
-                                    disabled={uploadingEssay}
-                                    onChange={(event) => {
-                                      if (event.target.files) handleAddImages(event.target.files, question);
-                                      event.target.value = "";
-                                    }}
-                                    className="hidden"
-                                  />
-                                  <label htmlFor={`essay-upload-${question.id}`} className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-amber-500">
-                                    <FiCamera className="h-3.5 w-3.5" /> Tải ảnh câu {question.displayNumber} ({questionAttachments.length})
-                                  </label>
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <label className={`inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-amber-500 ${uploadingEssay ? "pointer-events-none opacity-60" : "cursor-pointer"}`}>
+                                      <FiUploadCloud className="h-3.5 w-3.5" /> Tải ảnh/PDF câu {question.displayNumber} ({questionAttachments.length})
+                                      <input
+                                        id={`essay-upload-${question.id}`}
+                                        type="file"
+                                        accept={SUBMISSION_IMAGE_PDF_ACCEPT}
+                                        multiple
+                                        disabled={uploadingEssay}
+                                        onChange={(event) => {
+                                          if (event.target.files?.length) handleAddImages(event.target.files, question);
+                                          event.target.value = "";
+                                        }}
+                                        className="sr-only"
+                                      />
+                                    </label>
+                                    <label className={`sm:hidden inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-emerald-500 ${uploadingEssay ? "pointer-events-none opacity-60" : "cursor-pointer"}`}>
+                                      <FiCamera className="h-3.5 w-3.5" /> Chụp ảnh
+                                      <input
+                                        type="file"
+                                        accept={SUBMISSION_IMAGE_ONLY_ACCEPT}
+                                        capture="environment"
+                                        disabled={uploadingEssay}
+                                        onChange={(event) => {
+                                          if (event.target.files?.length) handleAddImages(event.target.files, question);
+                                          event.target.value = "";
+                                        }}
+                                        className="sr-only"
+                                      />
+                                    </label>
+                                  </div>
                                   <textarea
                                     value={essayNotesByQuestion[String(question.id)] || ""}
                                     onChange={(event) => setEssayNotesByQuestion((current) => ({ ...current, [String(question.id)]: event.target.value }))}
@@ -1924,10 +1934,10 @@ export default function QuizPlayerPage() {
               <button
                 type="button"
                 onClick={doSubmit}
-                disabled={submitting}
+                disabled={submitting || uploadingEssay}
                 className="flex-1 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 py-2.5 text-xs font-black text-white shadow-md shadow-rose-950/50 hover:from-red-500 hover:to-rose-500 transition disabled:opacity-50"
               >
-                {submitting ? "Đang nộp..." : "Xác nhận nộp"}
+                {submitting ? "Đang nộp..." : uploadingEssay ? "Đang tải ảnh..." : "Xác nhận nộp"}
               </button>
             </div>
           </div>

@@ -9,6 +9,11 @@ import {
   submitAssignment,
 } from "../../api/lmsClient";
 import { LoadingState, ErrorState } from "../../../components/common/StateView";
+import {
+  SUBMISSION_FILE_ACCEPT,
+  SUBMISSION_IMAGE_ONLY_ACCEPT,
+  uploadSubmissionFileToR2,
+} from "../../../utils/submissionUpload";
 
 /* ── SVG Icons ────────────────────────────────────────────────── */
 const IconUpload = () => (
@@ -56,25 +61,7 @@ function timeRemaining(dueDate) {
 }
 
 function isImageFile(fileName) {
-  return /\.(?:jpe?g|png|webp|gif)$/i.test(String(fileName || ""));
-}
-
-function resolvedFileMimeType(file) {
-  const name = String(file?.name || "").toLowerCase();
-  if (name.endsWith(".zip") && ["application/zip", "application/x-zip-compressed", "application/x-zip"].includes(file?.type)) {
-    return file.type;
-  }
-  if (file?.type) return file.type;
-  if (name.endsWith(".zip")) return "application/zip";
-  if (name.endsWith(".pdf")) return "application/pdf";
-  if (name.endsWith(".doc")) return "application/msword";
-  if (name.endsWith(".docx")) return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-  if (name.endsWith(".txt")) return "text/plain";
-  if (/\.jpe?g$/.test(name)) return "image/jpeg";
-  if (name.endsWith(".png")) return "image/png";
-  if (name.endsWith(".webp")) return "image/webp";
-  if (name.endsWith(".gif")) return "image/gif";
-  return "application/octet-stream";
+  return /\.(?:jpe?g|jfif|png|webp|gif|heic|heif|avif|bmp)$/i.test(String(fileName || ""));
 }
 
 function fileTypeIcon(item) {
@@ -244,38 +231,21 @@ export default function AssignmentSubmitPage() {
 
   const remaining = useMemo(() => (assignment ? timeRemaining(assignment.due_date) : null), [assignment]);
   const chineseCount = useMemo(() => countChineseChars(contentText), [contentText]);
-  // Upload single file to Cloudflare R2 via presigned URL
+  // Upload single file to Cloudflare R2 via shared normalization + presigned URL helper
   const uploadSingleFile = useCallback(async (file, assetKind = "file") => {
     const maxBytes = assetKind === "audio" ? 50 * 1024 * 1024 : 25 * 1024 * 1024;
-    if (file.size > maxBytes) {
-      throw new Error(`Tệp "${file.name}" vượt quá ${assetKind === "audio" ? 50 : 25}MB.`);
-    }
-
-    const mimeType = resolvedFileMimeType(file);
-    const uploadResponse = await requestSubmissionUploadUrl({
-      filename: file.name,
-      mimeType,
-      sizeBytes: file.size,
+    const uploaded = await uploadSubmissionFileToR2(file, {
       assetKind,
-    });
-    const uploadData = uploadResponse.data;
-    const uploadResult = await fetch(uploadData.uploadUrl, {
-      method: "PUT",
-      headers: uploadData.headers || { "Content-Type": mimeType },
-      body: file,
-    });
-    if (!uploadResult.ok) throw new Error(`Không thể tải "${file.name}" lên kho lưu trữ Cloudflare R2`);
-    const confirmed = await confirmSubmissionAsset({
-      assetId: uploadData.assetId,
-      mimeType,
-      sizeBytes: file.size,
+      maxBytes,
+      requestUploadUrl: requestSubmissionUploadUrl,
+      confirmAsset: confirmSubmissionAsset,
     });
     return {
-      assetId: confirmed.data.id,
-      previewUrl: URL.createObjectURL(file),
-      name: file.name,
-      size: file.size,
-      isImage: isImageFile(file.name) || (file.type && file.type.startsWith("image/")),
+      assetId: uploaded.assetId,
+      previewUrl: uploaded.previewUrl || uploaded.url,
+      name: uploaded.filename,
+      size: uploaded.sizeBytes,
+      isImage: uploaded.isImage || isImageFile(uploaded.filename),
     };
   }, []);
 
@@ -925,19 +895,35 @@ export default function AssignmentSubmitPage() {
                     <div>
                       <p className="text-sm font-bold text-slate-900 dark:text-white">Kéo & thả ảnh bài làm hoặc tệp vào đây</p>
                       <p className="text-xs text-slate-500 mt-1">
-                        Hỗ trợ tối đa <strong>10 ảnh</strong> (JPG, PNG, WEBP) hoặc tệp PDF, Word (tối đa 25MB/tệp) • Lưu trữ an toàn trên Cloudflare R2
+                        Hỗ trợ tối đa <strong>10 ảnh</strong> (JPG, PNG, WEBP, HEIC) hoặc tệp PDF, Word, ZIP (tối đa 25MB/tệp) • Lưu trữ an toàn trên Cloudflare R2
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-                      <label className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold transition ${isUploadingFile ? "cursor-not-allowed bg-slate-200 text-slate-400 dark:bg-slate-800" : "cursor-pointer bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-white"}`}>
-                        <span>📁 Chọn tệp từ máy tính</span>
+                      <label className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold transition ${isUploadingFile ? "pointer-events-none bg-slate-200 text-slate-400 dark:bg-slate-800" : "cursor-pointer bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-white"}`}>
+                        <span>📁 Chọn ảnh hoặc tệp</span>
                         <input
                           type="file"
                           id="assignment-file-input"
                           multiple
                           disabled={isUploadingFile}
-                          accept="image/jpeg,image/png,image/webp,image/gif,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,application/zip,application/x-zip-compressed,application/x-zip,.zip"
-                          className="hidden"
+                          accept={SUBMISSION_FILE_ACCEPT}
+                          className="sr-only"
+                          onChange={(e) => {
+                            if (e.target.files && e.target.files.length > 0) {
+                              handleBatchFileUpload(Array.from(e.target.files));
+                              e.target.value = "";
+                            }
+                          }}
+                        />
+                      </label>
+                      <label className={`sm:hidden inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold transition ${isUploadingFile ? "pointer-events-none bg-slate-200 text-slate-400 dark:bg-slate-800" : "cursor-pointer bg-emerald-600 hover:bg-emerald-500 text-white"}`}>
+                        <span>📷 Chụp ảnh</span>
+                        <input
+                          type="file"
+                          capture="environment"
+                          disabled={isUploadingFile}
+                          accept={SUBMISSION_IMAGE_ONLY_ACCEPT}
+                          className="sr-only"
                           onChange={(e) => {
                             if (e.target.files && e.target.files.length > 0) {
                               handleBatchFileUpload(Array.from(e.target.files));

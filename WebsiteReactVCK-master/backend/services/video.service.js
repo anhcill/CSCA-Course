@@ -22,6 +22,10 @@ export const ALLOWED_SUBMISSION_FILE_MIME_TYPES = new Set([
   "image/png",
   "image/webp",
   "image/gif",
+  "image/heic",
+  "image/heif",
+  "image/avif",
+  "image/bmp",
   "application/zip",
   "application/x-zip-compressed",
   "application/x-zip",
@@ -35,6 +39,69 @@ export const ALLOWED_SUBMISSION_AUDIO_MIME_TYPES = new Set([
   "audio/webm",
   "audio/ogg",
 ]);
+
+const SUBMISSION_MIME_ALIASES = {
+  "image/jpg": "image/jpeg",
+  "image/pjpeg": "image/jpeg",
+  "image/jfif": "image/jpeg",
+  "image/pjp": "image/jpeg",
+  "image/x-png": "image/png",
+  "image/heic-sequence": "image/heic",
+  "image/heif-sequence": "image/heif",
+  "image/x-ms-bmp": "image/bmp",
+  "application/x-pdf": "application/pdf",
+  "audio/mp3": "audio/mpeg",
+  "audio/x-m4a": "audio/mp4",
+  "audio/m4a": "audio/mp4",
+  "audio/wave": "audio/wav",
+};
+
+const SUBMISSION_FILE_EXTENSION_TO_MIME = {
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".jpe": "image/jpeg",
+  ".jfif": "image/jpeg",
+  ".pjp": "image/jpeg",
+  ".png": "image/png",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+  ".heic": "image/heic",
+  ".heif": "image/heif",
+  ".avif": "image/avif",
+  ".bmp": "image/bmp",
+  ".pdf": "application/pdf",
+  ".doc": "application/msword",
+  ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ".txt": "text/plain",
+  ".zip": "application/zip",
+};
+
+const SUBMISSION_AUDIO_EXTENSION_TO_MIME = {
+  ".mp3": "audio/mpeg",
+  ".m4a": "audio/mp4",
+  ".mp4": "audio/mp4",
+  ".wav": "audio/wav",
+  ".webm": "audio/webm",
+  ".ogg": "audio/ogg",
+};
+
+/**
+ * Normalize client/R2 MIME type (lowercase, strip parameters, map aliases, and
+ * fall back to filename extension when the browser sends an empty or generic
+ * `application/octet-stream` type).
+ */
+export const normalizeSubmissionMimeType = (mimeType, filename = "", assetKind = "file") => {
+  const rawBase = String(mimeType || "").split(";")[0].trim().toLowerCase();
+  const mapped = SUBMISSION_MIME_ALIASES[rawBase] || rawBase;
+  const ext = path.extname(String(filename || "").trim()).toLowerCase();
+  const extMap = assetKind === "audio" ? SUBMISSION_AUDIO_EXTENSION_TO_MIME : SUBMISSION_FILE_EXTENSION_TO_MIME;
+
+  if (!mapped || mapped === "application/octet-stream" || mapped === "binary/octet-stream") {
+    return extMap[ext] || mapped || "application/octet-stream";
+  }
+
+  return mapped;
+};
 
 export const MAX_SUBMISSION_FILE_SIZE_BYTES = 25 * 1024 * 1024;
 export const MAX_SUBMISSION_AUDIO_SIZE_BYTES = 50 * 1024 * 1024;
@@ -266,10 +333,11 @@ export const generateSubmissionUploadPresignedUrl = async ({ userId, filename, m
   const allowedTypes = assetKind === "audio"
     ? ALLOWED_SUBMISSION_AUDIO_MIME_TYPES
     : ALLOWED_SUBMISSION_FILE_MIME_TYPES;
+  const normalizedMimeType = normalizeSubmissionMimeType(mimeType, filename, assetKind);
   if (!Number.isSafeInteger(Number(userId)) || Number(userId) <= 0) throw new Error("userId không hợp lệ");
   if (assetKind !== "file" && assetKind !== "audio") throw new Error("Loại tệp không hợp lệ");
   if (typeof filename !== "string" || !filename.trim()) throw new Error("filename không hợp lệ");
-  if (!allowedTypes.has(mimeType)) throw new Error("Định dạng tệp không được hỗ trợ");
+  if (!allowedTypes.has(normalizedMimeType)) throw new Error("Định dạng tệp không được hỗ trợ");
   if (!Number.isSafeInteger(Number(sizeBytes)) || Number(sizeBytes) <= 0 || Number(sizeBytes) > maxSize) {
     throw new Error("Kích thước tệp không hợp lệ hoặc vượt giới hạn");
   }
@@ -283,10 +351,10 @@ export const generateSubmissionUploadPresignedUrl = async ({ userId, filename, m
   return {
     uploadUrl: createPresignedUrl({ method: "PUT", key: fileKey, expiresInSeconds }),
     fileKey,
-    mimeType,
+    mimeType: normalizedMimeType,
     sizeBytes: Number(sizeBytes),
     expiresInSeconds,
-    headers: { "Content-Type": mimeType },
+    headers: { "Content-Type": normalizedMimeType },
   };
 };
 
