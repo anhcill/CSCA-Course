@@ -1,61 +1,119 @@
-import { useCallback, useEffect, useState } from "react";
-import { Calendar, RefreshCw } from "lucide-react";
-import { fetchAdminCalendar, fetchAdminSessionHistory, updateLiveSession } from "../../api/lmsClient";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Calendar, Clock, History, Layers, List, RefreshCw } from "lucide-react";
+import toast from "react-hot-toast";
+import {
+  fetchAdminCalendar,
+  fetchAdminSessionHistory,
+  updateAdminCalendarMeetingLinks,
+  updateLiveSession,
+} from "../../api/lmsClient";
 import { LoadingState, ErrorState, EmptyState } from "../../../components/common/StateView";
 import AdminCalendarConflictBanner from "../components/calendar/AdminCalendarConflictBanner";
 import AdminCalendarFilterBar from "../components/calendar/AdminCalendarFilterBar";
-import AdminCalendarSessionRow from "../components/calendar/AdminCalendarSessionRow";
+import AdminCalendarSubjectSection from "../components/calendar/AdminCalendarSubjectSection";
+import AdminMeetingLinkModal from "../components/calendar/AdminMeetingLinkModal";
+import AdminSessionRescheduleModal from "../components/calendar/AdminSessionRescheduleModal";
 import SessionChangeHistoryModal from "../../calendar/components/SessionChangeHistoryModal";
 import { subscribeToCalendarChanges } from "../../calendar/calendarSync";
-import AdminSessionRescheduleModal from "../components/calendar/AdminSessionRescheduleModal";
+import { groupSessionsBySubject } from "../components/calendar/calendarSubjectUtils";
+
+const getVietnamDateMidnightIso = (offsetDays = 0) => {
+  const now = new Date(Date.now() + offsetDays * 86400000);
+  const dateStr = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now);
+  return new Date(`${dateStr}T00:00:00+07:00`);
+};
+
+const calculateTabDateRange = (activeTab, timeRange) => {
+  const todayStart = getVietnamDateMidnightIso(0);
+
+  if (activeTab === "past") {
+    if (timeRange === "past_7_days") {
+      return { from: getVietnamDateMidnightIso(-7).toISOString() };
+    }
+    if (timeRange === "past_30_days") {
+      return { from: getVietnamDateMidnightIso(-30).toISOString() };
+    }
+    if (timeRange === "last_month") {
+      const vnYear = Number(todayStart.toLocaleDateString("en-CA", { timeZone: "Asia/Ho_Chi_Minh", year: "numeric" }));
+      const vnMonth = Number(todayStart.toLocaleDateString("en-CA", { timeZone: "Asia/Ho_Chi_Minh", month: "numeric" }));
+      const prevYear = vnMonth === 1 ? vnYear - 1 : vnYear;
+      const prevMonth = vnMonth === 1 ? 12 : vnMonth - 1;
+      const startStr = `${prevYear}-${String(prevMonth).padStart(2, "0")}-01T00:00:00+07:00`;
+      const endDate = new Date(`${vnYear}-${String(vnMonth).padStart(2, "0")}-01T00:00:00+07:00`);
+      return {
+        from: new Date(startStr).toISOString(),
+        to: new Date(endDate.getTime() - 1).toISOString(),
+      };
+    }
+    return {};
+  }
+
+  if (timeRange === "today") {
+    const tomorrowStart = getVietnamDateMidnightIso(1);
+    return {
+      from: todayStart.toISOString(),
+      to: new Date(tomorrowStart.getTime() - 1).toISOString(),
+    };
+  }
+  if (timeRange === "next_7_days") {
+    return {
+      from: todayStart.toISOString(),
+      to: new Date(getVietnamDateMidnightIso(8).getTime() - 1).toISOString(),
+    };
+  }
+  if (timeRange === "next_30_days") {
+    return {
+      from: todayStart.toISOString(),
+      to: new Date(getVietnamDateMidnightIso(31).getTime() - 1).toISOString(),
+    };
+  }
+  if (timeRange === "this_month") {
+    const vnYear = Number(todayStart.toLocaleDateString("en-CA", { timeZone: "Asia/Ho_Chi_Minh", year: "numeric" }));
+    const vnMonth = Number(todayStart.toLocaleDateString("en-CA", { timeZone: "Asia/Ho_Chi_Minh", month: "numeric" }));
+    const nextYear = vnMonth === 12 ? vnYear + 1 : vnYear;
+    const nextMonth = vnMonth === 12 ? 1 : vnMonth + 1;
+    const nextMonthStart = new Date(`${nextYear}-${String(nextMonth).padStart(2, "0")}-01T00:00:00+07:00`);
+    return {
+      from: todayStart.toISOString(),
+      to: new Date(nextMonthStart.getTime() - 1).toISOString(),
+    };
+  }
+
+  return {};
+};
+
+const createDefaultFilters = (tab) => ({
+  search: "",
+  timeRange: tab === "past" ? "past_all" : "upcoming_all",
+  classId: "",
+  teacherId: "",
+  linkFilter: "all",
+  status: "",
+});
 
 export default function AdminCalendarPage() {
+  const [activeTab, setActiveTab] = useState("upcoming");
+  const [groupByClass, setGroupByClass] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [data, setData] = useState({ sessions: [], conflicts: [], classes: [], teachers: [], summary: {} });
-  const [filters, setFilters] = useState({ timeRange: "next_30_days", classId: "", teacherId: "", status: "" });
+  const [filters, setFilters] = useState(() => createDefaultFilters("upcoming"));
   const [selectedSessionForHistory, setSelectedSessionForHistory] = useState(null);
   const [selectedSessionForEdit, setSelectedSessionForEdit] = useState(null);
-
-  const calculateDateRange = useCallback((timeRange) => {
-    const now = new Date();
-    if (timeRange === "this_week") {
-      const day = now.getDay() || 7;
-      const start = new Date(now);
-      start.setDate(now.getDate() - day + 1);
-      start.setHours(0, 0, 0, 0);
-      const end = new Date(start);
-      end.setDate(start.getDate() + 6);
-      end.setHours(23, 59, 59, 999);
-      return { from: start.toISOString(), to: end.toISOString() };
-    }
-    if (timeRange === "next_week") {
-      const day = now.getDay() || 7;
-      const start = new Date(now);
-      start.setDate(now.getDate() - day + 8);
-      start.setHours(0, 0, 0, 0);
-      const end = new Date(start);
-      end.setDate(start.getDate() + 6);
-      end.setHours(23, 59, 59, 999);
-      return { from: start.toISOString(), to: end.toISOString() };
-    }
-    if (timeRange === "this_month") {
-      const start = new Date(now.getFullYear(), now.getMonth(), 1);
-      const end = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59);
-      return { from: start.toISOString(), to: end.toISOString() };
-    }
-    if (timeRange === "all") return {};
-    const from = new Date(now.getTime() - 2 * 86400000).toISOString();
-    const to = new Date(now.getTime() + 30 * 86400000).toISOString();
-    return { from, to };
-  }, []);
+  const [meetingLinkTarget, setMeetingLinkTarget] = useState(null);
 
   const loadCalendar = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
-      const dateRange = calculateDateRange(filters.timeRange);
+      const dateRange = calculateTabDateRange(activeTab, filters.timeRange);
       const res = await fetchAdminCalendar({
+        bucket: activeTab,
         ...dateRange,
         classId: filters.classId,
         teacherId: filters.teacherId,
@@ -68,7 +126,7 @@ export default function AdminCalendarPage() {
     } finally {
       setLoading(false);
     }
-  }, [filters, calculateDateRange]);
+  }, [activeTab, filters.classId, filters.teacherId, filters.status, filters.timeRange]);
 
   useEffect(() => {
     loadCalendar();
@@ -88,28 +146,148 @@ export default function AdminCalendarPage() {
     };
   }, [loadCalendar]);
 
+  const handleTabChange = (nextTab) => {
+    if (nextTab === activeTab) return;
+    setActiveTab(nextTab);
+    setFilters((prev) => ({
+      ...prev,
+      timeRange: nextTab === "past" ? "past_all" : "upcoming_all",
+      status: "",
+    }));
+  };
+
   const handleFilterChange = (key, val) => {
     setFilters((prev) => ({ ...prev, [key]: val }));
   };
 
-  const summary = data.summary || {};
-  const sessions = data.sessions || [];
+  const handleResetFilters = () => {
+    setFilters(createDefaultFilters(activeTab));
+  };
+
+  const sessions = useMemo(() => data.sessions || [], [data.sessions]);
   const conflicts = data.conflicts || [];
+  const summary = data.summary || {};
+  const tabCounts = summary.tabCounts || {};
+
+  const visibleSessions = useMemo(() => {
+    const keyword = filters.search.trim().toLowerCase();
+    return sessions.filter((session) => {
+      if (filters.linkFilter === "external") {
+        if (!session.meeting_url || session.meeting_provider === "Jitsi") return false;
+      } else if (filters.linkFilter === "jitsi") {
+        if (session.meeting_provider !== "Jitsi") return false;
+      } else if (filters.linkFilter === "missing") {
+        if (session.meeting_url) return false;
+      }
+
+      if (!keyword) return true;
+      const haystack = [
+        session.title,
+        session.live_class_title,
+        session.course_title,
+        session.subject_label,
+        session.teacher_name,
+        ...(session.teacher_names || []),
+        session.meeting_url,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(keyword);
+    });
+  }, [sessions, filters.linkFilter, filters.search]);
+
+  const subjectGroups = useMemo(
+    () => groupSessionsBySubject(visibleSessions),
+    [visibleSessions],
+  );
+
+  const linkStats = useMemo(() => {
+    const activeRows = visibleSessions.filter((s) => s.status !== "cancelled");
+    const custom = activeRows.filter((s) => s.meeting_url && s.meeting_provider !== "Jitsi").length;
+    const jitsi = activeRows.filter((s) => s.meeting_provider === "Jitsi").length;
+    const missing = activeRows.filter((s) => !s.meeting_url).length;
+    return { custom, jitsi, missing };
+  }, [visibleSessions]);
+
+  const hasActiveFilters = Boolean(
+    filters.search.trim()
+    || filters.classId
+    || filters.teacherId
+    || filters.status
+    || filters.linkFilter !== "all"
+    || filters.timeRange !== (activeTab === "past" ? "past_all" : "upcoming_all"),
+  );
+
+  const openSessionMeetingModal = (session) => {
+    const sameClassActive = sessions.filter(
+      (item) => String(item.live_class_id) === String(session.live_class_id)
+        && !["cancelled", "completed"].includes(item.status),
+    );
+    const followingCount = sameClassActive.filter(
+      (item) => new Date(item.start_time).getTime() >= new Date(session.start_time).getTime(),
+    ).length;
+    setMeetingLinkTarget({
+      session,
+      liveClassId: session.live_class_id,
+      classTitle: session.live_class_title,
+      defaultScope: "single",
+      followingCount,
+      upcomingCount: sameClassActive.length,
+    });
+  };
+
+  const openClassMeetingModal = (cls) => {
+    const sameClassActive = (cls.sessions || []).filter(
+      (item) => !["cancelled", "completed"].includes(item.status),
+    );
+    const representative = sameClassActive[0] || cls.sessions?.[0] || null;
+    setMeetingLinkTarget({
+      session: null,
+      liveClassId: cls.id,
+      classTitle: cls.title,
+      defaultScope: "class_upcoming",
+      followingCount: sameClassActive.length,
+      upcomingCount: sameClassActive.length || cls.total,
+      representativeUrl: representative?.meeting_url || "",
+    });
+  };
+
+  const scrollToSubject = (subjectKey) => {
+    const element = document.getElementById(`subject-section-${subjectKey}`);
+    if (element) {
+      element.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  };
 
   return (
     <div className="min-w-0 space-y-5 text-slate-900 dark:text-slate-100">
-      {/* Compact Page Header */}
+      {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
-          <h1 className="text-xl sm:text-2xl font-black tracking-tight text-[#102f63] dark:text-white">
+          <h1 className="text-xl sm:text-2xl font-black tracking-tight text-slate-900 dark:text-white">
             Lịch học toàn hệ thống
           </h1>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            Theo dõi buổi học các lớp, phát hiện trùng lịch giảng viên và xem lịch sử điều chỉnh.
+            Tách rõ lịch từng môn theo dòng thời gian, gắn nhanh Google Meet / link học và đồng bộ trực tiếp sang hệ thống nội bộ.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setGroupByClass((prev) => !prev)}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition ${
+              groupByClass
+                ? "border-blue-500 bg-blue-50 text-blue-700 dark:border-sky-500 dark:bg-blue-950/60 dark:text-sky-300"
+                : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+            }`}
+            title="Chuyển đổi cách hiển thị trong từng môn học"
+          >
+            {groupByClass ? <Layers className="h-3.5 w-3.5" /> : <List className="h-3.5 w-3.5" />}
+            <span>{groupByClass ? "Đang tách theo từng lớp" : "Xem theo lịch từng môn"}</span>
+          </button>
+
           <button
             type="button"
             onClick={loadCalendar}
@@ -117,82 +295,179 @@ export default function AdminCalendarPage() {
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 transition"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-            <span>{loading ? "Đang cập nhật..." : "Làm mới"}</span>
+            <span>{loading ? "Đang tải..." : "Làm mới"}</span>
           </button>
         </div>
       </div>
 
-      {/* Compact KPI Summary */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="rounded-2xl border border-white/85 bg-white/95 px-4 py-3 shadow-[0_6px_24px_rgba(20,60,100,0.06)] dark:border-slate-800 dark:bg-slate-900/95 dark:shadow-none">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Tổng số buổi</p>
-          <p className="mt-1 text-xl font-black text-slate-900 dark:text-white">{summary.total || 0}</p>
+      {/* Timeline Tabs: Upcoming (Today -> End) vs Past */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-2xl border border-slate-200/90 bg-white p-2 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+        <div className="grid grid-cols-2 gap-1.5 sm:inline-flex">
+          <button
+            type="button"
+            onClick={() => handleTabChange("upcoming")}
+            className={`inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+              activeTab === "upcoming"
+                ? "bg-slate-900 text-white shadow-xs dark:bg-blue-600"
+                : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+            }`}
+          >
+            <Clock className="h-3.5 w-3.5" />
+            <span>Từ hôm nay đến cuối</span>
+            <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
+              activeTab === "upcoming"
+                ? "bg-white/20 text-white"
+                : "bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+            }`}>
+              {tabCounts.upcoming ?? (activeTab === "upcoming" ? sessions.length : 0)}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleTabChange("past")}
+            className={`inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+              activeTab === "past"
+                ? "bg-slate-900 text-white shadow-xs dark:bg-slate-700"
+                : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+            }`}
+          >
+            <History className="h-3.5 w-3.5" />
+            <span>Buổi đã qua</span>
+            <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
+              activeTab === "past"
+                ? "bg-white/20 text-white"
+                : "bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+            }`}>
+              {tabCounts.past ?? (activeTab === "past" ? sessions.length : 0)}
+            </span>
+          </button>
         </div>
-        <div className="rounded-2xl border border-white/85 bg-white/95 px-4 py-3 shadow-[0_6px_24px_rgba(20,60,100,0.06)] dark:border-slate-800 dark:bg-slate-900/95 dark:shadow-none">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-blue-600 dark:text-sky-400">Đã lên lịch</p>
-          <p className="mt-1 text-xl font-black text-blue-600 dark:text-sky-400">{summary.scheduled || 0}</p>
+
+        <p className="px-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+          {activeTab === "upcoming"
+            ? "Chỉ hiển thị các buổi từ 00:00 hôm nay đến hết lịch học."
+            : "Lưu trữ toàn bộ buổi học trước hôm nay, sắp xếp gần nhất trước."}
+        </p>
+      </div>
+
+      {/* Slim KPI Strip */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="rounded-2xl border border-slate-200/80 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            Buổi hiển thị
+          </p>
+          <p className="mt-1 text-xl font-black text-slate-900 dark:text-white">
+            {visibleSessions.length}
+          </p>
         </div>
-        <div className="rounded-2xl border border-white/85 bg-white/95 px-4 py-3 shadow-[0_6px_24px_rgba(20,60,100,0.06)] dark:border-slate-800 dark:bg-slate-900/95 dark:shadow-none">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">Đã dời lịch</p>
-          <p className="mt-1 text-xl font-black text-amber-600 dark:text-amber-400">{summary.rescheduled || 0}</p>
+
+        <div className="rounded-2xl border border-slate-200/80 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-blue-600 dark:text-sky-400">
+            Môn học tách riêng
+          </p>
+          <p className="mt-1 text-xl font-black text-blue-600 dark:text-sky-400">
+            {subjectGroups.length}
+          </p>
         </div>
-        <div className="rounded-2xl border border-white/85 bg-white/95 px-4 py-3 shadow-[0_6px_24px_rgba(20,60,100,0.06)] dark:border-slate-800 dark:bg-slate-900/95 dark:shadow-none">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-rose-600 dark:text-rose-400">Xung đột</p>
-          <p className="mt-1 text-xl font-black text-rose-600 dark:text-rose-400">{conflicts.length}</p>
+
+        <div className="rounded-2xl border border-slate-200/80 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+            Google Meet / Link riêng
+          </p>
+          <div className="mt-1 flex items-baseline gap-2">
+            <span className="text-xl font-black text-emerald-600 dark:text-emerald-400">
+              {linkStats.custom}
+            </span>
+            <span className="text-[11px] font-medium text-slate-400">
+              {linkStats.missing > 0 ? `${linkStats.missing} chưa gắn` : `${linkStats.jitsi} Jitsi`}
+            </span>
+          </div>
+        </div>
+
+        <div className="rounded-2xl border border-slate-200/80 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900">
+          <p className={`text-[11px] font-bold uppercase tracking-wider ${
+            conflicts.length > 0 ? "text-rose-600 dark:text-rose-400" : "text-slate-500 dark:text-slate-400"
+          }`}>
+            Xung đột lịch
+          </p>
+          <p className={`mt-1 text-xl font-black ${
+            conflicts.length > 0 ? "text-rose-600 dark:text-rose-400" : "text-slate-900 dark:text-white"
+          }`}>
+            {conflicts.length}
+          </p>
         </div>
       </div>
 
-      {/* Conflict Detection Banner */}
+      {/* Conflict Alert Banner (only when conflicts exist) */}
       <AdminCalendarConflictBanner
         conflicts={conflicts}
         onSelectSession={(sess) => setSelectedSessionForHistory(sess)}
       />
 
-      {/* Filter Bar */}
+      {/* Clean Filter Bar */}
       <AdminCalendarFilterBar
+        activeTab={activeTab}
         filters={filters}
         onChangeFilter={handleFilterChange}
+        onResetFilters={handleResetFilters}
         classes={data.classes || []}
         teachers={data.teachers || []}
-        loading={loading}
+        hasActiveFilters={hasActiveFilters}
       />
 
-      {/* Sessions Data Table */}
+      {/* Quick Subject Jump Bar (all subjects remain visible simultaneously below) */}
+      {!loading && !error && subjectGroups.length > 1 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            Nhảy nhanh tới môn:
+          </span>
+          {subjectGroups.map((group) => (
+            <button
+              key={group.key}
+              type="button"
+              onClick={() => scrollToSubject(group.key)}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold transition hover:opacity-85 ${group.theme.pill}`}
+            >
+              <span className={`h-2 w-2 rounded-full ${group.theme.dot}`} />
+              <span>{group.label}</span>
+              <span className="opacity-75">({group.stats.total})</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Main Content: Separate Sections per Subject */}
       {loading ? (
-        <LoadingState message="Đang tải lịch điều phối các lớp..." count={4} />
+        <LoadingState message="Đang tải lịch học theo từng môn..." count={4} />
       ) : error ? (
         <ErrorState title="Lỗi tải lịch" message={error} onRetry={loadCalendar} />
-      ) : sessions.length === 0 ? (
+      ) : subjectGroups.length === 0 ? (
         <EmptyState
           icon={Calendar}
-          title="Không tìm thấy buổi học nào"
-          description="Không có buổi học nào khớp với bộ lọc hiện tại. Thử chọn khoảng thời gian rộng hơn."
+          title={activeTab === "upcoming" ? "Không có buổi học nào từ hôm nay đến cuối" : "Không có buổi học đã qua phù hợp"}
+          description={
+            hasActiveFilters
+              ? "Không có buổi học nào khớp với bộ lọc hiện tại. Thử đặt lại bộ lọc."
+              : activeTab === "upcoming"
+                ? "Các buổi trước hôm nay được lưu tại tab Buổi đã qua."
+                : "Chưa có lịch sử buổi học nào trước hôm nay."
+          }
         />
       ) : (
-        <div className="overflow-hidden rounded-2xl sm:rounded-3xl border border-white/85 bg-white/95 shadow-[0_6px_24px_rgba(20,60,100,0.06)] dark:border-slate-800 dark:bg-slate-900/95 dark:shadow-none">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-800/70 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                  <th className="px-3 py-2.5">Buổi học & Lớp</th>
-                  <th className="px-3 py-2.5">Thời gian</th>
-                  <th className="px-3 py-2.5">Giảng viên</th>
-                  <th className="px-3 py-2.5">Trạng thái</th>
-                  <th className="px-3 py-2.5 text-right">Thao tác</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
-                {sessions.map((session) => (
-                  <AdminCalendarSessionRow
-                    key={session.id}
-                    session={session}
-                    onOpenHistory={(sess) => setSelectedSessionForHistory(sess)}
-                    onReschedule={setSelectedSessionForEdit}
-                  />
-                ))}
-              </tbody>
-            </table>
-          </div>
+        <div className="space-y-6">
+          {subjectGroups.map((group) => (
+            <AdminCalendarSubjectSection
+              key={group.key}
+              group={group}
+              activeTab={activeTab}
+              groupByClass={groupByClass}
+              onOpenHistory={(sess) => setSelectedSessionForHistory(sess)}
+              onReschedule={setSelectedSessionForEdit}
+              onConfigureMeetingLink={openSessionMeetingModal}
+              onConfigureClassMeetingLink={openClassMeetingModal}
+            />
+          ))}
         </div>
       )}
 
@@ -204,6 +479,8 @@ export default function AdminCalendarPage() {
         sessionTitle={selectedSessionForHistory?.title}
         loadHistory={fetchAdminSessionHistory}
       />
+
+      {/* Reschedule Session Modal */}
       <AdminSessionRescheduleModal
         session={selectedSessionForEdit}
         onClose={() => setSelectedSessionForEdit(null)}
@@ -216,6 +493,18 @@ export default function AdminCalendarPage() {
             expectedVersion: selectedSessionForEdit.version,
           });
           setSelectedSessionForEdit(null);
+          await loadCalendar();
+        }}
+      />
+
+      {/* Attach / Update Google Meet & Meeting Link Modal */}
+      <AdminMeetingLinkModal
+        target={meetingLinkTarget}
+        onClose={() => setMeetingLinkTarget(null)}
+        onSave={async (payload) => {
+          const res = await updateAdminCalendarMeetingLinks(payload);
+          toast.success(res?.message || "Đã lưu link phòng học.");
+          setMeetingLinkTarget(null);
           await loadCalendar();
         }}
       />

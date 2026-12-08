@@ -998,16 +998,35 @@ export const fetchSessionChangeHistory = async (sessionId) => (
   request(`/live-classes/sessions/${encodeURIComponent(sessionId)}/history`)
 );
 
-export const fetchAdminCalendar = async ({ from, to, courseId, classId, teacherId, status } = {}) => {
+export const fetchAdminCalendar = async ({ from, to, bucket, courseId, classId, teacherId, status } = {}) => {
   const params = new URLSearchParams();
+  if (bucket) params.set("bucket", bucket);
   if (from) params.set("from", from);
   if (to) params.set("to", to);
   if (courseId) params.set("courseId", courseId);
   if (classId) params.set("classId", classId);
   if (teacherId) params.set("teacherId", teacherId);
   if (status) params.set("status", status);
-  const query = params.toString();
-  return request(`/admin/calendar${query ? `?${query}` : ""}`);
+  return request(`/admin/calendar${toQuerySuffix(params)}`);
+};
+
+export const updateAdminCalendarMeetingLinks = async ({
+  sessionId,
+  liveClassId,
+  scope = "single",
+  meetUrl,
+  passcode,
+}) => {
+  const payload = { sessionId, liveClassId, scope, meetUrl };
+  if (passcode !== undefined) payload.passcode = passcode;
+  return requestCalendarMutation(
+    "/admin/calendar/meeting-links",
+    {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    },
+    { sessionId, classId: liveClassId, type: "session-meeting-link-updated" },
+  );
 };
 
 export const fetchAdminSessionHistory = async (sessionId) => (

@@ -1989,9 +1989,9 @@ router.patch("/sessions/:sessionId/meeting-link", protectRoute, requireTeacher, 
       await client.query("ROLLBACK");
       return notFound(res, "Không tìm thấy buổi học");
     }
-    if (isManagementOwnedSession(current)) {
+    if (isManagementOwnedSession(current) && req.user.role !== "admin") {
       await client.query("ROLLBACK");
-      return forbidden(res, "Link phòng học của buổi đồng bộ chỉ được thay đổi trong InternalManagement");
+      return forbidden(res, "Link phòng học của buổi đồng bộ chỉ được thay đổi bởi quản trị viên hoặc trong InternalManagement");
     }
     if (current.status === "cancelled") {
       await client.query("ROLLBACK");
@@ -2044,7 +2044,7 @@ router.patch("/sessions/:sessionId/meeting-link", protectRoute, requireTeacher, 
         req.user.id,
       ],
     );
-    if (!current.management_session_source_id && !current.management_schedule_owner_id) {
+    if (current.management_class_source_id) {
       await enqueueManagementCalendarDelivery(client, {
         managementClassId: current.management_class_source_id,
         eventType: "lms.session.upserted",
@@ -2260,9 +2260,9 @@ router.patch("/sessions/:sessionId", protectRoute, requireTeacher, requirePermis
       await client.query("ROLLBACK");
       return validationError(res, "Không thể mở lại hoặc chỉnh sửa buổi học đã hủy");
     }
-    if (isManagementOwnedSession(current) && includesMeetingConfiguration(body)) {
+    if (isManagementOwnedSession(current) && req.user.role !== "admin" && includesMeetingConfiguration(body)) {
       await client.query("ROLLBACK");
-      return forbidden(res, "Link phòng học của buổi đồng bộ chỉ được thay đổi trong InternalManagement");
+      return forbidden(res, "Link phòng học của buổi đồng bộ chỉ được thay đổi bởi quản trị viên hoặc trong InternalManagement");
     }
     if (isManagementOwnedSession(current) && req.user.role !== "admin") {
       await client.query("ROLLBACK");

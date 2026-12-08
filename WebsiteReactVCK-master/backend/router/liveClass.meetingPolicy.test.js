@@ -60,13 +60,14 @@ test("schedule responses identify Jitsi without exposing the room URL", async (t
   assert.equal(res.headers["Cache-Control"], "no-store, private, max-age=0");
 });
 
-test("InternalManagement-owned sessions reject meeting configuration changes from LMS", async (t) => {
+test("InternalManagement-owned sessions block teacher link edits while allowing admin updates with outbox sync", async (t) => {
   const oldConnect = pool.connect;
+  const oldQuery = pool.query;
   const queries = [];
   const current = {
     id: 41,
     live_class_id: 8,
-    chapter_id: null,
+    chapter_id: 5,
     schedule_id: 3,
     title: "Managed lesson",
     meet_url: "https://meet.jit.si/managed-room",
@@ -82,33 +83,62 @@ test("InternalManagement-owned sessions reject meeting configuration changes fro
     management_schedule_owner_id: "management-schedule-3",
   };
 
+  pool.query = async (sql) => {
+    if (sql.includes("INSERT INTO notifications")) return { rows: [] };
+    return { rows: [] };
+  };
   pool.connect = async () => ({
-    query: async (sql) => {
-      queries.push(sql);
+    query: async (sql, params = []) => {
+      queries.push({ sql, params });
       if (sql.includes("FROM class_sessions cs")) return { rows: [current] };
+      if (sql.includes("UPDATE class_sessions")) {
+        return {
+          rows: [{
+            ...current,
+            meet_url: params[0],
+            version: 3,
+            updated_at: new Date(),
+          }],
+        };
+      }
+      if (sql.includes("SELECT management_schedule_source_id")) {
+        return { rows: [{ management_schedule_source_id: "management-schedule-3" }] };
+      }
+      if (sql.includes("INSERT INTO lms_management_calendar_outbox")) {
+        return { rows: [{ id: 1, event_id: params[0], status: "PENDING" }] };
+      }
       return { rows: [] };
     },
     release() {},
   });
-  t.after(() => { pool.connect = oldConnect; });
+  t.after(() => { pool.connect = oldConnect; pool.query = oldQuery; });
 
-  const admin = { id: 1, role: "admin" };
+  const teacher = { id: 5, role: "creator" };
   for (const [path, body] of [
-    ["/sessions/:sessionId/meeting-link", { meetUrl: "https://meet.jit.si/replacement-room" }],
-    ["/sessions/:sessionId", { meetUrl: "https://meet.jit.si/replacement-room" }],
+    ["/sessions/:sessionId/meeting-link", { meetUrl: "https://meet.google.com/abc-defg-hij" }],
+    ["/sessions/:sessionId", { meetUrl: "https://meet.google.com/abc-defg-hij" }],
     ["/sessions/:sessionId", { passcode: "replacement-passcode" }],
   ]) {
     const res = response();
     await routeFor("patch", path).stack.at(-1).handle(
-      { user: admin, params: { sessionId: current.id }, body },
+      { user: teacher, params: { sessionId: current.id }, body },
       res,
     );
     assert.equal(res.statusCode, 403, path);
     assert.equal(res.body?.errorCode, "FORBIDDEN", path);
     assert.match(res.body?.message || "", /InternalManagement/, path);
   }
+  assert.equal(queries.some((entry) => entry.sql.includes("UPDATE class_sessions")), false);
 
-  assert.equal(queries.some((sql) => sql.includes("UPDATE class_sessions")), false);
+  const admin = { id: 1, role: "admin" };
+  const adminRes = response();
+  await routeFor("patch", "/sessions/:sessionId/meeting-link").stack.at(-1).handle(
+    { user: admin, params: { sessionId: current.id }, body: { meetUrl: "https://meet.google.com/abc-defg-hij" } },
+    adminRes,
+  );
+  assert.equal(adminRes.statusCode, 200);
+  assert.equal(adminRes.body.data.provider, "Google Meet");
+  assert.equal(queries.some((entry) => entry.sql.includes("INSERT INTO lms_management_calendar_outbox")), true);
 });
 
 test("teacher dashboard reports provider without disclosing meeting URLs", async (t) => {

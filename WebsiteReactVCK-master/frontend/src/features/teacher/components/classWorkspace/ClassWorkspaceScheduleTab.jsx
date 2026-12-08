@@ -140,7 +140,7 @@ export default function ClassWorkspaceScheduleTab({
                   >
                     <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" /> Điểm danh
                   </Link>
-                  {meetingManagedExternally ? (
+                  {meetingManagedExternally && !canManageFixedSchedule ? (
                     <span className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400">
                       <Link2 className="h-3.5 w-3.5" /> Quản lý tại hệ thống nội bộ
                     </span>

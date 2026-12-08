@@ -3,20 +3,10 @@ import { useEffect, useMemo, useState } from "react";
 import toast from "react-hot-toast";
 import { Link2, ShieldCheck, Video, X } from "lucide-react";
 import { updateLiveSessionMeeting } from "../../../api/lmsClient";
-import { isJitsiMeeting } from "../../../liveClass/utils/meetingLaunch";
-
-const getProviderName = (url) => {
-  try {
-    const hostname = new URL(url).hostname.toLowerCase();
-    if (hostname === "meet.google.com") return "Google Meet";
-    if (hostname === "calendar.app.google" || hostname === "calendar.google.com") return "Google Calendar";
-    if (hostname === "zoom.us" || hostname.endsWith(".zoom.us")) return "Zoom";
-    if (isJitsiMeeting(url)) return "Jitsi Meet";
-  } catch {
-    // The server returns the authoritative validation message on submit.
-  }
-  return null;
-};
+import {
+  detectMeetingProviderClient,
+  normalizeMeetingUrlInput,
+} from "../../../admin/components/calendar/calendarSubjectUtils";
 
 export default function MeetingLinkModal({ session, onClose, onSaved }) {
   const [meetUrl, setMeetUrl] = useState("");
@@ -24,18 +14,19 @@ export default function MeetingLinkModal({ session, onClose, onSaved }) {
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    setMeetUrl("");
+    setMeetUrl(session?.meeting_url || session?.meet_url || "");
     setPasscode("");
-  }, [session?.id]);
+  }, [session?.id, session?.meeting_url, session?.meet_url]);
 
-  const provider = useMemo(() => getProviderName(meetUrl.trim()), [meetUrl]);
+  const normalizedInputUrl = useMemo(() => normalizeMeetingUrlInput(meetUrl), [meetUrl]);
+  const provider = useMemo(() => detectMeetingProviderClient(normalizedInputUrl), [normalizedInputUrl]);
   if (!session) return null;
 
   const handleSubmit = async (event) => {
     event.preventDefault();
-    const normalizedUrl = meetUrl.trim();
+    const normalizedUrl = normalizedInputUrl;
     if (!normalizedUrl) {
-      toast.error("Dán link Google Meet, Google Calendar, Zoom hoặc Jitsi để tiếp tục.");
+      toast.error("Dán link Google Meet, Google Calendar, Zoom, Teams, VooV hoặc Jitsi để tiếp tục.");
       return;
     }
 
@@ -96,7 +87,7 @@ export default function MeetingLinkModal({ session, onClose, onSaved }) {
               />
             </div>
             <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-              {provider ? `Đã nhận diện: ${provider}.` : "Chấp nhận link HTTPS của Google Meet, Google Calendar, Zoom hoặc Jitsi Meet."}
+              {provider ? `Đã nhận diện: ${provider}.` : "Chấp nhận link HTTPS của Google Meet, Google Calendar, Zoom, Teams, VooV, Webex, ClassIn hoặc Jitsi."}
             </p>
           </div>
 

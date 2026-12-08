@@ -452,7 +452,7 @@ export default function TeacherClassDetailPage() {
                             </button>
                           )}
 
-                          {isAdminView && !s.meeting_managed_externally && (
+                          {isAdminView && (
                             <button
                               type="button"
                               onClick={() => setMeetingLinkSession(s)}

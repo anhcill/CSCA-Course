@@ -29,10 +29,14 @@ test("Jitsi Meet is accepted and identified without weakening existing providers
   assert.equal(getMeetingProvider("https://meet.google.com/abc-defg-hij"), "Google Meet");
   assert.equal(getMeetingProvider("https://calendar.app.google/dyJiRRMYTPWWZpPd6"), "Google Calendar");
   assert.equal(getMeetingProvider("https://us06web.zoom.us/j/123456"), "Zoom");
+  assert.equal(getMeetingProvider("https://teams.microsoft.com/l/meetup-join/19%3ameeting"), "Microsoft Teams");
+  assert.equal(getMeetingProvider("https://voovmeeting.com/dm/abc123"), "VooV Meeting");
   assert.equal(validateMeetingUrl("https://meet.google.com/abc-defg-hij"), null);
   assert.equal(validateMeetingUrl("https://calendar.app.google/dyJiRRMYTPWWZpPd6"), null);
   assert.equal(isSupportedMeetingHost("https://calendar.app.google/dyJiRRMYTPWWZpPd6"), true);
   assert.equal(validateMeetingUrl("https://us06web.zoom.us/j/123456"), null);
+  assert.equal(validateMeetingUrl("https://teams.microsoft.com/l/meetup-join/19%3ameeting"), null);
+  assert.equal(validateMeetingUrl("https://voovmeeting.com/dm/abc123"), null);
 });
 
 test("lookalike and insecure Jitsi URLs are rejected", () => {

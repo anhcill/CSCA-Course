@@ -39,9 +39,26 @@ const getJitsiHosts = () => {
   return new Set([DEFAULT_JITSI_HOST, ...configuredHosts]);
 };
 
-const isZoomHost = (hostname) => hostname === "zoom.us" || hostname.endsWith(".zoom.us");
+const isExactOrSubdomain = (hostname, domain) => hostname === domain || hostname.endsWith(`.${domain}`);
+
+const isZoomHost = (hostname) => isExactOrSubdomain(hostname, "zoom.us");
 const isJitsiHost = (hostname) => getJitsiHosts().has(hostname);
 const isGoogleCalendarHost = (hostname) => hostname === "calendar.app.google" || hostname === "calendar.google.com";
+const isTeamsHost = (hostname) => hostname === "teams.microsoft.com" || hostname === "teams.live.com";
+const isVoovHost = (hostname) => hostname === "meeting.tencent.com" || isExactOrSubdomain(hostname, "voovmeeting.com");
+const isWebexHost = (hostname) => isExactOrSubdomain(hostname, "webex.com");
+const isClassInHost = (hostname) => isExactOrSubdomain(hostname, "classin.com") || isExactOrSubdomain(hostname, "eeo.cn");
+
+const PROVIDER_DETECTORS = [
+  ["Google Meet", (hostname) => hostname === "meet.google.com"],
+  ["Google Calendar", isGoogleCalendarHost],
+  ["Zoom", isZoomHost],
+  ["Microsoft Teams", isTeamsHost],
+  ["VooV Meeting", isVoovHost],
+  ["Webex", isWebexHost],
+  ["ClassIn", isClassInHost],
+  ["Jitsi", isJitsiHost],
+];
 
 export const getMeetingProvider = (meetingUrl) => {
   if (!meetingUrl) return null;
@@ -51,26 +68,18 @@ export const getMeetingProvider = (meetingUrl) => {
   } catch {
     return null;
   }
-  if (hostname === "meet.google.com") return "Google Meet";
-  if (isGoogleCalendarHost(hostname)) return "Google Calendar";
-  if (isZoomHost(hostname)) return "Zoom";
-  if (isJitsiHost(hostname)) return "Jitsi";
-  return null;
+  const match = PROVIDER_DETECTORS.find(([, check]) => check(hostname));
+  return match ? match[0] : null;
 };
 
 export const validateMeetingUrl = (meetingUrl) => {
   if (meetingUrl === undefined || meetingUrl === null || meetingUrl === "") return null;
-  if (typeof meetingUrl !== "string" || meetingUrl.length > 500) return "meetUrl không hợp lệ";
+  if (typeof meetingUrl !== "string" || meetingUrl.length > 1000) return "meetUrl không hợp lệ";
 
   try {
     const parsed = new URL(meetingUrl);
-    const hostname = parsed.hostname.toLowerCase();
-    const isGoogleMeet = hostname === "meet.google.com";
-    const isGoogleCalendar = isGoogleCalendarHost(hostname);
-    const isZoom = isZoomHost(hostname);
-    const isJitsi = isJitsiHost(hostname);
-    if (parsed.protocol !== "https:" || (!isGoogleMeet && !isGoogleCalendar && !isZoom && !isJitsi)) {
-      return "meetUrl phải là đường dẫn HTTPS của Google Meet, Google Calendar, Zoom hoặc Jitsi";
+    if (parsed.protocol !== "https:" || !getMeetingProvider(meetingUrl)) {
+      return "meetUrl phải là đường dẫn HTTPS của Google Meet, Google Calendar, Zoom hoặc Jitsi (hoặc Teams, VooV, Webex, ClassIn)";
     }
   } catch {
     return "meetUrl không hợp lệ";
@@ -151,9 +160,7 @@ export const isSupportedMeetingHost = (meetingUrl) => {
   if (!meetingUrl) return false;
   try {
     const parsed = new URL(meetingUrl);
-    const hostname = parsed.hostname.toLowerCase();
-    return parsed.protocol === "https:"
-      && (hostname === "meet.google.com" || isGoogleCalendarHost(hostname) || isZoomHost(hostname) || isJitsiHost(hostname));
+    return parsed.protocol === "https:" && Boolean(getMeetingProvider(meetingUrl));
   } catch {
     return false;
   }
