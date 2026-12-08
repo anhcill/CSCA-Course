@@ -2,6 +2,12 @@ import { publishCalendarChange } from "../calendar/calendarSync.js";
 
 const API_BASE = "/api";
 
+// Avoid URLSearchParams.prototype.size (unsupported in Safari 15/16 -> evaluates to undefined and strips query strings).
+const toQuerySuffix = (params) => {
+  const serialized = params.toString();
+  return serialized ? `?${serialized}` : "";
+};
+
 export class LmsApiError extends Error {
   constructor(message, { status = 0, errorCode = "UNKNOWN_ERROR", details = null } = {}) {
     super(message);
@@ -109,7 +115,7 @@ const requestCalendarMutation = async (path, options, detail) => {
 export const fetchAttendanceReviewQueue = (filters) => request(`/attendance/amendments?${new URLSearchParams(filters)}`);
 export const fetchAdminAttendanceReport = (filters = {}) => {
   const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value));
-  return request(`/admin/attendance-report${query.size ? `?${query}` : ""}`);
+  return request(`/admin/attendance-report${toQuerySuffix(query)}`);
 };
 export const fetchFinalizedAttendanceSheets = (filters) => request(`/attendance/finalized-sheets?${new URLSearchParams(filters)}`);
 export const fetchFinalizedAttendanceSheet = (sessionId) => request(`/attendance/finalized-sheets/${encodeURIComponent(sessionId)}`);
@@ -122,7 +128,7 @@ export const fetchGradebook = (classId, sessionId) => request(`/reports/gradeboo
 export const reportGradebookToAdmin = (classId, notes = "") => request("/reports/gradebook/report-to-admin", { method: "POST", body: JSON.stringify({ classId, notes }) });
 export const fetchAdminGradebookSummary = (filters = {}) => {
   const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value !== undefined && value !== null && value !== ""));
-  return request(`/admin/gradebook/summary${query.size ? `?${query.toString()}` : ""}`);
+  return request(`/admin/gradebook/summary${toQuerySuffix(query)}`);
 };
 export const adminGradebookExportUrl = ({ format = "xlsx", classId = null, from = null, to = null } = {}) => {
   const params = new URLSearchParams();
@@ -164,13 +170,13 @@ export const fetchClassroomDetail = async (courseIdOrSlug) => (
 export const fetchCourseWorkspace = async (courseId, { classId } = {}) => {
   const params = new URLSearchParams();
   if (classId) params.set("classId", classId);
-  return request(`/courses/${encodeURIComponent(courseId)}/workspace${params.size ? `?${params.toString()}` : ""}`);
+  return request(`/courses/${encodeURIComponent(courseId)}/workspace${toQuerySuffix(params)}`);
 };
 
 export const fetchVideoCourseWorkspace = async (offeringId, { unitId } = {}) => {
   const params = new URLSearchParams();
   if (unitId) params.set("unitId", unitId);
-  return request(`/video-courses/${encodeURIComponent(offeringId)}/workspace${params.size ? `?${params.toString()}` : ""}`);
+  return request(`/video-courses/${encodeURIComponent(offeringId)}/workspace${toQuerySuffix(params)}`);
 };
 
 export const fetchVideoCourseCatalog = async ({ signal } = {}) => {
@@ -406,7 +412,7 @@ export const fetchMyLiveSchedule = async ({ courseId, classId, from, to } = {}) 
   if (classId) params.set("classId", classId);
   if (from) params.set("from", from);
   if (to) params.set("to", to);
-  return request(`/live-classes/my-schedule${params.size ? `?${params.toString()}` : ""}`, {
+  return request(`/live-classes/my-schedule${toQuerySuffix(params)}`, {
     cache: "no-store",
     headers: { "Cache-Control": "no-cache" },
   });
@@ -596,7 +602,7 @@ export const fetchAssignments = async ({ courseId, classId, sessionId } = {}) =>
   if (courseId) params.set("courseId", courseId);
   if (classId) params.set("classId", classId);
   if (sessionId) params.set("sessionId", sessionId);
-  return request(`/assignments${params.size ? `?${params.toString()}` : ""}`, {
+  return request(`/assignments${toQuerySuffix(params)}`, {
     cache: "no-store",
     headers: { "Cache-Control": "no-cache" },
   });
@@ -667,7 +673,7 @@ export const fetchSubmissions = async (assignmentId = "all", { classId, sessionI
   if (sessionId) params.set("sessionId", sessionId);
   if (videoCourseProfileId) params.set("videoCourseProfileId", videoCourseProfileId);
   if (deliveryScope) params.set("deliveryScope", deliveryScope);
-  const suffix = params.size > 0 ? `?${params.toString()}` : "";
+  const suffix = toQuerySuffix(params);
   return request(`/assignments/${encodeURIComponent(assignmentId)}/submissions${suffix}`);
 };
 
@@ -688,8 +694,11 @@ export const fetchStudentQuizStart = async (quizId, { attemptId, newAttempt = fa
   if (newAttempt) params.set("newAttempt", "1");
   if (videoCourseProfileId) params.set("videoCourseProfileId", videoCourseProfileId);
   if (backUrl) params.set("backUrl", backUrl);
-  const query = params.size ? `?${params.toString()}` : "";
-  return request(`/assignments/quizzes/${encodeURIComponent(quizId)}/start${query}`);
+  const query = toQuerySuffix(params);
+  return request(`/assignments/quizzes/${encodeURIComponent(quizId)}/start${query}`, {
+    cache: "no-store",
+    headers: { "Cache-Control": "no-cache" },
+  });
 };
 
 export const saveQuizAttemptAnswer = async (attemptId, payload) => request(
@@ -1113,7 +1122,7 @@ export const fetchTeacherFiles = async ({ courseId, classId, sessionId, date, se
   if (sessionId) params.set("sessionId", sessionId);
   if (date) params.set("date", date);
   if (search) params.set("search", search);
-  return request(`/teacher/files${params.size ? `?${params.toString()}` : ""}`);
+  return request(`/teacher/files${toQuerySuffix(params)}`);
 };
 
 export const fetchTeacherClassesLookup = async () => request("/teacher/classes-lookup");
@@ -1122,7 +1131,7 @@ export const fetchStudentClassesLookup = async () => request("/student/classes-l
 export const fetchClassFiles = async (classId, { sessionId } = {}) => {
   const params = new URLSearchParams();
   if (sessionId) params.set("sessionId", sessionId);
-  return request(`/teacher/classes/${encodeURIComponent(classId)}/files${params.size ? `?${params.toString()}` : ""}`);
+  return request(`/teacher/classes/${encodeURIComponent(classId)}/files${toQuerySuffix(params)}`);
 };
 
 export const fetchReusableTeacherFiles = async ({ classId, sessionId, search } = {}) => {
@@ -1153,14 +1162,14 @@ export const fetchStudentFiles = async ({ courseId, classId, sessionId, date, se
   if (sessionId) params.set("sessionId", sessionId);
   if (date) params.set("date", date);
   if (search) params.set("search", search);
-  return request(`/student/files${params.size ? `?${params.toString()}` : ""}`);
+  return request(`/student/files${toQuerySuffix(params)}`);
 };
 
 // Class recordings are stored on Google Drive; LMS only manages metadata and access.
 export const fetchStudentRecordings = ({ classId } = {}) => {
   const params = new URLSearchParams();
   if (classId) params.set("classId", classId);
-  return request(`/recordings/mine${params.size ? `?${params.toString()}` : ""}`);
+  return request(`/recordings/mine${toQuerySuffix(params)}`);
 };
 
 export const fetchAdminRecordingCatalog = () => request("/recordings/admin/catalog");
@@ -1506,7 +1515,7 @@ export const fetchVocabularySessions = ({ courseId, classId, status = "all" } = 
   if (courseId) params.set("courseId", courseId);
   if (classId) params.set("classId", classId);
   if (status && status !== "all") params.set("status", status);
-  return request(`/lms/vocabulary/sessions${params.size ? `?${params.toString()}` : ""}`, {
+  return request(`/lms/vocabulary/sessions${toQuerySuffix(params)}`, {
     cache: "no-store",
     headers: { "Cache-Control": "no-cache" },
   });
@@ -1936,7 +1945,7 @@ export const fetchAdminVideoCourseStudents = async (courseId, profileId = null) 
   const params = new URLSearchParams();
   if (profileId) params.set("profileId", String(profileId));
   return request(
-    `/video-courses/admin/courses/${encodeURIComponent(courseId)}/students${params.size ? `?${params.toString()}` : ""}`,
+    `/video-courses/admin/courses/${encodeURIComponent(courseId)}/students${toQuerySuffix(params)}`,
   );
 };
 

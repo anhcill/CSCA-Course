@@ -1,11 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createAssignment, submitAssignment, gradeSubmission, gradebookExportUrl } from "../../frontend/src/features/api/lmsClient.js";
+import {
+  createAssignment,
+  fetchStudentQuizStart,
+  submitAssignment,
+  gradeSubmission,
+  gradebookExportUrl,
+} from "../../frontend/src/features/api/lmsClient.js";
 
 const captureRequest = (t) => {
   const calls = [];
   t.mock.method(globalThis, "fetch", async (url, options) => {
-    calls.push({ url, ...options, body: JSON.parse(options.body) });
+    calls.push({ url, ...options, body: options?.body ? JSON.parse(options.body) : null });
     return new Response(JSON.stringify({ success: true, data: {} }), { status: 200 });
   });
   return calls;
@@ -38,4 +44,24 @@ test("grading preserves revision, annotation and reason; exports preserve sessio
   const url = new URL(gradebookExportUrl({ classId: 1, courseId: 2, sessionId: 3, format: "csv" }), "https://example.test");
   assert.equal(url.searchParams.get("sessionId"), "3");
   assert.equal(url.searchParams.get("format"), "csv");
+});
+
+test("fetchStudentQuizStart preserves newAttempt=1 even on Safari 15/16 without URLSearchParams.prototype.size", async (t) => {
+  const calls = captureRequest(t);
+  const originalDescriptor = Object.getOwnPropertyDescriptor(URLSearchParams.prototype, "size");
+  Object.defineProperty(URLSearchParams.prototype, "size", {
+    configurable: true,
+    get() {
+      return undefined;
+    },
+  });
+  t.after(() => {
+    if (originalDescriptor) {
+      Object.defineProperty(URLSearchParams.prototype, "size", originalDescriptor);
+    }
+  });
+
+  await fetchStudentQuizStart(46, { newAttempt: true });
+  assert.equal(calls[0].url, "/api/assignments/quizzes/46/start?newAttempt=1");
+  assert.equal(calls[0].cache, "no-store");
 });
