@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Calendar, Clock, History, Layers, List, RefreshCw } from "lucide-react";
+import { Calendar, Clock, History, RefreshCw } from "lucide-react";
 import toast from "react-hot-toast";
 import {
   fetchAdminCalendar,
@@ -98,7 +98,8 @@ const createDefaultFilters = (tab) => ({
 
 export default function AdminCalendarPage() {
   const [activeTab, setActiveTab] = useState("upcoming");
-  const [groupByClass, setGroupByClass] = useState(false);
+  const [selectedSubjectKey, setSelectedSubjectKey] = useState("");
+  const [selectedClassBySubject, setSelectedClassBySubject] = useState({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [data, setData] = useState({ sessions: [], conflicts: [], classes: [], teachers: [], summary: {} });
@@ -202,6 +203,42 @@ export default function AdminCalendarPage() {
     [visibleSessions],
   );
 
+  const activeSubject = useMemo(() => {
+    if (subjectGroups.length === 0) return null;
+    if (filters.classId) {
+      const matchedByClass = subjectGroups.find((group) =>
+        group.classes.some((cls) => String(cls.id) === String(filters.classId)),
+      );
+      if (matchedByClass) return matchedByClass;
+    }
+    return subjectGroups.find((group) => group.key === selectedSubjectKey) || subjectGroups[0];
+  }, [subjectGroups, selectedSubjectKey, filters.classId]);
+
+  const activeClassId = useMemo(() => {
+    if (!activeSubject || activeSubject.classes.length === 0) return "";
+    if (filters.classId) {
+      const filteredCls = activeSubject.classes.find((cls) => String(cls.id) === String(filters.classId));
+      if (filteredCls) return String(filteredCls.id);
+    }
+    const remembered = selectedClassBySubject[activeSubject.key];
+    if (remembered && activeSubject.classes.some((cls) => String(cls.id) === String(remembered))) {
+      return String(remembered);
+    }
+    return String(activeSubject.classes[0].id);
+  }, [activeSubject, filters.classId, selectedClassBySubject]);
+
+  const handleSelectSubject = (subjectKey) => {
+    setSelectedSubjectKey(subjectKey);
+  };
+
+  const handleSelectClassForActiveSubject = (classId) => {
+    if (!activeSubject) return;
+    setSelectedClassBySubject((prev) => ({
+      ...prev,
+      [activeSubject.key]: String(classId),
+    }));
+  };
+
   const linkStats = useMemo(() => {
     const activeRows = visibleSessions.filter((s) => s.status !== "cancelled");
     const custom = activeRows.filter((s) => s.meeting_url && s.meeting_provider !== "Jitsi").length;
@@ -253,13 +290,6 @@ export default function AdminCalendarPage() {
     });
   };
 
-  const scrollToSubject = (subjectKey) => {
-    const element = document.getElementById(`subject-section-${subjectKey}`);
-    if (element) {
-      element.scrollIntoView({ behavior: "smooth", block: "start" });
-    }
-  };
-
   return (
     <div className="min-w-0 space-y-5 text-slate-900 dark:text-slate-100">
       {/* Header */}
@@ -274,20 +304,6 @@ export default function AdminCalendarPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setGroupByClass((prev) => !prev)}
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition ${
-              groupByClass
-                ? "border-blue-500 bg-blue-50 text-blue-700 dark:border-sky-500 dark:bg-blue-950/60 dark:text-sky-300"
-                : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
-            }`}
-            title="Chuyển đổi cách hiển thị trong từng môn học"
-          >
-            {groupByClass ? <Layers className="h-3.5 w-3.5" /> : <List className="h-3.5 w-3.5" />}
-            <span>{groupByClass ? "Đang tách theo từng lớp" : "Xem theo lịch từng môn"}</span>
-          </button>
-
           <button
             type="button"
             onClick={loadCalendar}
@@ -416,33 +432,62 @@ export default function AdminCalendarPage() {
         hasActiveFilters={hasActiveFilters}
       />
 
-      {/* Quick Subject Jump Bar (all subjects remain visible simultaneously below) */}
-      {!loading && !error && subjectGroups.length > 1 && (
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-            Nhảy nhanh tới môn:
-          </span>
-          {subjectGroups.map((group) => (
-            <button
-              key={group.key}
-              type="button"
-              onClick={() => scrollToSubject(group.key)}
-              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold transition hover:opacity-85 ${group.theme.pill}`}
-            >
-              <span className={`h-2 w-2 rounded-full ${group.theme.dot}`} />
-              <span>{group.label}</span>
-              <span className="opacity-75">({group.stats.total})</span>
-            </button>
-          ))}
+      {/* Subject Tab Bar (1 tab per subject — click to switch instead of stacking endlessly) */}
+      {!loading && !error && subjectGroups.length > 0 && (
+        <div className="rounded-2xl border border-slate-200/90 bg-white p-2.5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+          <div className="mb-2 flex items-center justify-between gap-2 px-1">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Chọn môn học ({subjectGroups.length} môn)
+            </span>
+            <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500">
+              Mỗi môn hiển thị trong 1 tab riêng, tách rõ theo từng lớp
+            </span>
+          </div>
+          <div
+            role="tablist"
+            aria-label="Danh sách môn học"
+            className="flex flex-wrap items-center gap-2"
+          >
+            {subjectGroups.map((group) => {
+              const isSelected = activeSubject?.key === group.key;
+              const SubjectIcon = group.theme.Icon;
+              return (
+                <button
+                  key={group.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={isSelected}
+                  onClick={() => handleSelectSubject(group.key)}
+                  className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-bold transition ${
+                    isSelected
+                      ? group.theme.tabActive
+                      : "border-slate-200 bg-slate-50/70 text-slate-700 hover:border-slate-300 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-300 dark:hover:border-slate-700 dark:hover:bg-slate-800"
+                  }`}
+                >
+                  <SubjectIcon className="h-3.5 w-3.5 shrink-0" />
+                  <span>{group.label}</span>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
+                      isSelected
+                        ? "bg-white/20 text-white"
+                        : "bg-slate-200/80 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                    }`}
+                  >
+                    {group.classes.length} lớp · {group.stats.total} buổi
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
 
-      {/* Main Content: Separate Sections per Subject */}
+      {/* Main Content: Active Subject Tab with Per-Class Sub-Tabs */}
       {loading ? (
         <LoadingState message="Đang tải lịch học theo từng môn..." count={4} />
       ) : error ? (
         <ErrorState title="Lỗi tải lịch" message={error} onRetry={loadCalendar} />
-      ) : subjectGroups.length === 0 ? (
+      ) : !activeSubject ? (
         <EmptyState
           icon={Calendar}
           title={activeTab === "upcoming" ? "Không có buổi học nào từ hôm nay đến cuối" : "Không có buổi học đã qua phù hợp"}
@@ -455,20 +500,17 @@ export default function AdminCalendarPage() {
           }
         />
       ) : (
-        <div className="space-y-6">
-          {subjectGroups.map((group) => (
-            <AdminCalendarSubjectSection
-              key={group.key}
-              group={group}
-              activeTab={activeTab}
-              groupByClass={groupByClass}
-              onOpenHistory={(sess) => setSelectedSessionForHistory(sess)}
-              onReschedule={setSelectedSessionForEdit}
-              onConfigureMeetingLink={openSessionMeetingModal}
-              onConfigureClassMeetingLink={openClassMeetingModal}
-            />
-          ))}
-        </div>
+        <AdminCalendarSubjectSection
+          key={activeSubject.key}
+          group={activeSubject}
+          activeTab={activeTab}
+          selectedClassId={activeClassId}
+          onSelectClass={handleSelectClassForActiveSubject}
+          onOpenHistory={(sess) => setSelectedSessionForHistory(sess)}
+          onReschedule={setSelectedSessionForEdit}
+          onConfigureMeetingLink={openSessionMeetingModal}
+          onConfigureClassMeetingLink={openClassMeetingModal}
+        />
       )}
 
       {/* Session History Modal */}

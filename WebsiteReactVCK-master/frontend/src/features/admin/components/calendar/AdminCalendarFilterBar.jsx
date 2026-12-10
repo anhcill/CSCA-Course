@@ -15,9 +15,9 @@ export default function AdminCalendarFilterBar({
 }) {
   const classGroups = classes.reduce((acc, cls) => {
     const subject = resolveSessionSubject({
-      liveClassTitle: cls.title,
-      courseTitle: cls.course_title,
-      courseCategory: cls.course_category,
+      live_class_title: cls.title,
+      course_title: cls.course_title,
+      course_category: cls.course_category,
       subject_key: cls.subject_key,
       subject_label: cls.subject_label,
       subject_order: cls.subject_order,
