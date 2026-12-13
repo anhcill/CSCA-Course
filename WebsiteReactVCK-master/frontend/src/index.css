@@ -22,10 +22,10 @@ body {
 
 html.dark {
   color-scheme: dark;
-  background: #020617 !important;
+  background: #070b14 !important;
 }
 
-/* Assessments own the viewport; scenic page themes must not bleed through. */
+/* Assessments own the viewport; scenic page themes and doodles must not bleed through. */
 html.assessment-mode,
 html.assessment-mode body {
   overflow: hidden;
@@ -51,7 +51,7 @@ html.assessment-mode.dark body {
 }
 
 /* ==========================================================================
-   MOLY COURSE - UNIFIED EDTECH GLOBAL CANVAS (CLEAN SLATE LIGHT & DARK)
+   MOLY COURSE - UNIFIED EDTECH GLOBAL CANVAS + TELEGRAM DOODLE DARK BACKDROP
    ========================================================================== */
 
 body {
@@ -64,9 +64,71 @@ body {
 
 html.dark body,
 .dark body {
-  background-color: #020617 !important;
+  background-color: #070b14 !important;
   background-image: none !important;
   color: #f8fafc !important;
+}
+
+/* Global Telegram-style dark mode 33-icon study doodle backdrop (synced with MOLI Studio) */
+.moli-dark-doodle-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  display: none;
+  contain: strict;
+  transform: translateZ(0);
+  backface-visibility: hidden;
+}
+
+html.dark:not(.assessment-mode) .moli-dark-doodle-backdrop {
+  display: block;
+}
+
+html.assessment-mode .moli-dark-doodle-backdrop {
+  display: none !important;
+}
+
+.moli-dark-doodle-backdrop::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateZ(0);
+  backface-visibility: hidden;
+  background:
+    radial-gradient(ellipse 70% 50% at 18% 0%, rgba(124, 58, 237, 0.2) 0%, rgba(56, 189, 248, 0.06) 40%, rgba(7, 11, 20, 0) 74%),
+    radial-gradient(ellipse 58% 44% at 86% 10%, rgba(99, 102, 241, 0.15) 0%, rgba(7, 11, 20, 0) 70%);
+}
+
+.moli-dark-doodle-backdrop::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateZ(0);
+  backface-visibility: hidden;
+  background: radial-gradient(
+    ellipse 90% 72% at 50% 18%,
+    rgba(221, 214, 254, 0.24) 0%,
+    rgba(165, 180, 252, 0.16) 52%,
+    rgba(148, 163, 184, 0.11) 100%
+  );
+  -webkit-mask-image: url("/images/telegram-study-doodle.svg");
+  mask-image: url("/images/telegram-study-doodle.svg");
+  -webkit-mask-repeat: repeat;
+  mask-repeat: repeat;
+  -webkit-mask-size: 460px 460px;
+  mask-size: 460px 460px;
+}
+
+/* Reveal the global dark doodle canvas behind outer page shells while keeping inner cards opaque */
+html.dark:not(.assessment-mode) .moli-doodle-main > .min-h-screen,
+html.dark:not(.assessment-mode) .moli-doodle-main > div > .min-h-screen,
+html.dark:not(.assessment-mode) .student-lms > main > .min-h-screen,
+html.dark:not(.assessment-mode) .teacher-lms > main > .min-h-screen,
+html.dark:not(.assessment-mode) .admin-doodle-shell > main > .min-h-screen {
+  background-color: transparent !important;
+  background-image: none !important;
 }
 
 button,
@@ -194,11 +256,11 @@ a {
 }
 
 .dark .feedback-marquee-mask::before {
-  background: linear-gradient(to bottom, #020617, transparent);
+  background: linear-gradient(to bottom, #070b14, transparent);
 }
 
 .dark .feedback-marquee-mask::after {
-  background: linear-gradient(to top, #020617, transparent);
+  background: linear-gradient(to top, #070b14, transparent);
 }
 
 .feedback-marquee {
@@ -783,7 +845,7 @@ html:not(.dark):not(.assessment-mode) :is(.student-lms--dashboard, .teacher-lms-
    ========================================================================== */
 .dark .student-lms,
 .dark .student-lms [class~="bg-[#f6f9fd]"] {
-  background-color: #0b1220;
+  background-color: transparent;
 }
 
 /* Thẻ nền trắng/kính mờ -> #0f172a (không ghi đè dark:bg-* và không làm tối nút gạt switch) */

@@ -1,0 +1,228 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="520" height="520" viewBox="0 0 520 520" fill="none" stroke="#ffffff" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+  <!-- Row 1 -->
+  <!-- 1. Open Book -->
+  <g transform="translate(22 18) rotate(-14)">
+    <path d="M4 8c5-2 11-2 16 1v21c-5-3-11-3-16-1V8Z"/>
+    <path d="M36 8c-5-2-11-2-16 1v21c5-3 11-3 16-1V8Z"/>
+    <path d="M9 14h6M9 19h5M25 14h6M26 19h5"/>
+  </g>
+  <!-- 2. Paper Plane (Telegram vibe) -->
+  <g transform="translate(116 26) rotate(12)">
+    <path d="M3 16L31 5l-5 25-9-7-5 5v-8l13-10-16 8-6-2Z"/>
+  </g>
+  <!-- 3. Headphones -->
+  <g transform="translate(208 18) rotate(-8)">
+    <path d="M6 24v-4a14 14 0 0 1 28 0v4"/>
+    <rect x="4" y="21" width="6" height="12" rx="3"/>
+    <rect x="30" y="21" width="6" height="12" rx="3"/>
+  </g>
+  <!-- 4. Calculator -->
+  <g transform="translate(306 20) rotate(11)">
+    <rect x="6" y="4" width="22" height="28" rx="4"/>
+    <rect x="10" y="8" width="14" height="6" rx="1.5"/>
+    <path d="M11 19h2M16 19h2M21 19h2M11 24h2M16 24h2M21 24h2M11 28h7M21 28h2"/>
+  </g>
+  <!-- 5. Rocket -->
+  <g transform="translate(402 18) rotate(24)">
+    <path d="M18 3c7 5 10 14 8 24l-8 4-8-4C8 17 11 8 18 3Z"/>
+    <circle cx="18" cy="15" r="3"/>
+    <path d="M10 21l-5 5 5 1M26 21l5 5-5 1"/>
+    <path d="M15 32l3 6 3-6"/>
+  </g>
+  <!-- 6. Crescent Moon -->
+  <g transform="translate(476 28) rotate(-18)">
+    <path d="M22 6a12 12 0 1 0 9 19 10 10 0 0 1-9-19Z"/>
+  </g>
+
+  <!-- Row 2 -->
+  <!-- 7. Magnet (Physics) -->
+  <g transform="translate(66 102) rotate(-22)">
+    <path d="M8 6v14a10 10 0 0 0 20 0V6h-6v14a4 4 0 0 1-8 0V6H8Z"/>
+    <path d="M8 12h6M22 12h6"/>
+  </g>
+  <!-- 8. Atom -->
+  <g transform="translate(158 100) rotate(14)">
+    <ellipse cx="18" cy="18" rx="16" ry="6.5" transform="rotate(30 18 18)"/>
+    <ellipse cx="18" cy="18" rx="16" ry="6.5" transform="rotate(-30 18 18)"/>
+    <ellipse cx="18" cy="18" rx="16" ry="6.5" transform="rotate(90 18 18)"/>
+    <circle cx="18" cy="18" r="2.2" fill="#ffffff"/>
+  </g>
+  <!-- 9. Graduation Cap -->
+  <g transform="translate(256 96) rotate(-10)">
+    <path d="M2 14L20 6l18 8-18 8-18-8Z"/>
+    <path d="M9 18v8c0 3 5 5 11 5s11-2 11-5v-8"/>
+    <path d="M35 16v10"/>
+    <circle cx="35" cy="27.5" r="1.6"/>
+  </g>
+  <!-- 10. Glasses -->
+  <g transform="translate(352 108) rotate(8)">
+    <circle cx="10" cy="16" r="6.5"/>
+    <circle cx="28" cy="16" r="6.5"/>
+    <path d="M16.5 16h5M3.5 15l-2-4M34.5 15l2-4"/>
+  </g>
+  <!-- 11. Chemistry Flask -->
+  <g transform="translate(442 100) rotate(-14)">
+    <path d="M13 4h10M15 4v10l-8 14a3 3 0 0 0 2.6 4.5h16.8A3 3 0 0 0 29 28l-8-14V4"/>
+    <path d="M11 23h14"/>
+    <circle cx="16" cy="27.5" r="1.3"/>
+    <circle cx="21" cy="26" r="1.1"/>
+  </g>
+
+  <!-- Row 3 -->
+  <!-- 12. Lightbulb -->
+  <g transform="translate(18 188) rotate(14)">
+    <path d="M12 24c0-3-4-5-4-10a10 10 0 1 1 20 0c0 5-4 7-4 10"/>
+    <path d="M13 28h10M14.5 32h7"/>
+    <path d="M18 1v2M5 6l1.5 1.5M31 6l-1.5 1.5"/>
+  </g>
+  <!-- 13. Sigma Math Symbol -->
+  <g transform="translate(108 190) rotate(-12)">
+    <path d="M24 6H7l11 12L7 30h17"/>
+    <path d="M24 6v4M24 26v4"/>
+  </g>
+  <!-- 14. Cloud -->
+  <g transform="translate(196 188) rotate(-6)">
+    <path d="M11 27h19a7 7 0 0 0 1-13.9A9.5 9.5 0 0 0 12.5 11 6.5 6.5 0 0 0 11 27Z"/>
+  </g>
+  <!-- 15. Coffee Cup -->
+  <g transform="translate(296 184) rotate(10)">
+    <path d="M6 14h20v11a8 8 0 0 1-8 8h-4a8 8 0 0 1-8-8V14Z"/>
+    <path d="M26 16h3.5a4 4 0 0 1 0 8H26"/>
+    <path d="M12 9c0-2 2-2 2-4M19 9c0-2 2-2 2-4"/>
+  </g>
+  <!-- 16. Compass -->
+  <g transform="translate(394 188) rotate(-15)">
+    <circle cx="18" cy="18" r="13"/>
+    <path d="M23 13l-3 7-7 3 3-7 7-3Z"/>
+    <circle cx="18" cy="18" r="1.2" fill="#ffffff"/>
+  </g>
+  <!-- 17. Sprout -->
+  <g transform="translate(474 190) rotate(10)">
+    <path d="M12 28V14"/>
+    <path d="M12 18c-7 0-10-4.5-10-10 5.5 0 10 3.5 10 10Z"/>
+    <path d="M12 15c6 0 9-3.5 9-9-5 0-9 3-9 9Z"/>
+  </g>
+
+  <!-- Row 4 -->
+  <!-- 18. Set Square / Geometry Ruler -->
+  <g transform="translate(62 272) rotate(16)">
+    <path d="M6 30V6l24 24H6Z"/>
+    <path d="M11 25v-9l9 9h-9Z"/>
+    <path d="M6 12h3M6 18h3M6 24h3"/>
+  </g>
+  <!-- 19. Pencil -->
+  <g transform="translate(154 274) rotate(-26)">
+    <path d="M5 25l3-10L23 0l7 7-15 15-10 3Z"/>
+    <path d="M19 4l7 7M8 15l7 7"/>
+  </g>
+  <!-- 20. Globe -->
+  <g transform="translate(248 268) rotate(8)">
+    <circle cx="18" cy="18" r="14"/>
+    <ellipse cx="18" cy="18" rx="6.5" ry="14"/>
+    <path d="M5 13h26M5 23h26"/>
+  </g>
+  <!-- 21. Bar Chart -->
+  <g transform="translate(346 270) rotate(-8)">
+    <path d="M5 28h26"/>
+    <rect x="8" y="18" width="5" height="10" rx="1"/>
+    <rect x="16" y="12" width="5" height="16" rx="1"/>
+    <rect x="24" y="6" width="5" height="22" rx="1"/>
+  </g>
+  <!-- 22. Music Note -->
+  <g transform="translate(436 266) rotate(14)">
+    <path d="M13 25V8l15-3v17"/>
+    <circle cx="9.5" cy="25.5" r="3.5"/>
+    <circle cx="24.5" cy="22.5" r="3.5"/>
+  </g>
+
+  <!-- Row 5 -->
+  <!-- 23. Bell -->
+  <g transform="translate(20 356) rotate(-14)">
+    <path d="M18 6a8 8 0 0 0-8 8v7l-3 4h22l-3-4v-7a8 8 0 0 0-8-8Z"/>
+    <path d="M15 28a3 3 0 0 0 6 0"/>
+  </g>
+  <!-- 24. Diamond / Gem -->
+  <g transform="translate(112 356) rotate(10)">
+    <path d="M9 8h16l6 8-14 16L3 16l6-8Z"/>
+    <path d="M3 16h28M9 8l3 8 5 16 5-16 3-8"/>
+  </g>
+  <!-- 25. Backpack -->
+  <g transform="translate(204 354) rotate(-8)">
+    <path d="M13 8V6a4 4 0 0 1 8 0v2"/>
+    <rect x="7" y="8" width="20" height="24" rx="6"/>
+    <rect x="11" y="18" width="12" height="9" rx="2.5"/>
+    <path d="M11 14h12"/>
+  </g>
+  <!-- 26. Lightning Bolt -->
+  <g transform="translate(302 356) rotate(14)">
+    <path d="M19 4L8 19h9l-2 13 12-16h-9l1-12Z"/>
+  </g>
+  <!-- 27. Key -->
+  <g transform="translate(390 356) rotate(-20)">
+    <circle cx="11" cy="18" r="6"/>
+    <path d="M17 18h15M26 18v5M30 18v4"/>
+  </g>
+  <!-- 28. Heart -->
+  <g transform="translate(472 362) rotate(12)">
+    <path d="M16 27s-11-7-11-14a6 6 0 0 1 11-3.3A6 6 0 0 1 27 13c0 7-11 14-11 14Z"/>
+  </g>
+
+  <!-- Row 6 -->
+  <!-- 29. Trophy -->
+  <g transform="translate(64 438) rotate(-8)">
+    <path d="M10 6h16v8a8 8 0 0 1-16 0V6Z"/>
+    <path d="M10 9H5a3 3 0 0 0 0 6h5M26 9h5a3 3 0 0 1 0 6h-5"/>
+    <path d="M18 22v6M12 28h12"/>
+  </g>
+  <!-- 30. Math Pi -->
+  <g transform="translate(162 444) rotate(12)">
+    <path d="M4 9h22M10 9v16M20 9v13c0 2 1.2 3 3 3"/>
+  </g>
+  <!-- 31. Stopwatch -->
+  <g transform="translate(254 438) rotate(-14)">
+    <circle cx="18" cy="20" r="12"/>
+    <path d="M15 4h6M18 4v4M27 11l2.5-2.5M18 20v-6M18 20l4 2.5"/>
+  </g>
+  <!-- 32. Square Root -->
+  <g transform="translate(352 444) rotate(8)">
+    <path d="M4 19l4 9 6-20h16"/>
+    <path d="M18 16l7 8M25 16l-7 8"/>
+  </g>
+  <!-- 33. Star -->
+  <g transform="translate(442 438) rotate(16)">
+    <path d="M16 3l3.6 7.5 8.2 1.1-6 5.8 1.5 8.2L16 21.7l-7.3 3.9 1.5-8.2-6-5.8 8.2-1.1L16 3Z"/>
+  </g>
+
+  <!-- Sparkles & Tiny Accents filling negative space -->
+  <path d="M84 44l1.5 4.5 4.5 1.5-4.5 1.5-1.5 4.5-1.5-4.5-4.5-1.5 4.5-1.5 1.5-4.5Z"/>
+  <path d="M272 52l1.3 4 4 1.3-4 1.3-1.3 4-1.3-4-4-1.3 4-1.3 1.3-4Z"/>
+  <path d="M368 62l1.3 4 4 1.3-4 1.3-1.3 4-1.3-4-4-1.3 4-1.3 1.3-4Z"/>
+  <path d="M32 132l1.4 4.2 4.2 1.4-4.2 1.4-1.4 4.2-1.4-4.2-4.2-1.4 4.2-1.4 1.4-4.2Z"/>
+  <path d="M222 146l1.3 4 4 1.3-4 1.3-1.3 4-1.3-4-4-1.3 4-1.3 1.3-4Z"/>
+  <path d="M412 148l1.4 4.2 4.2 1.4-4.2 1.4-1.4 4.2-1.4-4.2-4.2-1.4 4.2-1.4 1.4-4.2Z"/>
+  <path d="M160 232l1.3 4 4 1.3-4 1.3-1.3 4-1.3-4-4-1.3 4-1.3 1.3-4Z"/>
+  <path d="M348 228l1.5 4.5 4.5 1.5-4.5 1.5-1.5 4.5-1.5-4.5-4.5-1.5 4.5-1.5 1.5-4.5Z"/>
+  <path d="M26 296l1.3 4 4 1.3-4 1.3-1.3 4-1.3-4-4-1.3 4-1.3 1.3-4Z"/>
+  <path d="M306 314l1.3 4 4 1.3-4 1.3-1.3 4-1.3-4-4-1.3 4-1.3 1.3-4Z"/>
+  <path d="M166 400l1.4 4.2 4.2 1.4-4.2 1.4-1.4 4.2-1.4-4.2-4.2-1.4 4.2-1.4 1.4-4.2Z"/>
+  <path d="M352 406l1.3 4 4 1.3-4 1.3-1.3 4-1.3-4-4-1.3 4-1.3 1.3-4Z"/>
+  <path d="M492 490l1.3 4 4 1.3-4 1.3-1.3 4-1.3-4-4-1.3 4-1.3 1.3-4Z"/>
+  <path d="M28 486l1.3 4 4 1.3-4 1.3-1.3 4-1.3-4-4-1.3 4-1.3 1.3-4Z"/>
+
+  <!-- Tiny Accent Circles -->
+  <circle cx="176" cy="48" r="2.2"/>
+  <circle cx="462" cy="76" r="2"/>
+  <circle cx="128" cy="148" r="2"/>
+  <circle cx="322" cy="142" r="2.2"/>
+  <circle cx="72" cy="236" r="2"/>
+  <circle cx="256" cy="232" r="2"/>
+  <circle cx="456" cy="232" r="2.2"/>
+  <circle cx="124" cy="316" r="2"/>
+  <circle cx="218" cy="322" r="2"/>
+  <circle cx="490" cy="318" r="2"/>
+  <circle cx="78" cy="402" r="2.2"/>
+  <circle cx="268" cy="406" r="2"/>
+  <circle cx="424" cy="414" r="2"/>
+  <circle cx="222" cy="494" r="2.2"/>
+  <circle cx="398" cy="496" r="2"/>
+</svg>

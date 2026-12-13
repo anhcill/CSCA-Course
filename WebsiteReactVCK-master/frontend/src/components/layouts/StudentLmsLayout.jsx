@@ -477,7 +477,7 @@ export default function StudentLmsLayout({ children }) {
       className={`student-lms min-h-screen overflow-x-clip transition-colors duration-200 ${
         !isDarkMode
           ? (hasScenicBackground ? "student-lms--dashboard bg-[#dff1ff] text-slate-900" : "bg-[#f6f9fd] text-slate-900")
-          : "bg-slate-950 text-slate-100"
+          : "bg-transparent text-slate-100"
       }`}
       style={hasScenicBackground && !isDarkMode ? {
         backgroundImage: `url('${currentWallpaper}')`,
@@ -492,7 +492,7 @@ export default function StudentLmsLayout({ children }) {
       } ${
         !isDarkMode
           ? (hasScenicBackground ? "bg-transparent" : "border-b border-slate-200/80 bg-white/95 shadow-sm backdrop-blur-xl")
-          : "border-b border-slate-800/80 bg-slate-900/95 shadow-sm backdrop-blur-xl text-white"
+          : "border-b border-slate-800/80 bg-slate-900/85 shadow-sm backdrop-blur-xl text-white"
       }`}>
         <div className="flex h-full items-center justify-between gap-3 px-3 sm:px-6 lg:px-8">
           <div className="flex min-w-0 items-center gap-2">

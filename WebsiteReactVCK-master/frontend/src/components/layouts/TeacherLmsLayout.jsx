@@ -494,7 +494,7 @@ export default function TeacherLmsLayout({ children }) {
   }, [isAdmin]);
   if (!isAuthorizedTeacher) {
     return (
-      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 p-6 flex items-center justify-center">
+      <div className="min-h-screen bg-slate-50 dark:bg-transparent p-6 flex items-center justify-center">
         <div className="max-w-md w-full">
           <PermissionDeniedState title="Quyền Giảng Viên Yêu Cầu" message="Chỉ tài khoản có vai trò Giảng Viên hoặc Quản Trị Viên mới có quyền truy cập." redirectPath="/lms/my-learning" />
         </div>
@@ -505,7 +505,7 @@ export default function TeacherLmsLayout({ children }) {
   return (
     <div
       className={`teacher-lms min-h-screen overflow-x-clip text-slate-900 transition-colors ${
-        !isDarkMode ? 'teacher-lms--dashboard bg-[#dff1ff]' : 'bg-slate-950 text-slate-100'
+        !isDarkMode ? 'teacher-lms--dashboard bg-[#dff1ff]' : 'bg-transparent text-slate-100'
       }`}
       style={!isDarkMode ? {
         backgroundImage: `url('${currentWallpaper}')`,
@@ -552,7 +552,7 @@ export default function TeacherLmsLayout({ children }) {
           isSidebarCollapsed ? 'left-0 lg:left-[98px]' : 'left-0 lg:left-[260px]'
         } ${
           isDarkMode
-            ? 'border-b border-slate-800/80 bg-slate-950/90 shadow-sm backdrop-blur-xl'
+            ? 'border-b border-slate-800/80 bg-slate-950/82 shadow-sm backdrop-blur-xl'
             : 'border-b border-white/60 bg-[#dff1ff]/80 backdrop-blur-xl'
         }`}>
           <div className="flex items-center gap-2">

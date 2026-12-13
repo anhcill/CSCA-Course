@@ -3,7 +3,7 @@ import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
-import react from '@vitejs/plugin-react';
+import react from '@vitejs/plugin-react-swc';
 import compression from 'vite-plugin-compression';
 import { VitePWA } from 'vite-plugin-pwa';
 
@@ -23,135 +23,188 @@ const resolveBackendProxyTarget = () => {
 };
 
 // https://vite.dev/config/
-export default defineConfig({
+export default defineConfig(({ command }) => {
+    const isBuild = command === 'build';
+
+    return {
     plugins: [
         react(),
-        compression(),
-        VitePWA({
-            // Activate new deployments on the next reload instead of leaving
-            // an invisible waiting service worker serving the previous UI.
-            registerType: 'autoUpdate',
-            injectRegister: 'script',
-            // Use public/site.webmanifest (linked once in index.html) as the single manifest source
-            manifest: false,
-            includeAssets: [
-                'favicon.ico',
-                'favicon.svg',
-                'apple-touch-icon.png',
-                'favicon-192x192.png',
-                'favicon-512x512.png',
-                'site.webmanifest',
-                'robots.txt'
-            ],
-            workbox: {
-                skipWaiting: true,
-                clientsClaim: true,
-                cleanupOutdatedCaches: true,
-                // Never precache index.html with a cache-only NavigationRoute.
-                // Serving a stale index.html after a deploy breaks lazy chunks across
-                // Student, Teacher, and Admin routes until the SW finishes updating.
-                globPatterns: [],
-                navigateFallback: null,
-                runtimeCaching: [
-                    {
-                        urlPattern: ({ request, url }) => (
-                            request.mode === 'navigate'
-                            && url.origin === self.location.origin
-                            && !url.pathname.startsWith('/api/')
-                            && !url.pathname.startsWith('/assets/')
-                            && !url.pathname.startsWith('/sso/')
-                        ),
-                        handler: 'NetworkFirst',
-                        options: {
-                            cacheName: 'app-shell-html-cache',
-                            networkTimeoutSeconds: 4,
-                            plugins: [
-                                {
-                                    cacheWillUpdate: async ({ response }) => {
-                                        if (!response || response.status !== 200) return null;
-                                        const contentType = response.headers.get('content-type') || '';
-                                        if (!contentType.includes('text/html')) return null;
-                                        return response;
+        ...(isBuild
+            ? [
+                compression(),
+                VitePWA({
+                    // Activate new deployments on the next reload instead of leaving
+                    // an invisible waiting service worker serving the previous UI.
+                    registerType: 'autoUpdate',
+                    injectRegister: 'script',
+                    // Use public/site.webmanifest (linked once in index.html) as the single manifest source
+                    manifest: false,
+                    includeAssets: [
+                        'favicon.ico',
+                        'favicon.svg',
+                        'apple-touch-icon.png',
+                        'favicon-192x192.png',
+                        'favicon-512x512.png',
+                        'site.webmanifest',
+                        'robots.txt'
+                    ],
+                    workbox: {
+                        skipWaiting: true,
+                        clientsClaim: true,
+                        cleanupOutdatedCaches: true,
+                        // Never precache index.html with a cache-only NavigationRoute.
+                        // Serving a stale index.html after a deploy breaks lazy chunks across
+                        // Student, Teacher, and Admin routes until the SW finishes updating.
+                        globPatterns: [],
+                        navigateFallback: null,
+                        runtimeCaching: [
+                            {
+                                urlPattern: ({ request, url }) => (
+                                    request.mode === 'navigate'
+                                    && url.origin === self.location.origin
+                                    && !url.pathname.startsWith('/api/')
+                                    && !url.pathname.startsWith('/assets/')
+                                    && !url.pathname.startsWith('/sso/')
+                                ),
+                                handler: 'NetworkFirst',
+                                options: {
+                                    cacheName: 'app-shell-html-cache',
+                                    networkTimeoutSeconds: 4,
+                                    plugins: [
+                                        {
+                                            cacheWillUpdate: async ({ response }) => {
+                                                if (!response || response.status !== 200) return null;
+                                                const contentType = response.headers.get('content-type') || '';
+                                                if (!contentType.includes('text/html')) return null;
+                                                return response;
+                                            }
+                                        }
+                                    ],
+                                    expiration: {
+                                        maxEntries: 20,
+                                        maxAgeSeconds: 24 * 60 * 60
+                                    },
+                                    cacheableResponse: {
+                                        statuses: [200]
                                     }
                                 }
-                            ],
-                            expiration: {
-                                maxEntries: 20,
-                                maxAgeSeconds: 24 * 60 * 60
                             },
-                            cacheableResponse: {
-                                statuses: [200]
-                            }
-                        }
-                    },
-                    {
-                        urlPattern: ({ url }) => url.origin === self.location.origin && url.pathname.startsWith('/assets/'),
-                        handler: 'CacheFirst',
-                        options: {
-                            cacheName: 'app-assets-cache',
-                            plugins: [
-                                {
-                                    cacheWillUpdate: async ({ response }) => {
-                                        if (!response || response.status !== 200) return null;
-                                        const contentType = response.headers.get('content-type') || '';
-                                        if (contentType.includes('text/html')) return null;
-                                        return response;
+                            {
+                                urlPattern: ({ url }) => url.origin === self.location.origin && url.pathname.startsWith('/assets/'),
+                                handler: 'CacheFirst',
+                                options: {
+                                    cacheName: 'app-assets-cache',
+                                    plugins: [
+                                        {
+                                            cacheWillUpdate: async ({ response }) => {
+                                                if (!response || response.status !== 200) return null;
+                                                const contentType = response.headers.get('content-type') || '';
+                                                if (contentType.includes('text/html')) return null;
+                                                return response;
+                                            }
+                                        }
+                                    ],
+                                    expiration: {
+                                        maxEntries: 300,
+                                        maxAgeSeconds: 30 * 24 * 60 * 60
+                                    },
+                                    cacheableResponse: {
+                                        statuses: [200]
                                     }
                                 }
-                            ],
-                            expiration: {
-                                maxEntries: 300,
-                                maxAgeSeconds: 30 * 24 * 60 * 60
                             },
-                            cacheableResponse: {
-                                statuses: [200]
-                            }
-                        }
-                    },
-                    {
-                        urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
-                        handler: 'CacheFirst',
-                        options: {
-                            cacheName: 'google-fonts-cache',
-                            expiration: {
-                                maxEntries: 10,
-                                maxAgeSeconds: 60 * 60 * 24 * 365
+                            {
+                                urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
+                                handler: 'CacheFirst',
+                                options: {
+                                    cacheName: 'google-fonts-cache',
+                                    expiration: {
+                                        maxEntries: 10,
+                                        maxAgeSeconds: 60 * 60 * 24 * 365
+                                    },
+                                    cacheableResponse: {
+                                        statuses: [0, 200]
+                                    }
+                                }
                             },
-                            cacheableResponse: {
-                                statuses: [0, 200]
-                            }
-                        }
-                    },
-                    {
-                        urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
-                        handler: 'CacheFirst',
-                        options: {
-                            cacheName: 'gstatic-fonts-cache',
-                            expiration: {
-                                maxEntries: 20,
-                                maxAgeSeconds: 60 * 60 * 24 * 365
+                            {
+                                urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
+                                handler: 'CacheFirst',
+                                options: {
+                                    cacheName: 'gstatic-fonts-cache',
+                                    expiration: {
+                                        maxEntries: 20,
+                                        maxAgeSeconds: 60 * 60 * 24 * 365
+                                    },
+                                    cacheableResponse: {
+                                        statuses: [0, 200]
+                                    }
+                                }
                             },
-                            cacheableResponse: {
-                                statuses: [0, 200]
+                            {
+                                urlPattern: /\.(?:png|jpg|jpeg|svg|gif|webp)$/,
+                                handler: 'StaleWhileRevalidate',
+                                options: {
+                                    cacheName: 'images-cache',
+                                    expiration: {
+                                        maxEntries: 80,
+                                        maxAgeSeconds: 30 * 24 * 60 * 60
+                                    }
+                                }
                             }
-                        }
-                    },
-                    {
-                        urlPattern: /\.(?:png|jpg|jpeg|svg|gif|webp)$/,
-                        handler: 'StaleWhileRevalidate',
-                        options: {
-                            cacheName: 'images-cache',
-                            expiration: {
-                                maxEntries: 80,
-                                maxAgeSeconds: 30 * 24 * 60 * 60
-                            }
-                        }
+                        ]
                     }
-                ]
-            }
-        })
+                }),
+            ]
+            : []),
     ],
+    css: {
+        devSourcemap: false,
+    },
+    optimizeDeps: {
+        include: [
+            'react',
+            'react-dom',
+            'react-router-dom',
+            'axios',
+            'framer-motion',
+            'lucide-react',
+            'react-icons/fa',
+            'react-icons/fa6',
+            'react-icons/fi',
+            'react-icons/hi2',
+            'react-icons/lu',
+            'react-icons/si',
+            'i18next',
+            'react-i18next',
+            'react-hot-toast',
+            'react-toastify',
+            'react-helmet-async',
+            'recharts',
+            'chart.js',
+            'react-chartjs-2',
+            'katex',
+            'marked',
+            'react-markdown',
+        ],
+        exclude: ['pdfjs-dist'],
+    },
     server: {
+        warmup: {
+            clientFiles: [
+                './src/main.jsx',
+                './src/App.jsx',
+                './src/index.css',
+            ],
+        },
+        watch: {
+            ignored: [
+                '**/dist/**',
+                '**/.git/**',
+                '**/backend/**',
+                '**/node_modules/course_react_website/**',
+            ],
+        },
         proxy: {
             '/api': {
                 target: resolveBackendProxyTarget(),
@@ -174,4 +227,5 @@ export default defineConfig({
             },
         },
     },
+    };
 });

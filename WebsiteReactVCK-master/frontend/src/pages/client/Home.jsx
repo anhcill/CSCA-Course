@@ -359,7 +359,7 @@ const TrustSection = () => {
   ];
 
   return (
-    <section id="du-hoc" className="scroll-mt-20 bg-white px-4 pb-20 pt-14 dark:bg-slate-950 sm:px-6 sm:pt-20 lg:px-8">
+    <section id="du-hoc" className="scroll-mt-20 bg-white px-4 pb-20 pt-14 dark:bg-transparent sm:px-6 sm:pt-20 lg:px-8">
       <div className="mx-auto max-w-7xl">
         <div className="text-center">
           <p className="text-xs font-bold uppercase tracking-[0.22em] text-blue-700 dark:text-blue-400">
@@ -428,7 +428,7 @@ const FeaturedCourses = () => {
   return (
     <section
       id="khoa-hoc"
-      className="scroll-mt-20 border-t border-slate-200/80 bg-slate-50 px-4 py-20 dark:border-slate-800/80 dark:bg-slate-900/50 sm:px-6 sm:py-24 lg:px-8"
+      className="scroll-mt-20 border-t border-slate-200/80 bg-slate-50 px-4 py-20 dark:border-slate-800/80 dark:bg-slate-900/35 sm:px-6 sm:py-24 lg:px-8"
     >
       <div className="mx-auto max-w-7xl">
         <div className="flex flex-col justify-between gap-6 md:flex-row md:items-end">
@@ -523,7 +523,7 @@ const PartnerStrip = () => {
   return (
     <section
       aria-labelledby="partner-title"
-      className="overflow-hidden border-y border-slate-200 bg-slate-50 py-14 dark:border-slate-800 dark:bg-slate-950"
+      className="overflow-hidden border-y border-slate-200 bg-slate-50 py-14 dark:border-slate-800 dark:bg-transparent"
     >
       <div className="mx-auto mb-8 max-w-7xl px-4 sm:px-6 lg:px-8">
         <p id="partner-title" className="text-center text-xs font-bold uppercase tracking-[0.22em] text-slate-500 dark:text-slate-400">
@@ -534,8 +534,8 @@ const PartnerStrip = () => {
       {/* Auto-scrolling marquee */}
       <div className="group relative w-full overflow-hidden">
         {/* Fade edges */}
-        <div className="pointer-events-none absolute bottom-0 left-0 top-0 z-10 w-16 bg-gradient-to-r from-slate-50 to-transparent dark:from-slate-950 sm:w-24" />
-        <div className="pointer-events-none absolute bottom-0 right-0 top-0 z-10 w-16 bg-gradient-to-l from-slate-50 to-transparent dark:from-slate-950 sm:w-24" />
+        <div className="pointer-events-none absolute bottom-0 left-0 top-0 z-10 w-16 bg-gradient-to-r from-slate-50 to-transparent dark:from-[#070b14] sm:w-24" />
+        <div className="pointer-events-none absolute bottom-0 right-0 top-0 z-10 w-16 bg-gradient-to-l from-slate-50 to-transparent dark:from-[#070b14] sm:w-24" />
 
         <motion.div
           className="flex w-max gap-4 sm:gap-6"
@@ -634,7 +634,7 @@ const seasonColors = {
 };
 
 const CampusGallery = () => (
-  <section className="bg-white px-4 py-20 dark:bg-slate-950 sm:px-6 sm:py-24 lg:px-8">
+  <section className="bg-white px-4 py-20 dark:bg-transparent sm:px-6 sm:py-24 lg:px-8">
     <div className="mx-auto max-w-7xl">
       {/* Header */}
       <div className="text-center">

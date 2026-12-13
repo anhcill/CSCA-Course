@@ -428,7 +428,7 @@ function AppContent() {
 
   if (isVideoCoursePage) {
     return (
-      <div className="min-h-screen bg-slate-50 dark:bg-slate-950">
+      <div className="moli-doodle-main min-h-screen bg-slate-50 dark:bg-transparent">
         <GlobalToaster />
         <AppRoutes pathname={pathname} />
         <PwaInstallPrompt />
@@ -481,10 +481,10 @@ function AppContent() {
   }
 
   return (
-    <div className="flex flex-col min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+    <div className="flex flex-col min-h-screen bg-slate-50 text-slate-900 dark:bg-transparent dark:text-slate-100">
       {!isAdminPage && <Navbar />}
       <GlobalToaster />
-      <main className={`flex-grow ${isAdminPage ? "" : "pt-16"}`}>
+      <main className={`moli-doodle-main flex-grow ${isAdminPage ? "" : "pt-16"}`}>
         <AppRoutes pathname={pathname} />
       </main>
       {!isAdminPage && <Footer />}
@@ -508,9 +508,12 @@ function App() {
     <ThemeProvider>
       <LoadingProvider>
         <PwaProvider>
-          <AppErrorBoundary fullScreen>
-            <AppContent />
-          </AppErrorBoundary>
+          <div className="moli-dark-doodle-backdrop" aria-hidden="true" />
+          <div className="relative z-[1] min-h-screen">
+            <AppErrorBoundary fullScreen>
+              <AppContent />
+            </AppErrorBoundary>
+          </div>
           <OfflineScreen />
         </PwaProvider>
       </LoadingProvider>

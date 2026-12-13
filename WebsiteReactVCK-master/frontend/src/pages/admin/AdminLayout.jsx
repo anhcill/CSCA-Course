@@ -65,7 +65,7 @@ const AdminLayout = () => {
   }, [location.pathname]);
 
   return (
-    <div className="min-h-screen overflow-x-clip bg-[radial-gradient(circle_at_top_right,rgba(186,224,252,0.75),transparent_38%),linear-gradient(180deg,#eaf6ff_0%,#f4faff_50%,#eaf5fd_100%)] text-slate-900 transition-colors duration-200 dark:bg-slate-950 dark:bg-none dark:text-slate-100">
+    <div className="admin-doodle-shell min-h-screen overflow-x-clip bg-[radial-gradient(circle_at_top_right,rgba(186,224,252,0.75),transparent_38%),linear-gradient(180deg,#eaf6ff_0%,#f4faff_50%,#eaf5fd_100%)] text-slate-900 transition-colors duration-200 dark:bg-transparent dark:bg-none dark:text-slate-100">
       <AdminNavbar collapsed={isSidebarCollapsed} />
 
       {/* Mobile backdrop overlay when drawer is open */}

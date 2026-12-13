@@ -53,7 +53,7 @@ export default function FAQSection() {
 
   return (
     <section
-      className="relative overflow-hidden border-t border-slate-200/80 bg-slate-50 py-16 transition-colors dark:border-slate-800/80 dark:bg-slate-950 sm:py-24"
+      className="relative overflow-hidden border-t border-slate-200/80 bg-slate-50 py-16 transition-colors dark:border-slate-800/80 dark:bg-transparent sm:py-24"
       id="faq"
     >
       <div className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">

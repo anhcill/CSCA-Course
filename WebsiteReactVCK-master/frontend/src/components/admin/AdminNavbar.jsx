@@ -215,7 +215,7 @@ const AdminNavbar = ({ collapsed = false }) => {
           collapsed ? 'left-0 lg:left-[98px]' : 'left-0 lg:left-[268px]'
         } ${
           isDarkMode
-            ? 'border-b border-slate-800/80 bg-slate-950/90 backdrop-blur-xl'
+            ? 'border-b border-slate-800/80 bg-slate-950/82 backdrop-blur-xl'
             : 'border-b border-white/70 bg-[#e6f4fd]/85 backdrop-blur-xl'
         }`}
       >

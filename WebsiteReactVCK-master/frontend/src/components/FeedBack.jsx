@@ -95,7 +95,7 @@ const FeedBack = () => {
 
   return (
     <section
-      className="overflow-hidden border-t border-slate-200/80 bg-slate-50 px-4 py-20 dark:border-slate-800/80 dark:bg-slate-950 sm:px-6 sm:py-24 lg:px-8"
+      className="overflow-hidden border-t border-slate-200/80 bg-slate-50 px-4 py-20 dark:border-slate-800/80 dark:bg-transparent sm:px-6 sm:py-24 lg:px-8"
       aria-labelledby="feedback-title"
     >
       <div className="mx-auto grid max-w-7xl items-center gap-12 md:grid-cols-[0.9fr_1.1fr]">
