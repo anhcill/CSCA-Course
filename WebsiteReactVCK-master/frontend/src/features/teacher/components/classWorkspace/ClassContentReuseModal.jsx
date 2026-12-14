@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import useSourceQuizRefresh from "../../hooks/useSourceQuizRefresh";
 import toast from "react-hot-toast";
 import {
   AlertTriangle,
@@ -80,6 +81,7 @@ export default function ClassContentReuseModal({
   // Step 3: Preview & Execute
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewData, setPreviewData] = useState(null);
+  useSourceQuizRefresh(classId, selectedSourceClassId, setBlueprint, setPreviewData, setStep);
   const [executing, setExecuting] = useState(false);
   const [executeResult, setExecuteResult] = useState(null);
 
@@ -1013,6 +1015,7 @@ export default function ClassContentReuseModal({
                                         </div>
                                       )}
                                       <SourceSessionResourcePicker
+                                        sourceClassId={selectedSourceClassId}
                                         sourceSession={srcObj}
                                         resources={s.resources}
                                         onChangeResources={(nextRes) => updateRowSourceResources(row.targetSessionId, s.sourceSessionId, nextRes)}

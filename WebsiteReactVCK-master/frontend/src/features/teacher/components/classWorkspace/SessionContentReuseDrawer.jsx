@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import useSourceQuizRefresh from "../../hooks/useSourceQuizRefresh";
 import toast from "react-hot-toast";
 import {
   CheckCircle2,
@@ -42,6 +43,7 @@ export default function SessionContentReuseDrawer({
 
   const [blueprintLoading, setBlueprintLoading] = useState(false);
   const [blueprint, setBlueprint] = useState(null);
+  useSourceQuizRefresh(classId, selectedSourceClassId, setBlueprint);
 
   // Selected 1..N source sessions & their granular resource configs
   const [selectedSources, setSelectedSources] = useState([]);
@@ -377,6 +379,7 @@ export default function SessionContentReuseDrawer({
                       </button>
                     </div>
                     <SourceSessionResourcePicker
+                      sourceClassId={selectedSourceClassId}
                       sourceSession={srcObj}
                       resources={src.resources}
                       onChangeResources={(nextRes) => {

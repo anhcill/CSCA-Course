@@ -41,10 +41,13 @@ import RichMathText from "../../../components/common/RichMathText.jsx";
 import QuickPaperQuizBuilder from "../components/QuickPaperQuizBuilder.jsx";
 import TeacherQuizGradingModal from "../components/TeacherQuizGradingModal";
 import usePersistentClassSelection from "../hooks/usePersistentClassSelection";
+import { notifyQuizChange } from "../hooks/useSourceQuizRefresh";
+import { getQuizClasses, quizClassId, quizManagementPath } from "../utils/quizManagement";
 import {
   archiveTeacherQuiz,
   deleteTeacherQuiz,
   fetchTeacherQuizzes,
+  fetchTeacherClassesLookup,
   fetchTeacherQuizReport,
 } from "../../api/lmsClient";
 import { parseQuizDescription } from "../utils/quizAnswerKey";
@@ -1098,7 +1101,10 @@ export default function TeacherQuizPage({ embedded = false } = {}) {
   const quizEditorBasePath = isAdminView
     ? "/admin/quizzes"
     : "/lms/teacher/quizzes";
-  const openQuizEditor = (quizId) => navigate(`${quizEditorBasePath}/${quizId}/edit`);
+  const fromSource = searchParams.get("source") === "1";
+  const openQuizEditor = (quiz) => navigate(quizManagementPath(location.pathname, {
+    classId: quizClassId(quiz), quizId: quiz.id, source: fromSource, record: isRecordQuiz(quiz),
+  }));
   const requestedClassId = searchParams.get("classId");
   const requestedSessionId = searchParams.get("sessionId");
   const requestedReportQuizId = searchParams.get("reportQuizId");
@@ -1109,13 +1115,13 @@ export default function TeacherQuizPage({ embedded = false } = {}) {
 
   // Tab state: "assigned" (Đăng đề & Tạo Quiz) | "grading" (Chấm & Check bài KT full-screen) | "create"
   const [activeTab, setActiveTab] = useState(() => {
-    if (shouldOpenBuilder || requestedClassId) return "create";
+    if (shouldOpenBuilder || (requestedClassId && !requestedTabParam)) return "create";
     if (requestedTabParam === "grading") return "grading";
     return "assigned";
   });
 
   // Delivery scope tab: "live" (Lớp Live đang phụ trách - mặc định ưu tiên) | "record" (Khóa / Lớp Record - tách riêng)
-  const [deliveryTab, setDeliveryTab] = useState("live");
+  const [deliveryTab, setDeliveryTab] = useState(() => searchParams.get("delivery") === "record" ? "record" : "live");
   const [recordCourseFilter, setRecordCourseFilter] = useState("all");
   const [selectedGradingQuizId, setSelectedGradingQuizId] = useState(null);
   const [gradingSearchQuery, setGradingSearchQuery] = useState("");
@@ -1145,13 +1151,25 @@ export default function TeacherQuizPage({ embedded = false } = {}) {
   }, [embedded, searchParams, setSearchParams]);
 
   const [quizzes, setQuizzes] = useState([]);
+  const [classes, setClasses] = useState([]);
+
+  useEffect(() => {
+    let active = true;
+    fetchTeacherClassesLookup().then((response) => {
+      const rows = response?.data ?? response;
+      if (active && Array.isArray(rows)) setClasses(rows);
+    }).catch(() => {
+      if (active) toast.error("Không tải được danh sách lớp. Chỉ hiển thị lớp đã có đề.");
+    });
+    return () => { active = false; };
+  }, []);
   const [loading, setLoading] = useState(true);
 
   // Filter & Search states for Assigned Quizzes
   const [searchQuery, setSearchQuery] = useState("");
   const [scopeFilter, setScopeFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
-  const [expiryTab, setExpiryTab] = useState("active"); // "active" | "expired" | "all"
+  const [expiryTab, setExpiryTab] = useState("all");
 
   // Selected quiz for statistics modal
   const [selectedQuizForStats, setSelectedQuizForStats] = useState(null);
@@ -1200,16 +1218,7 @@ export default function TeacherQuizPage({ embedded = false } = {}) {
     [deliveryTab, liveQuizzes, recordQuizzes],
   );
 
-  const quizClasses = useMemo(() => {
-    const map = new Map();
-    for (const q of liveQuizzes) {
-      const id = q.liveClassId ?? q.classId ?? q.live_class_id;
-      if (id && !map.has(String(id))) {
-        map.set(String(id), q.classTitle || `Lớp #${id}`);
-      }
-    }
-    return [...map.entries()].map(([id, title]) => ({ id, title }));
-  }, [liveQuizzes]);
+  const quizClasses = useMemo(() => getQuizClasses(classes, liveQuizzes), [classes, liveQuizzes]);
 
   const recordCourses = useMemo(() => {
     const map = new Map();
@@ -1223,7 +1232,7 @@ export default function TeacherQuizPage({ embedded = false } = {}) {
   }, [recordQuizzes]);
 
   const quizClassIds = useMemo(() => quizClasses.map((item) => item.id), [quizClasses]);
-  const [quizClassFilter, setQuizClassFilter] = usePersistentClassSelection({
+  const [storedClassFilter, storeClassFilter] = usePersistentClassSelection({
     scope: "quizzes",
     availableClassIds: quizClassIds,
     allValue: "all",
@@ -1231,13 +1240,27 @@ export default function TeacherQuizPage({ embedded = false } = {}) {
     preferredValue: !shouldOpenBuilder && requestedClassId ? requestedClassId : null,
   });
 
+  const quizClassFilter = requestedTabParam === "manage" && requestedClassId ? requestedClassId : storedClassFilter;
+  const setQuizClassFilter = (id) => {
+    storeClassFilter(id);
+    if (embedded) return;
+    const params = new URLSearchParams(searchParams);
+    params.set("tab", activeTab === "grading" ? "grading" : "manage");
+    params.set("classId", id);
+    params.delete("source");
+    params.delete("new");
+    params.delete("sessionId");
+    setSearchParams(params, { replace: true });
+  };
+
   const openNewQuizEditor = () => {
     if (isAdminView) {
-      navigate(`${quizEditorBasePath}/new`);
+      const query = deliveryTab === "live" && quizClassFilter !== "all" ? "?classId=" + encodeURIComponent(quizClassFilter) : "";
+      navigate(`${quizEditorBasePath}/new${query}`);
       return;
     }
     const params = new URLSearchParams({ type: "quiz" });
-    if (quizClassFilter && quizClassFilter !== "all") {
+    if (deliveryTab === "live" && quizClassFilter && quizClassFilter !== "all") {
       params.set("classId", String(quizClassFilter));
     }
     navigate(`/lms/teacher/create?${params.toString()}`);
@@ -1337,6 +1360,7 @@ export default function TeacherQuizPage({ embedded = false } = {}) {
     if (!window.confirm(`Lưu trữ quiz “${quiz.title}”? Học viên sẽ không thể bắt đầu lượt làm mới.`)) return;
     try {
       const response = await archiveTeacherQuiz(quiz.id);
+      notifyQuizChange(quizClassId(quiz));
       setQuizzes((current) => current.map((item) => (
         item.id === quiz.id ? { ...item, ...(response?.data || {}), status: "ARCHIVED" } : item
       )));
@@ -1365,7 +1389,7 @@ export default function TeacherQuizPage({ embedded = false } = {}) {
           <div className="flex flex-wrap items-center gap-2 min-w-0">
             {!embedded && (
               <h1 className="text-base sm:text-lg font-black tracking-tight text-[#102f63] dark:text-white">
-                Kiểm tra & Chấm bài
+                Quản lý bài tập
               </h1>
             )}
             <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
@@ -1394,7 +1418,7 @@ export default function TeacherQuizPage({ embedded = false } = {}) {
               }`}
             >
               <FiClipboard className="h-3.5 w-3.5" />
-              <span>Đăng đề & Tạo Quiz ({quizzesInDeliveryTab.length})</span>
+              <span>Bài tập ({quizzesInDeliveryTab.length})</span>
             </button>
             <button
               type="button"
@@ -1402,7 +1426,7 @@ export default function TeacherQuizPage({ embedded = false } = {}) {
               className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white transition"
             >
               <FiBarChart2 className="h-3.5 w-3.5" />
-              <span>Chấm & Check bài KT</span>
+              <span>Chấm bài</span>
             </button>
             <button
               type="button"
@@ -1419,7 +1443,7 @@ export default function TeacherQuizPage({ embedded = false } = {}) {
             {!embedded && (
               <button
                 type="button"
-                onClick={() => navigate("/lms/teacher/assignments/review")}
+                onClick={() => navigate(isAdminView ? "/admin/assignments/review" : "/lms/teacher/assignments/review")}
                 className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold text-indigo-600 hover:bg-white/70 dark:text-sky-400 dark:hover:bg-slate-800"
               >
                 Bài tập nộp →
@@ -1723,7 +1747,24 @@ export default function TeacherQuizPage({ embedded = false } = {}) {
         {/* TAB 1: DANH SÁCH QUIZ ĐÃ GIAO (ĐĂNG ĐỀ & TẠO QUIZ) */}
         {activeTab === "assigned" && (
           <section className="space-y-4 animate-in fade-in duration-200">
-            {/* Thanh chuyển đổi trạng thái: Còn hạn vs Đã kết thúc / Xem lại */}
+            {deliveryTab === "live" && !loading && (quizClasses.length > 0 || requestedClassId) && (
+              <nav aria-label="Bài tập theo lớp" className="rounded-2xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
+                <h2 className="mb-2 text-sm font-bold text-slate-800 dark:text-white">
+                  {fromSource ? "Lớp nguồn · Thay đổi sẽ áp dụng cho đề gốc" : "Chọn lớp để quản lý bài tập"}
+                  {quizClassFilter !== "all" && " · " + (quizClasses.find((cls) => cls.id === quizClassFilter)?.title || "Lớp #" + quizClassFilter)}
+                </h2>
+                <div className="flex gap-2 overflow-x-auto pb-1">
+                  {[{ id: "all", title: "Tất cả lớp", count: liveQuizzes.length }, ...quizClasses].map((cls) => (
+                    <button key={cls.id} type="button" aria-pressed={quizClassFilter === cls.id}
+                      onClick={() => setQuizClassFilter(cls.id)}
+                      className="shrink-0 rounded-xl border border-slate-200 px-3 py-2 text-left text-xs font-bold text-slate-700 hover:border-sky-400 aria-pressed:border-sky-600 aria-pressed:bg-sky-600 aria-pressed:text-white dark:border-slate-700 dark:text-slate-100">
+                      {cls.title}
+                      <span className="mt-1 block text-[11px] font-medium opacity-85">{cls.count} bài tập{cls.id !== "all" && " · #" + cls.id}</span>
+                    </button>
+                  ))}
+                </div>
+              </nav>
+            )}
             <div className="flex flex-col gap-3 rounded-2xl border border-white/85 bg-white/88 p-2.5 shadow-[0_8px_24px_rgba(32,78,120,0.08)] backdrop-blur-xl dark:border-slate-800 dark:bg-slate-900/90 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex max-w-full overflow-x-auto rounded-xl border border-sky-100 bg-sky-50/80 p-1 dark:border-slate-800 dark:bg-slate-950">
                 <button
@@ -1898,6 +1939,9 @@ export default function TeacherQuizPage({ embedded = false } = {}) {
 
             {loading ? (
               <Loading loading text="Đang tải danh sách đề kiểm tra..." fullScreen={false} className="min-h-[40vh] py-16" />
+            ) : deliveryTab === "live" && quizClassFilter !== "all" && !baseFilteredByClass.length ? (
+              <EmptyState title="Lớp này chưa có bài tập" description="Tạo đề đầu tiên cho lớp đã chọn."
+                actionLabel="Tạo đề mới" onAction={openNewQuizEditor} />
             ) : filteredQuizzes.length === 0 ? (
               <EmptyState
                 title={
@@ -1996,11 +2040,10 @@ export default function TeacherQuizPage({ embedded = false } = {}) {
 
                         {/* Title */}
                         <h2
-                          onClick={() => quiz.status === "DRAFT" ? openQuizEditor(quiz.id) : setSelectedQuizForStats(quiz)}
-                          className="line-clamp-2 cursor-pointer text-base font-black text-slate-950 transition hover:text-sky-700 dark:text-white dark:hover:text-sky-400"
+                          className="text-base font-black text-slate-950 transition hover:text-sky-700 dark:text-white dark:hover:text-sky-400"
                           title={quiz.title}
                         >
-                          {quiz.title}
+                          <button type="button" className="line-clamp-2 text-left" onClick={() => openQuizEditor(quiz)}>{quiz.title}</button>
                         </h2>
 
                         {/* Course and Class */}
@@ -2069,24 +2112,20 @@ export default function TeacherQuizPage({ embedded = false } = {}) {
                           </div>
                         </div>
 
-                        <div className="flex items-center justify-between gap-2 pt-1">
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                          <button type="button" onClick={() => openQuizEditor(quiz)}
+                            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-sky-700 px-3 py-2 text-xs font-bold text-white hover:bg-sky-800">
+                            <FiEdit3 /> {quiz.hasAttempts || Number(quiz.attemptsCount) > 0 ? "Xem câu hỏi" : "Xem & sửa câu hỏi"}
+                          </button>
+                          {quiz.status !== "DRAFT" && (
                           <button
                             type="button"
-                            onClick={() => quiz.status === "DRAFT" ? openQuizEditor(quiz.id) : setSelectedQuizForStats(quiz)}
+                            onClick={() => setSelectedQuizForStats(quiz)}
                             className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-sky-200/80 bg-sky-50 px-3 py-2 text-xs font-black text-sky-800 transition hover:bg-sky-100 dark:border-sky-800/80 dark:bg-sky-950/40 dark:text-sky-300 dark:hover:bg-sky-900/50"
                           >
-                            {quiz.status === "DRAFT" ? <FiEdit3 className="h-3.5 w-3.5" /> : <FiBarChart2 className="h-3.5 w-3.5" />}
-                            <span>{quiz.status === "DRAFT" ? "Tiếp tục soạn đề" : isExpired ? "Xem lại & chấm bài" : "Theo dõi & chấm bài"}</span>
+                            <FiBarChart2 /> Chấm bài
                           </button>
-
-                          <button
-                            type="button"
-                            onClick={() => openQuizEditor(quiz.id)}
-                            className="rounded-xl p-2 text-slate-400 transition hover:bg-sky-50 hover:text-sky-600 dark:hover:bg-sky-950/30"
-                            title="Sửa đề bằng trình soạn đề mới"
-                          >
-                            <FiEdit3 className="h-4 w-4" />
-                          </button>
+                          )}
 
                           {quiz.status !== "ARCHIVED" && quiz.status !== "DRAFT" && (
                             <button type="button" onClick={() => handleArchiveQuiz(quiz)} className="rounded-xl p-2 text-slate-400 transition hover:bg-amber-50 hover:text-amber-600 dark:hover:bg-amber-950/30" title="Lưu trữ quiz và giữ lịch sử điểm">
@@ -2094,13 +2133,14 @@ export default function TeacherQuizPage({ embedded = false } = {}) {
                             </button>
                           )}
 
-                          {(quiz.status === "DRAFT" || Number(quiz.attemptsCount || 0) === 0) && (
+                          {!quiz.hasAttempts && Number(quiz.attemptsCount || 0) === 0 && (
                             <button
                               type="button"
                               onClick={async () => {
                                 if (!window.confirm(`Xóa quiz “${quiz.title}”? Thao tác này không thể hoàn tác.`)) return;
                                 try {
                                   await deleteTeacherQuiz(quiz.id);
+                                  notifyQuizChange(quizClassId(quiz));
                                   setQuizzes((current) => current.filter((item) => item.id !== quiz.id));
                                   toast.success("Đã xóa quiz.");
                                 } catch (error) {
@@ -2110,7 +2150,7 @@ export default function TeacherQuizPage({ embedded = false } = {}) {
                               className="rounded-xl p-2 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/30"
                               title="Chỉ xóa được đề chưa có lượt làm"
                             >
-                              <FiTrash2 className="h-4 w-4" />
+                              <span className="inline-flex items-center gap-1 text-xs font-bold text-rose-600 dark:text-rose-400"><FiTrash2 /> Xóa đề</span>
                             </button>
                           )}
                         </div>

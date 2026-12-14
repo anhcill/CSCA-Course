@@ -43,12 +43,12 @@ const TEACHER_NAV = [
   { label: 'Lịch dạy', path: '/lms/teach/calendar', icon: CalendarDays, permission: 'lms.schedule.manage' },
   { label: 'Tạo Quiz & BTVN', path: '/lms/teacher/create', icon: FilePlus2, permission: 'lms.quiz.manage' },
   {
-    label: 'Kiểm tra & Chấm bài',
+    label: 'Bài tập & Chấm bài',
     path: '/lms/teacher/quizzes?tab=manage',
     icon: ClipboardCheck,
     permission: 'lms.quiz.manage',
     children: [
-      { label: 'Đăng đề & Tạo Quiz', path: '/lms/teacher/quizzes?tab=manage', icon: FileQuestion },
+      { label: 'Bài tập', path: '/lms/teacher/quizzes?tab=manage', icon: FileQuestion },
       { label: 'Chấm & Check bài KT', path: '/lms/teacher/quizzes?tab=grading', icon: ClipboardCheck },
       { label: 'Bài tập nộp', path: '/lms/teacher/assignments/review', icon: BookOpen },
     ],

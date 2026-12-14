@@ -49,12 +49,13 @@ export const ADMIN_NAV_GROUPS = [
     items: [
       { title: 'Khóa học & Giáo trình', keywords: 'course curriculum chuong bai hoc', path: '/admin/curriculum', icon: GraduationCap },
       { title: 'Khóa video', keywords: 'video course bai giang', path: '/admin/video-courses', icon: Clapperboard },
+      { title: 'Bài tập', keywords: 'quiz btvn bai tap de thi cau hoi', path: '/admin/quizzes', icon: ScrollText, match: (p) => p.startsWith('/admin/quizzes') },
       {
-        title: 'Chấm bài & Quiz',
+        title: 'Chấm bài',
         keywords: 'grading assignment quiz dang de tu luan',
         path: '/admin/assignments/review',
         icon: ClipboardCheck,
-        match: (p) => p.startsWith('/admin/assignments/review') || p.startsWith('/admin/quizzes'),
+        match: (p) => p.startsWith('/admin/assignments/review'),
       },
       { title: 'Ngân hàng câu hỏi', keywords: 'question bank cau hoi', path: '/admin/question-bank', icon: Library },
       { title: 'Tài liệu học tập', keywords: 'files pdf slide', path: '/admin/files', icon: FolderOpen },

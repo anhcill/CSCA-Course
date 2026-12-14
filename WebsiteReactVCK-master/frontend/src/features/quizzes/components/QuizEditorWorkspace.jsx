@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { quizManagementPath } from '../../teacher/utils/quizManagement';
 import toast from 'react-hot-toast';
 import {
   FiAlertCircle,
@@ -103,7 +104,6 @@ export default function QuizEditorWorkspace({
 
   const activeQuizId = internalQuizId;
   const isNew = !activeQuizId;
-  const quizListPath = location.pathname.startsWith('/admin/') ? '/admin/quizzes' : '/lms/teacher/quizzes';
 
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -125,7 +125,14 @@ export default function QuizEditorWorkspace({
       scope: initialScope,
     }),
   );
-  const [activeTab, setActiveTab] = useState('meta');
+  const editorParams = new URLSearchParams(location.search);
+  const fromSource = editorParams.get('source') === '1';
+  const [activeTab, setActiveTab] = useState(() =>
+    !embedded && !isNew && editorParams.get('tab') === 'manage' ? 'questions' : 'meta'
+  );
+  const managementPath = (quizId) => quizManagementPath(location.pathname, {
+    quizId, classId: initialClassId, source: fromSource, record: editorParams.get('delivery') === 'record',
+  });
   const [selectedItemIndex, setSelectedItemIndex] = useState(0);
 
   // Sync optional initialImportOpen when switching mode inside TeacherCreateStudioPage
@@ -245,7 +252,7 @@ export default function QuizEditorWorkspace({
           setBanner({
             type: 'info',
             message: hydrated.hasAttempts
-              ? `Đề #${activeQuizId} đã có lượt làm — bạn vẫn có thể cập nhật tiêu đề, mô tả, tăng lượt làm hoặc gia hạn thời gian.`
+              ? 'Đề đã có lượt làm. Bạn chỉ có thể xem câu hỏi, sửa tiêu đề và mô tả, tăng số lượt hoặc gia hạn thời gian.'
               : `Đã tải đề #${activeQuizId}.`,
           });
         }
@@ -468,7 +475,7 @@ export default function QuizEditorWorkspace({
           if (embedded) {
             setInternalQuizId(String(newId));
           } else {
-            navigate(`${quizListPath}/${newId}/edit`, { replace: true });
+            navigate(managementPath(newId), { replace: true });
           }
         }
         onSaved?.(saved);
@@ -579,6 +586,7 @@ export default function QuizEditorWorkspace({
           <span className="hidden sm:inline">Nhân bản đề cũ</span>
         </button>
       )}
+      {!quizMeta.hasAttempts && <>
       <button
         type="button"
         onClick={() => setIsBulkPasteOpen(true)}
@@ -595,6 +603,7 @@ export default function QuizEditorWorkspace({
         <FiUpload size={13} />
         Import PDF/DOCX
       </button>
+      </>}
       <button
         type="button"
         onClick={handleSaveDraft}
@@ -625,16 +634,16 @@ export default function QuizEditorWorkspace({
             <div className="flex items-center gap-3 min-w-0">
               <button
                 type="button"
-                onClick={() => navigate(quizListPath)}
+                onClick={() => navigate(managementPath())}
                 className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-                title="Quay lại danh sách đề"
+                title="Quay lại danh sách bài tập của lớp"
               >
                 ←
               </button>
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-bold text-blue-700 dark:bg-sky-950/60 dark:text-sky-300">
-                    Soạn Quiz chi tiết
+                    {fromSource ? 'Đề gốc · Lưu sẽ thay đổi bài của lớp nguồn' : 'Soạn Quiz chi tiết'}
                   </span>
                   <span className="text-xs text-slate-400">
                     {isNew ? 'Tạo mới' : `#${activeQuizId}`}
@@ -807,7 +816,7 @@ export default function QuizEditorWorkspace({
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                <div className="flex flex-wrap items-center gap-2">
+                {!quizMeta.hasAttempts && <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={() => {
@@ -828,7 +837,7 @@ export default function QuizEditorWorkspace({
                   >
                     <FiUpload size={13} /> Import PDF / DOCX
                   </button>
-                </div>
+                </div>}
                 <button
                   type="button"
                   onClick={() => setActiveTab('questions')}
@@ -1099,6 +1108,7 @@ export default function QuizEditorWorkspace({
                 <h3 className="text-xs font-black text-slate-900 dark:text-slate-100 uppercase tracking-wide">
                   Cấu trúc đề ({quizMeta.items.length})
                 </h3>
+                {quizMeta.hasAttempts ? <span className="text-xs font-bold text-amber-600 dark:text-amber-300">Chỉ xem · Đã có lượt làm</span> : (
                 <div className="flex flex-wrap gap-1">
                   <button
                     type="button"
@@ -1129,6 +1139,7 @@ export default function QuizEditorWorkspace({
                     <FiFileText size={11} /> Điền từ
                   </button>
                 </div>
+                )}
               </div>
 
               <div className="space-y-2 max-h-[640px] overflow-y-auto pr-1">
@@ -1184,7 +1195,7 @@ export default function QuizEditorWorkspace({
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-1">
+                      {!quizMeta.hasAttempts && <div className="flex items-center gap-1">
                         <button
                           type="button"
                           onClick={(e) => {
@@ -1220,7 +1231,7 @@ export default function QuizEditorWorkspace({
                         >
                           <FiTrash2 size={12} />
                         </button>
-                      </div>
+                      </div>}
                     </div>
                   );
                 })}
@@ -1234,7 +1245,7 @@ export default function QuizEditorWorkspace({
             </div>
 
             {/* Right Editor Area */}
-            <div className="lg:col-span-8">
+            <fieldset disabled={quizMeta.hasAttempts} className="min-w-0 lg:col-span-8">
               {currentItem ? (
                 <>
                   {currentItem.kind === 'question' && (
@@ -1351,7 +1362,7 @@ export default function QuizEditorWorkspace({
                   )}
                 </div>
               )}
-            </div>
+            </fieldset>
           </div>
         )}
       </div>

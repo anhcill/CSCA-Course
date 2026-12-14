@@ -1,5 +1,6 @@
 import { useParams, useSearchParams } from 'react-router-dom';
 import QuizEditorWorkspace from '../components/QuizEditorWorkspace.jsx';
+import { notifyQuizChange } from '../../teacher/hooks/useSourceQuizRefresh';
 
 export default function QuizEditorPage() {
   const { quizId } = useParams();
@@ -16,6 +17,8 @@ export default function QuizEditorPage() {
       initialSessionId={initialSessionId}
       initialScope={initialScope}
       initialImportOpen={initialImportOpen}
+      onSaved={() => notifyQuizChange(initialClassId)}
+      onPublished={() => notifyQuizChange(initialClassId)}
     />
   );
 }

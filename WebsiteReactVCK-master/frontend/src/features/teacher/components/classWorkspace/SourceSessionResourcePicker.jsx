@@ -1,6 +1,9 @@
 import { useMemo, useState } from "react";
+import { Link, useLocation } from "react-router-dom";
+import { quizManagementPath } from "../../utils/quizManagement";
 import {
   BookOpen,
+  ExternalLink,
   Check,
   CheckSquare,
   ClipboardList,
@@ -36,6 +39,7 @@ const ICONS = {
  */
 export default function SourceSessionResourcePicker({
   sourceSession,
+  sourceClassId,
   resources,
   onChangeResources,
   quizOverrides = {},
@@ -43,6 +47,8 @@ export default function SourceSessionResourcePicker({
   globalQuizStatusMode = "draft",
   compact = false,
 }) {
+  const { pathname } = useLocation();
+  const sourcePath = (quizId) => quizManagementPath(pathname, { classId: sourceClassId, quizId, source: true });
   const [vocabSearch, setVocabSearch] = useState("");
   const [showIndividualVocabs, setShowIndividualVocabs] = useState(false);
   const [editingQuizIds, setEditingQuizIds] = useState({});
@@ -217,6 +223,13 @@ export default function SourceSessionResourcePicker({
         {/* QUIZZES */}
         {resolvedTab === "quizzes" && (
           <div className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 text-xs">
+              <span className="text-slate-600 dark:text-slate-300">Sửa câu hỏi sẽ thay đổi đề gốc. Chỉnh riêng chỉ áp dụng cho bản sao.</span>
+              <Link target="_blank" rel="noopener noreferrer" to={sourcePath()}
+                className="inline-flex items-center gap-1 font-bold text-sky-700 hover:underline dark:text-sky-300">
+                Bài tập của lớp nguồn <ExternalLink size={13} />
+              </Link>
+            </div>
             {(items.quizzes || []).map((q) => {
               const allIds = items.quizzes.map((x) => x.id);
               const checked = activeCfg.enabled && (activeCfg.itemIds === null || activeCfg.itemIds.includes(q.id));
@@ -240,17 +253,22 @@ export default function SourceSessionResourcePicker({
                       : "border-slate-100 hover:bg-slate-50 dark:border-slate-700/50 dark:hover:bg-slate-800"
                   }`}
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <label className="flex items-start gap-2.5 cursor-pointer min-w-0 flex-1">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="flex w-full items-start gap-2.5">
                       <input
                         type="checkbox"
+                        aria-label={"Chọn sao chép " + q.title}
                         checked={checked}
                         onChange={() => toggleItemInList("quizzes", allIds, q.id)}
                         className="mt-0.5 rounded border-slate-300 text-violet-600 focus:ring-violet-500"
                       />
                       <div className="min-w-0 flex-1">
                         <div className="font-bold text-slate-800 dark:text-slate-100 flex flex-wrap items-center gap-1.5">
-                          <span>{ov.title || q.title}</span>
+                          <Link to={sourcePath(q.id)}
+                            target="_blank" rel="noopener noreferrer"
+                            className="break-words hover:text-violet-600 hover:underline dark:hover:text-violet-300">
+                            {ov.title || q.title}
+                          </Link>
                           {checked && (
                             <span
                               className={`rounded-md px-1.5 py-0.5 text-[9.5px] font-bold ${
@@ -278,8 +296,15 @@ export default function SourceSessionResourcePicker({
                           {q.hasSolutionFile && <span className="text-emerald-600 dark:text-emerald-400">· Lời giải</span>}
                         </div>
                       </div>
-                    </label>
+                    </div>
 
+                    <div className="flex flex-wrap items-center gap-2 pl-6">
+                    <Link target="_blank" rel="noopener noreferrer"
+                      to={sourcePath(q.id)}
+                      aria-label={"Xem và sửa câu hỏi đề gốc " + q.title}
+                      className="inline-flex items-center gap-1 rounded-lg bg-violet-100 px-2 py-1 text-xs font-bold text-violet-800 hover:bg-violet-200 dark:bg-violet-900 dark:text-violet-100">
+                      Xem & sửa câu hỏi <ExternalLink size={12} />
+                    </Link>
                     {checked && typeof onChangeQuizOverride === "function" && (
                       <button
                         type="button"
@@ -294,6 +319,7 @@ export default function SourceSessionResourcePicker({
                         <span>{isEditingThis ? "Đóng" : "Chỉnh riêng"}</span>
                       </button>
                     )}
+                    </div>
                   </div>
 
                   {checked && isEditingThis && typeof onChangeQuizOverride === "function" && (
