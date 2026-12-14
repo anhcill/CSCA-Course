@@ -2115,7 +2115,7 @@ export default function TeacherQuizPage({ embedded = false } = {}) {
                         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                           <button type="button" onClick={() => openQuizEditor(quiz)}
                             className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-sky-700 px-3 py-2 text-xs font-bold text-white hover:bg-sky-800">
-                            <FiEdit3 /> {quiz.hasAttempts || Number(quiz.attemptsCount) > 0 ? "Xem câu hỏi" : "Xem & sửa câu hỏi"}
+                            <FiEdit3 /> Xem tổng quan & sửa đề
                           </button>
                           {quiz.status !== "DRAFT" && (
                           <button

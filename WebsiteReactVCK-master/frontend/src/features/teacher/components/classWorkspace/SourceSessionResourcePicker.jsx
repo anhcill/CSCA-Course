@@ -224,7 +224,7 @@ export default function SourceSessionResourcePicker({
         {resolvedTab === "quizzes" && (
           <div className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
             <div className="flex flex-wrap items-center justify-between gap-2 pb-2 text-xs">
-              <span className="text-slate-600 dark:text-slate-300">Sửa câu hỏi sẽ thay đổi đề gốc. Chỉnh riêng chỉ áp dụng cho bản sao.</span>
+              <span className="text-slate-600 dark:text-slate-300">Mở đề để xem toàn bộ câu hỏi và lời giải. Chỉnh riêng chỉ áp dụng cho bản sao.</span>
               <Link target="_blank" rel="noopener noreferrer" to={sourcePath()}
                 className="inline-flex items-center gap-1 font-bold text-sky-700 hover:underline dark:text-sky-300">
                 Bài tập của lớp nguồn <ExternalLink size={13} />
@@ -303,7 +303,7 @@ export default function SourceSessionResourcePicker({
                       to={sourcePath(q.id)}
                       aria-label={"Xem và sửa câu hỏi đề gốc " + q.title}
                       className="inline-flex items-center gap-1 rounded-lg bg-violet-100 px-2 py-1 text-xs font-bold text-violet-800 hover:bg-violet-200 dark:bg-violet-900 dark:text-violet-100">
-                      Xem & sửa câu hỏi <ExternalLink size={12} />
+                      Xem tổng quan đề <ExternalLink size={12} />
                     </Link>
                     {checked && typeof onChangeQuizOverride === "function" && (
                       <button

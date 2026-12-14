@@ -21,6 +21,7 @@ import {
   FiUpload,
 } from 'react-icons/fi';
 import QuestionEditor from './QuestionEditor.jsx';
+import QuizReview from './QuizReview.jsx';
 import ReadingPassageGroup from './ReadingPassageGroup.jsx';
 import FillBlankGroup from './FillBlankGroup.jsx';
 import PdfImportPanel from './pdf-import/PdfImportPanel.jsx';
@@ -128,8 +129,20 @@ export default function QuizEditorWorkspace({
   const editorParams = new URLSearchParams(location.search);
   const fromSource = editorParams.get('source') === '1';
   const [activeTab, setActiveTab] = useState(() =>
-    !embedded && !isNew && editorParams.get('tab') === 'manage' ? 'questions' : 'meta'
+    !embedded && !isNew && !initialImportOpen ? 'review' : 'meta'
   );
+  const [editingReview, setEditingReview] = useState(null);
+  const reviewing = activeTab === 'review';
+  const copyRequired = quizMeta.hasAttempts || quizMeta.status === 'ARCHIVED';
+  const reviewPosition = useRef(null);
+  useEffect(() => {
+    if (!reviewing || loading || reviewPosition.current === null) return;
+    const target = document.getElementById('review-item-' + reviewPosition.current);
+    if (target) {
+      target.scrollIntoView({ block: 'start' });
+      reviewPosition.current = null;
+    }
+  }, [reviewing, loading, editingReview, quizMeta.items]);
   const managementPath = (quizId) => quizManagementPath(location.pathname, {
     quizId, classId: initialClassId, source: fromSource, record: editorParams.get('delivery') === 'record',
   });
@@ -552,6 +565,44 @@ export default function QuizEditorWorkspace({
   };
 
   const currentItem = quizMeta.items[selectedItemIndex];
+  const saveReviewItem = async (index, updated) => {
+    if (saving || loading || loadError) return;
+    if (!updated && !window.confirm('Xóa mục này khỏi đề và lưu ngay?')) return;
+    const items = updated
+      ? quizMeta.items.map((item, i) => i === index ? updated : item)
+      : quizMeta.items.filter((_, i) => i !== index);
+    try {
+      setSaving(true);
+      if (copyRequired) {
+        const response = await createTeacherQuiz({
+          ...buildQuizPayload(quizMeta), items, status: 'DRAFT',
+          title: (quizMeta.title || '').slice(0, 180) + ' (Bản sửa)',
+        });
+        const draft = response.data;
+        if (!draft?.id) throw new Error('Không nhận được mã bản nháp.');
+        const hydrated = hydrateQuizForEditor(draft);
+        initialItemsSnapshotRef.current = JSON.stringify(hydrated.items);
+        setQuizMeta(hydrated);
+        navigate(quizManagementPath(location.pathname, { classId: draft.liveClassId, quizId: draft.id, record: !draft.liveClassId }));
+        toast.success('Đã lưu vào bản nháp mới. Đề gốc vẫn giữ nguyên.');
+        onSaved?.(draft);
+      } else {
+        const response = await updateTeacherQuizItems(activeQuizId, items);
+        const savedItems = response.data?.items || items;
+        initialItemsSnapshotRef.current = JSON.stringify(savedItems);
+        setQuizMeta(prev => ({ ...prev, items: savedItems }));
+        toast.success(updated ? 'Đã lưu câu hỏi' : 'Đã xóa khỏi đề');
+        onSaved?.(response.data);
+      }
+      reviewPosition.current = Math.min(index, items.length - 1);
+      setSelectedItemIndex(reviewPosition.current);
+      setEditingReview(null);
+    } catch (error) {
+      toast.error(error.message || 'Không thể lưu câu hỏi. Vui lòng thử lại.');
+    } finally {
+      setSaving(false);
+    }
+  };
   const questionCount = quizMeta.items.reduce(
     (total, item) => total + (item.kind === 'question' ? 1 : Array.isArray(item.questions) ? item.questions.length : 0),
     0,
@@ -630,11 +681,14 @@ export default function QuizEditorWorkspace({
       {/* Standalone Top Header (only when opened as dedicated /edit or /new route) */}
       {!embedded && (
         <header className="sticky top-0 z-20 border-b border-slate-200/80 bg-white/92 px-4 py-3 shadow-xs backdrop-blur-xl dark:border-slate-800 dark:bg-slate-900/95 sm:px-6">
-          <div className="mx-auto flex max-w-7xl flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="mx-auto flex max-w-screen-2xl flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-3 min-w-0">
               <button
                 type="button"
-                onClick={() => navigate(managementPath())}
+                onClick={() => {
+                  if (editingReview === null || window.confirm('Bỏ thay đổi chưa lưu và quay lại danh sách?')) navigate(managementPath());
+                }}
+                disabled={saving}
                 className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
                 title="Quay lại danh sách bài tập của lớp"
               >
@@ -643,7 +697,7 @@ export default function QuizEditorWorkspace({
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-bold text-blue-700 dark:bg-sky-950/60 dark:text-sky-300">
-                    {fromSource ? 'Đề gốc · Lưu sẽ thay đổi bài của lớp nguồn' : 'Soạn Quiz chi tiết'}
+                    {fromSource ? 'Đề gốc · Lớp nguồn' : reviewing ? 'Xem tổng quan' : 'Soạn Quiz chi tiết'}
                   </span>
                   <span className="text-xs text-slate-400">
                     {isNew ? 'Tạo mới' : `#${activeQuizId}`}
@@ -655,7 +709,7 @@ export default function QuizEditorWorkspace({
                         : 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
                     }`}
                   >
-                    {quizMeta.status === 'PUBLISHED' ? 'Đã xuất bản' : 'Bản nháp'}
+                    {quizMeta.status === 'PUBLISHED' ? 'Đã xuất bản' : quizMeta.status === 'ARCHIVED' ? 'Đã lưu trữ' : 'Bản nháp'}
                   </span>
                 </div>
                 <h1 className="truncate text-base font-black text-slate-950 dark:text-white mt-0.5">
@@ -663,14 +717,29 @@ export default function QuizEditorWorkspace({
                 </h1>
               </div>
             </div>
-            {actionButtons}
+            {reviewing ? (
+              <button type="button" disabled={saving || loading || !!loadError || editingReview !== null}
+                onClick={() => setActiveTab('meta')}
+                className="shrink-0 rounded-xl bg-blue-600 px-5 py-2 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-50">
+                Sửa đề
+              </button>
+            ) : actionButtons}
           </div>
         </header>
       )}
 
-      <div className={embedded ? 'space-y-4' : 'mx-auto max-w-7xl px-4 sm:px-6 pt-5 space-y-4'}>
+      <div className={embedded ? 'space-y-4' : 'mx-auto max-w-screen-2xl px-4 sm:px-6 pt-5 space-y-4'}>
+        {reviewing && !loadError && (loading ? <p className="text-slate-500">Đang tải đề…</p> :
+          <QuizReview quiz={quizMeta} count={questionCount} score={maxScore}
+            editing={editingReview} saving={saving} copyRequired={copyRequired}
+            setEditing={(index) => {
+              reviewPosition.current = index ?? editingReview;
+              setEditingReview(index);
+            }}
+            onChange={saveReviewItem} />
+        )}
         {/* Feedback Banner */}
-        {banner && (
+        {banner && (!reviewing || loadError) && (
           <div
             className={`flex items-center justify-between gap-3 rounded-2xl border px-4 py-2.5 text-xs font-medium ${
               banner.type === 'success'
@@ -701,8 +770,17 @@ export default function QuizEditorWorkspace({
         )}
 
         {/* Unified Step Bar + Inline Readiness Pills */}
+        {!reviewing && (
         <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/90 bg-white px-4 py-3 shadow-xs dark:border-slate-800 dark:bg-slate-900 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex flex-wrap items-center gap-2">
+            {!embedded && !isNew && (
+              <button type="button" disabled={saving} onClick={() => {
+                reviewPosition.current = selectedItemIndex;
+                setActiveTab('review');
+              }} className="rounded-lg bg-blue-50 px-3 py-2 text-xs font-bold text-blue-700 dark:bg-blue-950 dark:text-blue-300">
+                Xem tổng quan
+              </button>
+            )}
             <div className="inline-flex rounded-xl bg-slate-100 p-1 dark:bg-slate-950">
               <button
                 type="button"
@@ -747,6 +825,7 @@ export default function QuizEditorWorkspace({
 
           {embedded && actionButtons}
         </div>
+        )}
 
         {/* TAB 1: CLEAN 2-COLUMN METADATA & CLASS TARGETS */}
         {activeTab === 'meta' && (
