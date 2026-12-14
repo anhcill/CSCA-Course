@@ -209,7 +209,33 @@ const serializeQuizOverrides = (overrides = {}) => {
   return out;
 };
 
+// Keep the original selection key in the picker. Only the copy request uses the draft ID.
+export function applyQuizRevisions(blueprint, revisions) {
+  if (!blueprint || !revisions.size) return blueprint;
+  const sourceSessions = blueprint.sourceSessions.map(session => {
+    const quizzes = session.items?.quizzes || [];
+    const byId = new Map(quizzes.map(q => [q.id, q]));
+    const hidden = new Set();
+    const visible = quizzes.map(q => {
+      const revisionId = revisions.get(q.id);
+      if (!revisionId) return q;
+      const draft = byId.get(revisionId);
+      hidden.add(revisionId);
+      return {
+        ...q, ...draft, id: q.id, title: q.title, status: q.status, revisionId,
+      };
+    }).filter(q => !hidden.has(q.id));
+    if (!hidden.size) return session;
+    return {
+      ...session, items: { ...session.items, quizzes: visible },
+      counts: { ...session.counts, quizzes: visible.length },
+    };
+  });
+  return { ...blueprint, sourceSessions };
+}
+
 export const buildReusePayload = ({
+  sourceSessions = [],
   sourceClassId,
   mode,
   conflictPolicy,
@@ -219,6 +245,8 @@ export const buildReusePayload = ({
   rowMappings,
 }) => {
   const mappings = [];
+  const sessions = new Map(sourceSessions.map(session => [Number(session.id), session]));
+  const overrides = { ...quizOverrides };
   for (const row of rowMappings) {
     if (!row.sources || row.sources.length === 0) continue;
     const sources = row.sources
@@ -228,10 +256,33 @@ export const buildReusePayload = ({
         for (const meta of RESOURCE_META) {
           const cfg = s.resources?.[meta.key];
           if (cfg?.enabled) {
+            let itemIds = Array.isArray(cfg.itemIds) ? cfg.itemIds : null;
+            if (meta.key === "quizzes") {
+              const quizzes = sessions.get(Number(s.sourceSessionId))?.items?.quizzes || [];
+              if (quizzes.some(q => q.revisionId)) {
+                const selected = itemIds && new Set(itemIds.map(Number));
+                itemIds = quizzes.filter(q => !selected || selected.has(q.id)).map(q => {
+                  if (!q.revisionId) return q.id;
+                  const original = quizOverrides[q.id] || {};
+                  const mode = original.status || quizConfig?.statusMode;
+                  overrides[q.revisionId] = {
+                    ...original,
+                    title: original.title?.trim() || q.title,
+                    ...(mode === "keep" && q.status === "PUBLISHED" ? { status: "published" } : {}),
+                  };
+                  delete overrides[q.id];
+                  return q.revisionId;
+                });
+                if (!itemIds.length) {
+                  cleanedResources[meta.key] = { enabled: false };
+                  continue;
+                }
+              }
+            }
             anyEnabled = true;
             cleanedResources[meta.key] = {
               enabled: true,
-              itemIds: Array.isArray(cfg.itemIds) ? cfg.itemIds : null,
+              itemIds,
               ...(meta.key === "vocabularies" && Array.isArray(cfg.topics) && cfg.topics.length > 0
                 ? { topics: cfg.topics }
                 : {}),
@@ -285,7 +336,7 @@ export const buildReusePayload = ({
       shuffleQuestions: q.shuffleQuestions === "true" ? true : (q.shuffleQuestions === "false" ? false : null),
       notifyStudents: q.notifyStudents !== false,
       notifyTeachers: q.notifyTeachers !== false,
-      quizOverrides: serializeQuizOverrides(quizOverrides),
+      quizOverrides: serializeQuizOverrides(overrides),
     },
     assignmentOptions: {
       dateMode: q.dateMode || "clear",

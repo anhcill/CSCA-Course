@@ -17,7 +17,7 @@ export default function QuizEditorPage() {
       initialSessionId={initialSessionId}
       initialScope={initialScope}
       initialImportOpen={initialImportOpen}
-      onSaved={() => notifyQuizChange(initialClassId)}
+      onSaved={(_, replacement) => notifyQuizChange(initialClassId, searchParams.get('reuseId'), replacement)}
       onPublished={() => notifyQuizChange(initialClassId)}
     />
   );

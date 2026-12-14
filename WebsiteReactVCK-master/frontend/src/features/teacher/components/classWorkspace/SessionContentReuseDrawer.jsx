@@ -43,7 +43,7 @@ export default function SessionContentReuseDrawer({
 
   const [blueprintLoading, setBlueprintLoading] = useState(false);
   const [blueprint, setBlueprint] = useState(null);
-  useSourceQuizRefresh(classId, selectedSourceClassId, setBlueprint);
+  const reuseId = useSourceQuizRefresh(classId, selectedSourceClassId, setBlueprint);
 
   // Selected 1..N source sessions & their granular resource configs
   const [selectedSources, setSelectedSources] = useState([]);
@@ -179,6 +179,7 @@ export default function SessionContentReuseDrawer({
 
   const handleImport = async () => {
     const payload = buildReusePayload({
+      sourceSessions: blueprint?.sourceSessions,
       sourceClassId: selectedSourceClassId,
       mode: "single_session",
       conflictPolicy,
@@ -379,6 +380,7 @@ export default function SessionContentReuseDrawer({
                       </button>
                     </div>
                     <SourceSessionResourcePicker
+                      reuseId={reuseId}
                       sourceClassId={selectedSourceClassId}
                       sourceSession={srcObj}
                       resources={src.resources}

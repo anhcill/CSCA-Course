@@ -144,6 +144,7 @@ export default function QuizEditorWorkspace({
     }
   }, [reviewing, loading, editingReview, quizMeta.items]);
   const managementPath = (quizId) => quizManagementPath(location.pathname, {
+    reuseId: editorParams.get('reuseId'),
     quizId, classId: initialClassId, source: fromSource, record: editorParams.get('delivery') === 'record',
   });
   const [selectedItemIndex, setSelectedItemIndex] = useState(0);
@@ -583,9 +584,13 @@ export default function QuizEditorWorkspace({
         const hydrated = hydrateQuizForEditor(draft);
         initialItemsSnapshotRef.current = JSON.stringify(hydrated.items);
         setQuizMeta(hydrated);
-        navigate(quizManagementPath(location.pathname, { classId: draft.liveClassId, quizId: draft.id, record: !draft.liveClassId }));
-        toast.success('Đã lưu vào bản nháp mới. Đề gốc vẫn giữ nguyên.');
-        onSaved?.(draft);
+        navigate(quizManagementPath(location.pathname, {
+          classId: draft.liveClassId, quizId: draft.id, record: !draft.liveClassId, reuseId: editorParams.get('reuseId'),
+        }));
+        toast.success(editorParams.get('reuseId')
+          ? 'Đã lưu bản sửa. Quay lại tab lấy học liệu để xác nhận sao chép sang lớp mới.'
+          : 'Đã lưu vào bản nháp mới. Đề gốc vẫn giữ nguyên.');
+        onSaved?.(draft, { originalId: activeQuizId, draftId: draft.id });
       } else {
         const response = await updateTeacherQuizItems(activeQuizId, items);
         const savedItems = response.data?.items || items;

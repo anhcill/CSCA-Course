@@ -16,11 +16,12 @@ export function getQuizClasses(classes, quizzes) {
   return [...groups.values()].sort((a, b) => a.title.localeCompare(b.title, "vi", { numeric: true }));
 }
 
-export function quizManagementPath(pathname, { classId, quizId, source, record } = {}) {
+export function quizManagementPath(pathname, { classId, quizId, source, record, reuseId } = {}) {
   const base = pathname.startsWith("/admin/") ? "/admin/quizzes" : "/lms/teacher/quizzes";
   const params = new URLSearchParams({ tab: "manage" });
   if (classId) params.set("classId", classId);
   if (source) params.set("source", "1");
+  if (reuseId) params.set("reuseId", reuseId);
   if (record) params.set("delivery", "record");
   return base + (quizId ? "/" + encodeURIComponent(quizId) + "/edit" : "") + "?" + params;
 }

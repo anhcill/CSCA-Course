@@ -1103,6 +1103,7 @@ export default function TeacherQuizPage({ embedded = false } = {}) {
     : "/lms/teacher/quizzes";
   const fromSource = searchParams.get("source") === "1";
   const openQuizEditor = (quiz) => navigate(quizManagementPath(location.pathname, {
+    reuseId: searchParams.get("reuseId"),
     classId: quizClassId(quiz), quizId: quiz.id, source: fromSource, record: isRecordQuiz(quiz),
   }));
   const requestedClassId = searchParams.get("classId");

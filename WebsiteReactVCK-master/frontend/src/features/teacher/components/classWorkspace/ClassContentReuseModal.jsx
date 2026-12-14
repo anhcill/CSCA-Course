@@ -81,7 +81,7 @@ export default function ClassContentReuseModal({
   // Step 3: Preview & Execute
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewData, setPreviewData] = useState(null);
-  useSourceQuizRefresh(classId, selectedSourceClassId, setBlueprint, setPreviewData, setStep);
+  const reuseId = useSourceQuizRefresh(classId, selectedSourceClassId, setBlueprint, setPreviewData, setStep);
   const [executing, setExecuting] = useState(false);
   const [executeResult, setExecuteResult] = useState(null);
 
@@ -334,6 +334,7 @@ export default function ClassContentReuseModal({
       ? "full_class"
       : "partial_sessions";
     const payload = buildReusePayload({
+      sourceSessions: blueprint?.sourceSessions,
       sourceClassId: selectedSourceClassId,
       mode,
       conflictPolicy,
@@ -1015,6 +1016,7 @@ export default function ClassContentReuseModal({
                                         </div>
                                       )}
                                       <SourceSessionResourcePicker
+                                        reuseId={reuseId}
                                         sourceClassId={selectedSourceClassId}
                                         sourceSession={srcObj}
                                         resources={s.resources}

@@ -40,6 +40,7 @@ const ICONS = {
 export default function SourceSessionResourcePicker({
   sourceSession,
   sourceClassId,
+  reuseId,
   resources,
   onChangeResources,
   quizOverrides = {},
@@ -48,7 +49,7 @@ export default function SourceSessionResourcePicker({
   compact = false,
 }) {
   const { pathname } = useLocation();
-  const sourcePath = (quizId) => quizManagementPath(pathname, { classId: sourceClassId, quizId, source: true });
+  const sourcePath = (quizId) => quizManagementPath(pathname, { classId: sourceClassId, quizId, source: true, reuseId });
   const [vocabSearch, setVocabSearch] = useState("");
   const [showIndividualVocabs, setShowIndividualVocabs] = useState(false);
   const [editingQuizIds, setEditingQuizIds] = useState({});
@@ -264,11 +265,14 @@ export default function SourceSessionResourcePicker({
                       />
                       <div className="min-w-0 flex-1">
                         <div className="font-bold text-slate-800 dark:text-slate-100 flex flex-wrap items-center gap-1.5">
-                          <Link to={sourcePath(q.id)}
+                          <Link to={sourcePath(q.revisionId || q.id)}
                             target="_blank" rel="noopener noreferrer"
                             className="break-words hover:text-violet-600 hover:underline dark:hover:text-violet-300">
                             {ov.title || q.title}
                           </Link>
+                          {q.revisionId && <span className="rounded-md bg-emerald-100 px-2 py-1 text-[11px] font-bold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                            {checked ? "Sẽ dùng bản sửa" : "Bản sửa"} #{q.revisionId} · Giữ nguyên đề gốc #{q.id}
+                          </span>}
                           {checked && (
                             <span
                               className={`rounded-md px-1.5 py-0.5 text-[9.5px] font-bold ${
@@ -300,7 +304,7 @@ export default function SourceSessionResourcePicker({
 
                     <div className="flex flex-wrap items-center gap-2 pl-6">
                     <Link target="_blank" rel="noopener noreferrer"
-                      to={sourcePath(q.id)}
+                      to={sourcePath(q.revisionId || q.id)}
                       aria-label={"Xem và sửa câu hỏi đề gốc " + q.title}
                       className="inline-flex items-center gap-1 rounded-lg bg-violet-100 px-2 py-1 text-xs font-bold text-violet-800 hover:bg-violet-200 dark:bg-violet-900 dark:text-violet-100">
                       Xem tổng quan đề <ExternalLink size={12} />
