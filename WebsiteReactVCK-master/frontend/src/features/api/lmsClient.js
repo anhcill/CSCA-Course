@@ -2338,8 +2338,8 @@ export const executeClassContentReuse = async (classId, payload) => (
   })
 );
 
-export const fetchClassContentReuseHistory = async (classId, { limit = 20 } = {}) => (
-  request(`/live-classes/${encodeURIComponent(classId)}/content-reuse/history?limit=${encodeURIComponent(limit)}`)
+export const fetchClassContentReuseHistory = async (classId, { limit = 20, sessionId } = {}) => (
+  request(`/live-classes/${encodeURIComponent(classId)}/content-reuse/history?${new URLSearchParams(sessionId ? { sessionId } : { limit })}`)
 );
 
 export const undoClassContentReuseJob = async (classId, jobId) => (

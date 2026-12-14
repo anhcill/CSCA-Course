@@ -1,4 +1,5 @@
 import express from "express";
+import { listSessionImports } from "../services/sessionImports.service.js";
 import { getClient, query } from "../db/connect.js";
 import protectRoute from "../middleware/protectRoute.js";
 import requireRole from "../middleware/requireRole.js";
@@ -186,6 +187,12 @@ export const createClassContentReuseRouter = ({
     }
     try {
       if (!(await ensureTargetAccess(req, res, targetClassId))) return;
+      if (req.query.sessionId !== undefined) {
+        const sessionId = parsePositiveId(req.query.sessionId);
+        if (!sessionId) return res.status(422).json({ success: false, message: "Buổi học không hợp lệ." });
+        const data = await listSessionImports(db, targetClassId, sessionId);
+        return res.json({ success: true, data });
+      }
       const data = await listContentReuseHistory(db, {
         targetClassId,
         limit: req.query.limit,

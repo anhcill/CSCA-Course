@@ -1555,6 +1555,7 @@ const loadExecutionPlan = async (client, targetClassId, rawPayload) => {
 
     const plan = {
       targetSession,
+      importedSources: [],
       enabledTypes: [...enabledTypes],
       quizzesToCreate: [],
       quizzesSkipped: 0,
@@ -1617,6 +1618,11 @@ const loadExecutionPlan = async (client, targetClassId, rawPayload) => {
       const sid = srcEntry.sourceSessionId;
       const sourceSession = sourceSessionMap.get(sid);
       const resCfg = srcEntry.resources;
+      const items = {};
+      plan.importedSources.push({ sourceSessionId: sid, title: sourceSession.title, items });
+      const note = (type, id, title) => {
+        (items[type] ??= []).push({ id: Number(id), title: title || `#${id}` });
+      };
 
       if (resCfg.quizzes?.enabled) {
         const all = srcData.quizzes.get(sid) || [];
@@ -1670,6 +1676,7 @@ const loadExecutionPlan = async (client, targetClassId, rawPayload) => {
           }
           seenSourceQuizIds.add(sourceQuizId);
           plan.quizzesToCreate.push({ quiz: q, sourceSession, resolved });
+          note("quizzes", q.id, resolved.title);
         }
       }
 
@@ -1687,6 +1694,7 @@ const loadExecutionPlan = async (client, targetClassId, rawPayload) => {
           }
           seenSourceAssignmentIds.add(sourceAssignmentId);
           plan.assignmentsToCreate.push({ assignment: a, sourceSession });
+          note("assignments", a.id, a.title);
         }
       }
 
@@ -1709,6 +1717,7 @@ const loadExecutionPlan = async (client, targetClassId, rawPayload) => {
           }
           existingVocabKeys.add(key);
           plan.vocabulariesToCreate.push(v);
+          note("vocabularies", v.id, v.term);
         }
       }
 
@@ -1724,6 +1733,7 @@ const loadExecutionPlan = async (client, targetClassId, rawPayload) => {
           }
           existingFormulaKeys.add(key);
           plan.formulasToCreate.push(f);
+          note("formulas", f.id, f.name_vi || f.name_zh);
         }
       }
 
@@ -1739,6 +1749,7 @@ const loadExecutionPlan = async (client, targetClassId, rawPayload) => {
           }
           existingFileIds.add(fid);
           plan.filesToAttach.push(f);
+          note("files", f.file_id, f.original_name);
         }
       }
 
@@ -1747,6 +1758,7 @@ const loadExecutionPlan = async (client, targetClassId, rawPayload) => {
         const idSet = resCfg.theory.itemIds ? new Set(resCfg.theory.itemIds) : null;
         if (th && (!idSet || idSet.has(Number(th.id)))) {
           plan.theoriesToMerge.push(th);
+          note("theory", th.id, th.title || sourceSession.title);
         }
       }
 
@@ -1762,6 +1774,7 @@ const loadExecutionPlan = async (client, targetClassId, rawPayload) => {
           }
           existingVideoAssetIds.add(assetId);
           plan.videosToCreate.push(v);
+          note("videos", v.id, v.title);
         }
       }
     }
@@ -1774,6 +1787,7 @@ const loadExecutionPlan = async (client, targetClassId, rawPayload) => {
         totals.theory.create += 1;
       } else if (skipDuplicates) {
         plan.theoryAction = "skip";
+        for (const source of plan.importedSources) delete source.items.theory;
         totals.theory.skip += 1;
       } else {
         plan.theoryAction = isReplace ? "replace" : "append";
@@ -2006,6 +2020,9 @@ export const executeContentReuse = async (client, { targetClassId, payload, acto
   }
 
   const manifest = {
+    sessionImports: Object.fromEntries(plan.sessionPlans.map(sp => [
+      sp.targetSession.id, sp.importedSources.filter(source => Object.keys(source.items).length),
+    ])),
     quizIds: [],
     assignmentIds: [],
     vocabIds: [],

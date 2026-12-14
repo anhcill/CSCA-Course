@@ -12,12 +12,14 @@ import {
   executeClassContentReuse,
   fetchClassContentReuseBlueprint,
   fetchClassContentReuseSources,
+  fetchClassContentReuseHistory,
 } from "../../../api/lmsClient";
 import SourceSessionResourcePicker from "./SourceSessionResourcePicker";
 import QuizReuseSettingsPanel from "./QuizReuseSettingsPanel";
 import {
   LAST_SOURCE_CLASS_STORAGE_KEY,
   RESOURCE_PRESETS,
+  RESOURCE_META,
   buildReusePayload,
   createDefaultQuizConfig,
   createDefaultResourceFlags,
@@ -38,8 +40,25 @@ export default function SessionContentReuseDrawer({
   onImported,
 }) {
   const [sourcesLoading, setSourcesLoading] = useState(true);
+  const [history, setHistory] = useState([]);
+  const [historyState, setHistoryState] = useState("loading");
+  useEffect(() => {
+    let active = true;
+    setHistoryState("loading");
+    setHistory([]);
+    fetchClassContentReuseHistory(classId, { sessionId }).then(res => {
+      if (!active) return;
+      setHistory(res.data || []);
+      setHistoryState("ready");
+    }).catch(() => { if (active) setHistoryState("error"); });
+    return () => { active = false; };
+  }, [classId, sessionId]);
   const [sourceClasses, setSourceClasses] = useState([]);
   const [selectedSourceClassId, setSelectedSourceClassId] = useState("");
+  const previousSources = useMemo(() => history
+    .filter(job => String(job.sourceClassId) === String(selectedSourceClassId))
+    .flatMap(job => job.sources), [history, selectedSourceClassId]);
+  const usedSourceIds = new Set(previousSources.map(s => Number(s.sourceSessionId)));
 
   const [blueprintLoading, setBlueprintLoading] = useState(false);
   const [blueprint, setBlueprint] = useState(null);
@@ -198,6 +217,26 @@ export default function SessionContentReuseDrawer({
       return;
     }
 
+    const repeated = new Set();
+    for (const src of payload.mappings[0].sources) {
+      for (const past of previousSources.filter(s => Number(s.sourceSessionId) === src.sourceSessionId)) {
+        if (!past.items) {
+          repeated.add("Buổi nguồn đã dùng trước đây");
+          continue;
+        }
+        for (const { key, shortLabel } of RESOURCE_META) {
+          const cfg = src.resources[key];
+          if (cfg?.enabled && past.items[key]?.some(item => !cfg.itemIds || cfg.itemIds.includes(item.id))) repeated.add(shortLabel);
+        }
+      }
+    }
+    if (repeated.size && !window.confirm(
+      "Buổi này đã lấy học liệu từ nguồn bạn chọn. Có thể trùng các mục sau\n" +
+      [...repeated].join(" · ") + "\n\n" +
+      (conflictPolicy === "append_skip_duplicates" ? "Hệ thống sẽ bỏ qua mục nhận diện là trùng." :
+        conflictPolicy === "append_all" ? "Chế độ hiện tại có thể tạo bản trùng." : "Chế độ hiện tại sẽ thay thế học liệu đã chọn.") +
+      "\nBạn vẫn muốn nhập?"
+    )) return;
     setSubmitting(true);
     try {
       const res = await executeClassContentReuse(classId, payload);
@@ -275,6 +314,43 @@ export default function SessionContentReuseDrawer({
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
+          {historyState === "loading" && <p className="text-xs text-slate-500">Đang kiểm tra lịch sử của buổi này…</p>}
+          {historyState === "error" && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">Không tải được lịch sử. Hãy kiểm tra học liệu đã có trước khi nhập.</p>}
+          {historyState === "ready" && !history.length && <p className="text-xs text-slate-500 dark:text-slate-400">Chưa ghi nhận lần lấy học liệu nào vào buổi này.</p>}
+          {history.length > 0 && (
+            <section className="rounded-2xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-700 dark:bg-amber-950/30 dark:text-amber-100">
+              <h3 className="flex items-center gap-2 font-black"><CheckCircle2 size={16} /> Lịch sử lấy học liệu vào buổi này ({history.length})</h3>
+              <div className="mt-2 max-h-60 divide-y divide-amber-300/40 overflow-y-auto">
+                {history.map(job => (
+                  <div key={job.id} className="space-y-1 py-2">
+                    <div className="flex flex-wrap justify-between gap-1">
+                      <strong>{job.sourceClassTitle || "Lớp nguồn #" + job.sourceClassId}</strong>
+                      <time className="opacity-80">{new Date(job.createdAt).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" })}</time>
+                    </div>
+                    {job.sources.map(source => (
+                      <div key={source.sourceSessionId} className="space-y-1.5">
+                        <p>Từ buổi {source.title || "#" + source.sourceSessionId} → {sessionTitle || "Buổi #" + sessionId}</p>
+                        {RESOURCE_META.map(({ key, shortLabel }) => {
+                          const items = source.items?.[key];
+                          return items?.length ? (
+                            <details key={key} className="rounded-lg bg-white/70 px-2 py-1.5 dark:bg-slate-900/60">
+                              <summary className="cursor-pointer font-bold">{items.length} {shortLabel} · {items[0].title}{items.length > 1 && " …"}</summary>
+                              <ul className="ml-4 mt-1 list-disc space-y-1 break-words">
+                                {items.map(item => <li key={item.id}>{item.title}</li>)}
+                              </ul>
+                            </details>
+                          ) : null;
+                        })}
+                      </div>
+                    ))}
+                    {job.legacy && <p className="font-semibold">{job.counts
+                      ? RESOURCE_META.filter(m => job.counts[m.key]).map(m => job.counts[m.key] + " " + m.shortLabel).join(" · ") + " · Lịch sử cũ chưa lưu tên từng mục."
+                      : "Lần nhập nhiều buổi trước đây chưa lưu số lượng riêng cho buổi này."}</p>}
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
           {/* 1. Pick Source Class */}
           <div className="space-y-1.5">
             <label className="text-xs font-extrabold text-[#102f63] dark:text-white">
@@ -328,7 +404,7 @@ export default function SessionContentReuseDrawer({
                       value={s.id}
                       disabled={selectedSources.some((x) => x.sourceSessionId === s.id) || Number(s.id) === Number(sessionId)}
                     >
-                      #{s.order} {s.title} — {s.counts.quizzes} Quiz · {s.counts.files} Slide · {s.counts.vocabularies} Từ · {s.counts.formulas} CT
+                      {usedSourceIds.has(Number(s.id)) ? "✓ Đã dùng · " : ""}#{s.order} {s.title} — {s.counts.quizzes} Quiz · {s.counts.files} Slide · {s.counts.vocabularies} Từ · {s.counts.formulas} CT
                     </option>
                   ))}
                 </select>
@@ -369,6 +445,7 @@ export default function SessionContentReuseDrawer({
                     <div className="flex items-center justify-between gap-2">
                       <div className="text-xs font-black text-[#102f63] dark:text-sky-200 truncate">
                         Nguồn #{srcObj?.order}: {srcObj?.title}
+                        {usedSourceIds.has(Number(src.sourceSessionId)) && <span className="ml-2 text-amber-700 dark:text-amber-300">· Đã dùng cho buổi này</span>}
                       </div>
                       <button
                         type="button"
@@ -448,7 +525,7 @@ export default function SessionContentReuseDrawer({
             )}
             <button
               type="button"
-              disabled={submitting || selectedSources.length === 0}
+              disabled={submitting || historyState === "loading" || selectedSources.length === 0}
               onClick={handleImport}
               className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 px-5 py-2 text-xs font-bold text-white shadow-md hover:brightness-105 disabled:opacity-50"
             >
