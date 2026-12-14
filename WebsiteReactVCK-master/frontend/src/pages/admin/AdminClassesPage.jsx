@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
+import { resolveSessionSubject } from "../../features/admin/components/calendar/calendarSubjectUtils";
 import toast from "react-hot-toast";
 import {
   FiBookOpen,
@@ -40,7 +41,17 @@ import {
 } from "../../utils/classWallpapers";
 import Loading from "../../components/Loading.jsx";
 
+const subjectTabs = [
+  ["math", "Toán"],
+  ["physics", "Vật lý"],
+  ["chemistry", "Hóa học"],
+  ["chinese_social", "Tiếng Trung xã hội"],
+  ["chinese_science", "Tiếng Trung tự nhiên"],
+  ["other", "Khác"],
+].map(([key, label]) => ({ ...resolveSessionSubject({ subject_key: key }).theme, key, label }));
+
 export default function AdminClassesPage() {
+  const [params, setParams] = useSearchParams();
   const [classes, setClasses] = useState([]);
   const [pendingMemberships, setPendingMemberships] = useState([]);
   const [pendingExpanded, setPendingExpanded] = useState(true);
@@ -236,16 +247,24 @@ export default function AdminClassesPage() {
   const mappedCount = classes.filter((c) => c.mappingStatus === "MAPPED").length;
   const pendingMappingCount = classes.filter((c) => c.mappingStatus === "PENDING").length;
 
-  const filteredClasses = classes.filter((cls) => {
+  const bySubject = new Map(subjectTabs.map(({ key }) => [key, []]));
+  const term = searchTerm.trim().toLowerCase();
+  const matches = classes.filter((cls) => {
     const matchesStatus = statusFilter === "ALL" || cls.mappingStatus === statusFilter;
-    const term = searchTerm.toLowerCase();
     const matchesSearch =
-      !searchTerm ||
+      !term ||
       cls.code.toLowerCase().includes(term) ||
       cls.name.toLowerCase().includes(term) ||
       cls.teacherName.toLowerCase().includes(term);
     return matchesStatus && matchesSearch;
   });
+  for (const cls of matches) {
+    const { key } = resolveSessionSubject({ title: cls.name });
+    (bySubject.get(key) ?? bySubject.get("other")).push(cls);
+  }
+  const selected = params.get("subject");
+  const subject = selected === "all" || bySubject.has(selected) ? selected : "math";
+  const filteredClasses = subject === "all" ? matches : bySubject.get(subject);
 
   return (
     <div className="min-w-0 space-y-5 pb-12">
@@ -436,37 +455,62 @@ export default function AdminClassesPage() {
       </div>
 
       {/* Filter & Search Bar */}
-      <div className="rounded-2xl border border-slate-200/80 bg-white/90 p-3 dark:border-slate-800 dark:bg-slate-900/90 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {[
-            { id: "ALL", label: "Tất cả" },
-            { id: "MAPPED", label: "Đã liên kết" },
-            { id: "PENDING", label: "Chờ liên kết" },
-          ].map((item) => (
+      <div className="rounded-2xl border border-slate-200/80 bg-white/90 p-3 dark:border-slate-800 dark:bg-slate-900/90">
+        <div role="group" aria-label="Môn học" className="flex flex-wrap gap-2 border-b border-slate-200 pb-3 dark:border-slate-800">
+          {[...subjectTabs, { key: "all", label: "Tất cả môn", Icon: FiBookOpen, tabActive: "border-blue-600 bg-blue-600 text-white" }].map(({ key, label, Icon, tabActive }) => (
             <button
-              key={item.id}
+              key={key}
               type="button"
-              onClick={() => setStatusFilter(item.id)}
-              className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
-                statusFilter === item.id
-                  ? "bg-blue-600 text-white shadow-xs"
-                  : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
-              }`}
+              aria-pressed={subject === key}
+              onClick={() => {
+                const next = new URLSearchParams(params);
+                next.set("subject", key);
+                setParams(next, { replace: true, preventScrollReset: true });
+              }}
+              className={`inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold transition ${subject === key
+                ? tabActive
+                : "border-slate-200 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"}`}
             >
-              {item.label}
+              <Icon size={16} aria-hidden="true" />
+              {label}
+              <span className={`rounded-full px-1.5 text-[11px] tabular-nums ${subject === key ? "bg-white/20" : "bg-slate-100 dark:bg-slate-800"}`}>
+                {key === "all" ? matches.length : bySubject.get(key).length}
+              </span>
             </button>
           ))}
         </div>
+        <div className="mt-3 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {[
+              { id: "ALL", label: "Mọi trạng thái" },
+              { id: "MAPPED", label: "Đã liên kết" },
+              { id: "PENDING", label: "Chờ liên kết" },
+            ].map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setStatusFilter(item.id)}
+                className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                  statusFilter === item.id
+                    ? "bg-blue-600 text-white shadow-xs"
+                    : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
 
-        <div className="relative w-full sm:w-72">
-          <FiSearch className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-          <input
-            type="text"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Tìm mã lớp, tên lớp, giảng viên..."
-            className="w-full rounded-xl border border-slate-200 bg-slate-50/80 pl-9 pr-3 py-2 text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100"
-          />
+          <div className="relative w-full sm:w-72">
+            <FiSearch className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Tìm mã lớp, tên lớp, giảng viên..."
+              className="w-full rounded-xl border border-slate-200 bg-slate-50/80 pl-9 pr-3 py-2 text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100"
+            />
+          </div>
         </div>
       </div>
 

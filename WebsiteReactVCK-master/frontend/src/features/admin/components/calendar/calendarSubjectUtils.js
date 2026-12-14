@@ -128,8 +128,8 @@ const CLIENT_SUBJECT_RULES = [
   ["chinese_social", /tieng\s*trung\s*(xa\s*hoi|nhan\s*van)|\bttxh\b|xa\s*hoi/],
   ["chinese_science", /tieng\s*trung\s*tu\s*nhien|\btttn\b|tu\s*nhien/],
   ["math", /\btoan\b|\bmath(?:ematics)?\b|\bdai\s*so\b|\bgiai\s*tich\b/],
-  ["physics", /\bvat\s*l[yi]\b|\bphysics\b/],
-  ["chemistry", /\bhoa\s*hoc\b|\bmon\s*hoa\b|\bhoa\b.*\b(csca|lop|thang)\b|\bchemistry\b/],
+  ["physics", /\bvat\s*l[yi]\b|\bphysics\b|^ly\b/],
+  ["chemistry", /^hoa\b|\bhoa\s*hoc\b|\bmon\s*hoa\b|\bhoa\b.*\b(csca|lop|thang)\b|\bchemistry\b/],
   ["chinese_general", /tieng\s*trung|\bhskk?\b|\bchinese\b/],
   ["interview", /phong\s*van|\binterview\b/],
 ];
