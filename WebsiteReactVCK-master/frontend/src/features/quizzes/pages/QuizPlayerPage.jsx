@@ -569,7 +569,11 @@ export default function QuizPlayerPage() {
       }
     } catch (err) {
       console.error('Submit quiz failed:', err);
-      alert('Không thể kết nối máy chủ nộp bài. Dữ liệu đã được lưu an toàn trong máy bạn.');
+      const reason = err?.status === 400
+        ? (err.message || 'Máy chủ từ chối dữ liệu bài làm.')
+        : err?.status === 401 ? 'Phiên đăng nhập đã hết hạn.'
+        : err?.status ? `Máy chủ trả về lỗi ${err.status}.` : 'Không nhận được xác nhận từ máy chủ.';
+      alert(`Chưa xác nhận nộp bài. ${reason} Hãy giữ tab này và thử lại. Nếu lỗi tiếp diễn, báo giáo viên mã đề #${quizId}, lượt #${attemptId}.`);
     } finally {
       setSubmitting(false);
     }

@@ -184,6 +184,13 @@ export const normalizeQuizAnswers = (questions, rawAnswers) => {
     if (value === undefined || value === null || value === "") continue;
     const options = parseJsonArray(question.options_json).map((option) => String(option.key));
     if (questionType(question) === "multiple_choice") {
+      // Legacy Record quizzes use multiple_choice for a single keyed answer.
+      // Keep the scalar shape so the player can restore it after a reload.
+      if (typeof value === "string" && options.includes(value) &&
+          normalizeAnswerArray(question.correct_answer).length === 1) {
+        normalized[String(question.id)] = value;
+        continue;
+      }
       if (!Array.isArray(value) || value.length > options.length || value.some((item) => !options.includes(String(item)))) {
         return { error: "Đáp án nhiều lựa chọn không hợp lệ", answers: {}, assetIds: [] };
       }

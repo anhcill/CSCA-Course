@@ -21,6 +21,19 @@ const objective = (id, sortOrder, correct = "A") => ({
   sort_order: sortOrder,
 });
 
+test("Record quiz accepts and restores a single choice for legacy multiple_choice questions", () => {
+  const q = { ...objective(831, 1), question_type: "multiple_choice" };
+  for (const option of ["A", "B"]) {
+    const saved = normalizeQuizAnswers([q], { 831: option });
+    assert.deepEqual(saved.answers, { 831: option });
+    assert.equal(buildQuizResult([q], saved.answers).review[0].isCorrect, option === "A");
+  }
+  assert.ok(normalizeQuizAnswers([q], { 831: "Z" }).error);
+  const multi = { ...q, correct_answer: ["A", "B"] };
+  assert.ok(normalizeQuizAnswers([multi], { 831: "B" }).error);
+  assert.deepEqual(normalizeQuizAnswers([multi], { 831: ["B", "A"] }).answers[831], ["B", "A"]);
+});
+
 const essay = (id, sortOrder) => ({
   id,
   quiz_id: 10,
