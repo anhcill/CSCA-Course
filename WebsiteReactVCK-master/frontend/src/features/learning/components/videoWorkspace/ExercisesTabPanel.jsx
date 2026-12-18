@@ -28,7 +28,7 @@ export default function ExercisesTabPanel({
               <span>Trắc nghiệm &amp; Quiz củng cố</span>
             </h3>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              {hasVideo && watchWaived ? "Tạm miễn thời lượng xem video. Bạn vẫn cần đạt điểm yêu cầu của từng đề." : hasVideo ? `Đạt điểm yêu cầu và xem ít nhất ${REQUIRED_WATCH_PERCENT}% video để hoàn thành phần này.` : "Đạt điểm yêu cầu của từng đề để hoàn thành phần trắc nghiệm."}
+              {hasVideo && watchWaived ? "Tạm thời không cần xem đủ 50% video để sang bài tiếp theo. Bạn vẫn cần đạt điểm yêu cầu của từng đề." : hasVideo ? `Đạt điểm yêu cầu và xem ít nhất ${REQUIRED_WATCH_PERCENT}% video để hoàn thành phần này.` : "Đạt điểm yêu cầu của từng đề để hoàn thành phần trắc nghiệm."}
             </p>
           </div>
           <span className="rounded-lg bg-slate-100 px-2.5 py-1 font-mono text-xs font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">

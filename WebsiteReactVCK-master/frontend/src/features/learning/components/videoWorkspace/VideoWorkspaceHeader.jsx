@@ -178,7 +178,7 @@ export default function VideoWorkspaceHeader({
                       <div>
                         <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">Thời gian xem bài</p>
                         <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                          {watchWaived ? "Tạm miễn thời lượng xem video" : activeVideoCompleted ? "Đã đạt điều kiện mở bài" : `Mục tiêu ${REQUIRED_WATCH_PERCENT}% video`}
+                          {watchWaived ? "Tạm thời không cần xem đủ 50% video để sang bài tiếp theo" : activeVideoCompleted ? "Đã đạt điều kiện mở bài" : `Mục tiêu ${REQUIRED_WATCH_PERCENT}% video`}
                         </p>
                       </div>
                     </div>
