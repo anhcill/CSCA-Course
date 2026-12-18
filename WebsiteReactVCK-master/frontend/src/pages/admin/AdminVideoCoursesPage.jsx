@@ -35,6 +35,8 @@ import {
   createAdminVideoCourseLesson,
   createAdminVideoCourseSection,
   createBunnyVideoUploadIntent,
+  startDriveVideoImport,
+  getDriveVideoImport,
   deleteAdminVideo,
   deleteAdminVideoCourseLesson,
   deleteAdminVideoCourseSection,
@@ -227,6 +229,8 @@ const AdminVideoCoursesPage = () => {
   const [uploadModalUnit, setUploadModalUnit] = useState(null); // { id, title, unitType: 'class_session' | 'lesson', replaceVideoId?: string }
   const [uploadVideoTitle, setUploadVideoTitle] = useState("");
   const [uploadFile, setUploadFile] = useState(null);
+  const [fromDrive, setFromDrive] = useState(false);
+  const [driveLink, setDriveLink] = useState("");
   const [uploadProgress, setUploadProgress] = useState(0);
   const [uploadStage, setUploadStage] = useState("idle"); // idle | intent | tus | attaching | done | error
   const [uploadStatusMessage, setUploadStatusMessage] = useState("");
@@ -516,6 +520,8 @@ const AdminVideoCoursesPage = () => {
       replaceVideoId,
     });
     setUploadVideoTitle(unit.title || "Video bài giảng");
+    setFromDrive(false);
+    setDriveLink("");
     setUploadFile(null);
     setUploadProgress(0);
     setUploadStage("idle");
@@ -526,7 +532,7 @@ const AdminVideoCoursesPage = () => {
   const handleStartBunnyUpload = async (e) => {
     e.preventDefault();
     if (!uploadModalUnit || !uploadVideoTitle.trim()) return;
-    if (!uploadFile) {
+    if (!fromDrive && !uploadFile) {
       toast.error("Vui lòng chọn tệp video cần tải lên");
       return;
     }
@@ -536,7 +542,10 @@ const AdminVideoCoursesPage = () => {
       setUploadProgress(5);
       setUploadStatusMessage("Đang tạo phiên tải video an toàn...");
 
-      const intentRes = await createBunnyVideoUploadIntent({
+      const intentRes = fromDrive ? await startDriveVideoImport({
+        title: uploadVideoTitle.trim(),
+        link: driveLink.trim(),
+      }) : await createBunnyVideoUploadIntent({
         title: uploadVideoTitle.trim(),
         fileSizeBytes: uploadFile.size,
         mimeType: uploadFile.type || "video/mp4",
@@ -547,13 +556,26 @@ const AdminVideoCoursesPage = () => {
       }
 
       setUploadStage("tus");
-      setUploadProgress(10);
-      setUploadStatusMessage("Đang tải video lên kho lưu trữ...");
-      await uploadFileToBunnyTus({
-        file: uploadFile,
-        intent,
-        onProgress: (percent) => setUploadProgress(10 + Math.round(percent * 0.8)),
-      });
+      const onProgress = (percent) => setUploadProgress(10 + Math.round(percent * 0.8));
+      onProgress(0);
+      if (fromDrive) {
+        setUploadStatusMessage("Đang chuyển từ Drive sang Bunny. Giữ tab mở đến khi gắn xong video.");
+        let failures = 0;
+        while (true) {
+          await new Promise((resolve) => setTimeout(resolve, 3000));
+          try {
+            const { data } = await getDriveVideoImport(intent.assetId);
+            failures = 0;
+            onProgress(data.percent);
+            if (data.percent === 100) break;
+          } catch (error) {
+            if ((error.status >= 400 && error.status < 500 && error.status !== 408) || ++failures >= 4) throw error;
+          }
+        }
+      } else {
+        setUploadStatusMessage("Đang tải video lên kho lưu trữ...");
+        await uploadFileToBunnyTus({ file: uploadFile, intent, onProgress });
+      }
 
       setUploadStage("attaching");
       setUploadProgress(92);
@@ -1803,6 +1825,32 @@ const AdminVideoCoursesPage = () => {
                 />
               </div>
 
+              <fieldset disabled={uploadBusy || uploadStage === "done"} className="flex gap-5 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                <legend className="mb-2">Nguồn video</legend>
+                {["Từ máy tính", "Google Drive"].map((label, index) => (
+                  <label key={label} className="flex items-center gap-2 cursor-pointer">
+                    <input type="radio" name="videoSource" checked={fromDrive === (index === 1)}
+                      onChange={() => {
+                        setFromDrive(index === 1);
+                        setUploadAutoPublish(index === 0);
+                        setUploadFile(null);
+                        setUploadStage("idle");
+                      }} />
+                    {label}
+                  </label>
+                ))}
+              </fieldset>
+              {fromDrive ? (
+                <div className="space-y-2 text-xs text-slate-600 dark:text-slate-300">
+                  <label htmlFor="drive-video-link" className="block font-bold">Link một video Google Drive</label>
+                  <input id="drive-video-link" type="url" required value={driveLink}
+                    placeholder="https://drive.google.com/file/d/…/view"
+                    disabled={uploadBusy || uploadStage === "done"} className={inputClass}
+                    onChange={(event) => setDriveLink(event.target.value)} />
+                  <p>Chia sẻ quyền xem và tải xuống cho tài khoản dịch vụ. Chỉ video này được nhập (tối đa 10 GB).</p>
+                  {uploadModalUnit.replaceVideoId && <p>Thay thế sẽ áp dụng ở mọi bài dùng chung video cũ.</p>}
+                </div>
+              ) : (
               <div>
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
                   Chọn tệp video (MP4, MOV, WebM, MKV)
@@ -1817,7 +1865,8 @@ const AdminVideoCoursesPage = () => {
                 />
               </div>
 
-              <label className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-300 cursor-pointer">
+              )}
+              {!uploadModalUnit.replaceVideoId && <label className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-300 cursor-pointer">
                 <input
                   type="checkbox"
                   disabled={uploadBusy || uploadStage === "done"}
@@ -1826,7 +1875,7 @@ const AdminVideoCoursesPage = () => {
                   className="rounded border-slate-300 accent-blue-600"
                 />
                 <span>Tự động xuất bản ngay khi video xử lý xong</span>
-              </label>
+              </label>}
 
               {uploadStage !== "idle" && (
                 <div
@@ -1902,7 +1951,7 @@ const AdminVideoCoursesPage = () => {
                     className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50 transition"
                   >
                     <FiUploadCloud className="h-3.5 w-3.5" />
-                    <span>{uploadStage === "error" ? "Thử tải lại" : "Tải lên & gắn video"}</span>
+                    <span>{uploadStage === "error" ? "Thử lại" : fromDrive ? "Nhập từ Drive" : "Tải lên & gắn video"}</span>
                   </button>
                 )}
               </div>

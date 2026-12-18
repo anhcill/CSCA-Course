@@ -4,4 +4,7 @@ frontend/dist
 .git
 .env
 .env.*
+backend/.env
+backend/.env.*
+**/backend/.env
 npm-debug.log*

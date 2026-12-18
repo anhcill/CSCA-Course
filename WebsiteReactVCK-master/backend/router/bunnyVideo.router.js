@@ -1,4 +1,5 @@
 import express from "express";
+import { startDriveImport } from "../services/driveVideo.service.js";
 import { query } from "../db/connect.js";
 import protectRoute from "../middleware/protectRoute.js";
 import requireAdmin from "../middleware/requireAdmin.js";
@@ -286,6 +287,35 @@ export const verifyLearnerVideoAccess = async ({
 // ============================================================================
 // 1. POST /api/admin/video-assets/upload-intent
 // ============================================================================
+router.post("/admin/video-assets/drive", protectRoute, requireAdmin, async (req, res) => {
+  res.setHeader("Cache-Control", "private, no-store");
+  if (!checkRateLimit("upload:" + req.user.id, 30, 60_000))
+    return sendError(res, 429, "Vui lòng chờ trước khi nhập tiếp.", "RATE_LIMITED");
+  try {
+    const data = await startDriveImport({ link: req.body?.link, title: req.body?.title, userId: req.user.id });
+    return res.status(202).json({ success: true, data });
+  } catch (error) {
+    if (error instanceof BunnyStreamError) return sendError(res, error.status, error.message, error.errorCode);
+    return sendError(res, 502, "Không thể bắt đầu nhập video từ Drive.", "DRIVE_IMPORT_ERROR");
+  }
+});
+
+router.get("/admin/video-assets/drive/:id", protectRoute, requireAdmin, async (req, res, next) => {
+  res.setHeader("Cache-Control", "private, no-store");
+  try {
+    const result = await query(
+      "SELECT provider_metadata->'driveImport' AS progress, playback_status FROM video_assets WHERE id=$1 AND uploaded_by=$2 AND deleted_at IS NULL",
+      [parsePositiveId(req.params.id), req.user.id],
+    );
+    const row = result.rows[0];
+    const data = row?.progress;
+    if (!data) return sendError(res, 404, "Không tìm thấy phiên nhập video.", "NOT_FOUND");
+    if (data.error || row.playback_status === "failed" || (data.percent < 100 && Date.now() - data.at > 300000))
+      return sendError(res, 422, data.error || "Phiên nhập video bị gián đoạn. Vui lòng thử lại.", "DRIVE_IMPORT_ERROR");
+    return res.json({ success: true, data });
+  } catch (error) { return next(error); }
+});
+
 router.post("/admin/video-assets/upload-intent", protectRoute, requireAdmin, async (req, res) => {
   res.setHeader("Cache-Control", "private, no-store");
   if (!checkRateLimit(`upload:${req.user.id}`, 30, 60_000)) {

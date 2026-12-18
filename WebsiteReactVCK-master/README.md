@@ -2,6 +2,15 @@
 
 Ứng dụng gồm website công khai và LMS riêng cho học viên, giáo viên và admin. Backend Express dùng PostgreSQL; frontend React/Vite chạy độc lập khi phát triển và được build vào `frontend/dist` khi release.
 
+## Nhập từng video Google Drive vào khóa học
+
+1. Trong Google Cloud, bật Google Drive API, tạo tài khoản dịch vụ và khóa JSON. Không đưa tệp khóa vào Git hoặc frontend.
+2. Trên máy chủ API, đặt hai biến môi trường riêng tư. Gán `GOOGLE_DRIVE_CLIENT_EMAIL` và `GOOGLE_DRIVE_PRIVATE_KEY` lần lượt bằng `client_email` và `private_key` trong JSON. Khóa có thể dùng xuống dòng hoặc `\n`. Khởi động lại API. Cần cấu hình Bunny Stream và webhook như khi tải từ máy.
+3. Từ tài khoản giữ bản ghi, chia sẻ tệp hoặc thư mục chứa bản ghi cho email dịch vụ với quyền xem, cho phép tải xuống. Chỉ chia sẻ video mà quản trị viên được phép nhập.
+4. Ở trang quản trị khóa video, chọn bài, mở tải video, chọn Google Drive, dán link một tệp rồi nhấn Nhập từ Drive. Giữ tab mở tới khi gắn xong. Mặc định video mới nhập chưa xuất bản. Thay thế ảnh hưởng đến mọi bài dùng chung video cũ.
+
+Máy chủ truyền video trực tiếp sang Bunny (tối đa 10 GB). Nếu đóng tab trước khi gắn, video có thể đã chuyển sang Bunny nhưng chưa gắn vào bài. Tác vụ không tự tiếp tục sau khi máy chủ khởi động lại.
+
 ## Chạy local
 
 Yêu cầu Node.js 20+ và PostgreSQL/Railway PostgreSQL.

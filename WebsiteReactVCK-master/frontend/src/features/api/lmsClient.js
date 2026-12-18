@@ -1910,6 +1910,15 @@ export const updateVideoWatchProgress = async (
   })
 );
 
+export const startDriveVideoImport = (payload) => request("/admin/video-assets/drive", {
+  method: "POST",
+  body: JSON.stringify(payload),
+  timeoutMs: LONG_RUNNING_TIMEOUT_MS,
+});
+
+export const getDriveVideoImport = (id) =>
+  request("/admin/video-assets/drive/" + encodeURIComponent(id));
+
 export const createBunnyVideoUploadIntent = async (payload) => (
   request("/admin/video-assets/upload-intent", {
     method: "POST",
