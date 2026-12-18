@@ -9,6 +9,8 @@ import { REQUIRED_WATCH_PERCENT } from "./workspaceUtils";
 
 export default function ExercisesTabPanel({
   quizzes = [],
+  videoRequirements = [],
+  watchWaived = false,
   hasVideo = true,
   assignments = [],
   canSubmitAssignments = true,
@@ -26,7 +28,7 @@ export default function ExercisesTabPanel({
               <span>Trắc nghiệm &amp; Quiz củng cố</span>
             </h3>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              {hasVideo ? `Đạt điểm yêu cầu và xem ít nhất ${REQUIRED_WATCH_PERCENT}% video để hoàn thành phần này.` : "Đạt điểm yêu cầu của từng đề để hoàn thành phần trắc nghiệm."}
+              {hasVideo && watchWaived ? "Tạm miễn thời lượng xem video. Bạn vẫn cần đạt điểm yêu cầu của từng đề." : hasVideo ? `Đạt điểm yêu cầu và xem ít nhất ${REQUIRED_WATCH_PERCENT}% video để hoàn thành phần này.` : "Đạt điểm yêu cầu của từng đề để hoàn thành phần trắc nghiệm."}
             </p>
           </div>
           <span className="rounded-lg bg-slate-100 px-2.5 py-1 font-mono text-xs font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
@@ -65,7 +67,9 @@ export default function ExercisesTabPanel({
                     ) : (
                       <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">
                         <Clock className="h-3 w-3" />
-                        Cần hoàn thành để mở bài tiếp
+                        {videoRequirements.some((item) => String(item.id) === String(quiz.id))
+                          ? "Cần hoàn thành để xem video"
+                          : "Cần hoàn thành để mở bài tiếp"}
                       </span>
                     )}
                   </div>

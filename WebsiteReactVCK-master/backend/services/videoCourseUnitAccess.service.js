@@ -1,6 +1,8 @@
 import { getUnitVideoProgressAggregate } from "./bunnyStream.service.js";
 import { isVideoCourseProfileAccessRevoked } from "./videoCourseAccessRevocation.service.js";
 
+import { watchWaiverUntil } from "./recordWatchWindow.js";
+
 const REQUIRED_WATCH_PERCENT = 50;
 
 // Only membership in this profile's source Live class waives sequential review.
@@ -133,8 +135,9 @@ const loadIndependentUnits = async (db, profile, userId) => {
 };
 
 const completed = (unit) => {
-  const videoComplete = Boolean(unit.has_video || unit.video_asset_id || unit.learning_url)
-    && (unit.video_completed === true || Number(unit.completion_percent || 0) >= REQUIRED_WATCH_PERCENT);
+  const hasVideo = Boolean(unit.has_video || unit.video_asset_id || unit.learning_url);
+  const videoComplete = !hasVideo || Boolean(watchWaiverUntil())
+    || unit.video_completed === true || Number(unit.completion_percent || 0) >= REQUIRED_WATCH_PERCENT;
   const quizCount = Number(unit.quiz_count || 0);
   const quizComplete = quizCount === 0 || Number(unit.completed_quiz_count || 0) >= quizCount;
   return videoComplete && quizComplete;

@@ -81,11 +81,11 @@ export default function UnitControlBar({
           animate={{ width: `${clampedPercent}%` }}
           transition={{ duration: 0.35, ease: "easeOut" }}
         />
-        <div
+        {!activeUnitMeta?.watchWaiverUntil && <div
           className="pointer-events-none absolute inset-y-0 w-0.5 bg-amber-500"
           style={{ left: `${REQUIRED_WATCH_PERCENT}%` }}
           title={`Mục tiêu ${REQUIRED_WATCH_PERCENT}% để mở bài tiếp theo`}
-        />
+        />}
       </div>
 
       <div className="p-3 sm:px-4 sm:py-3">
@@ -127,7 +127,7 @@ export default function UnitControlBar({
                   }`}
                   title="Bấm xem chi tiết tiến độ video"
                 >
-                  <span>{clampedPercent}%/{REQUIRED_WATCH_PERCENT}%</span>
+                  <span>{clampedPercent}%{!activeUnitMeta?.watchWaiverUntil && `/${REQUIRED_WATCH_PERCENT}%`}</span>
                   <ChevronDown
                     className={`h-3 w-3 transition-transform duration-200 ${showDetails ? "rotate-180" : ""}`}
                   />
@@ -187,7 +187,7 @@ export default function UnitControlBar({
                 title={
                   nextUnit
                     ? nextUnit.isLocked
-                      ? nextUnit.lockReason || `Xem khoảng ${REQUIRED_WATCH_PERCENT}% video và hoàn thành bài trắc nghiệm để tiếp tục nhé`
+                      ? nextUnit.lockReason || (activeUnitMeta?.watchWaiverUntil ? "Hoàn thành các yêu cầu còn lại" : `Xem khoảng ${REQUIRED_WATCH_PERCENT}% video và hoàn thành bài trắc nghiệm để tiếp tục nhé`)
                       : `Bài tiếp: ${nextUnit.title}`
                     : "Đã ở bài cuối"
                 }

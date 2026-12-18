@@ -1487,7 +1487,7 @@ export default function QuizPlayerPage() {
                       className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors ${
                         flagged[currentItem.id]
                           ? 'border-amber-400 bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300'
-                          : 'border-slate-200 dark:border-slate-700 text-slate-500 hover:bg-slate-50'
+                          : 'border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
                       }`}
                     >
                       <FiFlag size={12} className={flagged[currentItem.id] ? 'fill-current' : ''} />
@@ -1585,7 +1585,7 @@ export default function QuizPlayerPage() {
                       return (
                         <div key={subId} className="pt-4 first:pt-0 space-y-3">
                           <div className="flex items-center justify-between">
-                            <span className="font-bold text-xs text-blue-600">
+                            <span className="font-bold text-xs text-blue-600 dark:text-blue-300">
                               Câu {subIdx + 1}:
                             </span>
                             <button
@@ -1614,7 +1614,7 @@ export default function QuizPlayerPage() {
                                   className={`p-3 rounded-xl border text-xs cursor-pointer flex items-center gap-2.5 transition-colors ${
                                     isSelected
                                       ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/40 text-blue-900 dark:text-blue-100 font-bold ring-1 ring-blue-500'
-                                      : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 text-slate-700 dark:text-slate-300'
+                                      : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800 dark:hover:border-slate-600 text-slate-700 dark:text-slate-200'
                                   }`}
                                 >
                                   <span className="w-5 h-5 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center font-bold text-[11px]">
@@ -1899,7 +1899,7 @@ export default function QuizPlayerPage() {
               <button
                 type="button"
                 onClick={() => setShowSubmitModal(false)}
-                className="flex-1 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-bold text-xs hover:bg-slate-50"
+                className="flex-1 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-bold text-xs hover:bg-slate-50 dark:hover:bg-slate-800"
               >
                 Tiếp tục làm bài
               </button>

@@ -224,7 +224,7 @@ export default function VideoCourseWorkspacePage() {
       if (
         currentMeta
         && String(unit.requiredPrevUnitId) === String(currentMeta.id)
-        && currentMeta.isVideoCompleted
+        && (currentMeta.isVideoCompleted || currentMeta.watchWaiverUntil)
         && !currentMeta.isQuizCompleted
       ) {
         setActiveTab("exercises");
@@ -384,6 +384,12 @@ export default function VideoCourseWorkspacePage() {
 
   const activeUnitMeta = currentIndex >= 0 ? workspaceData?.units[currentIndex] : null;
   const activeVideoCompleted = isVideoRequirementCompleted(activeUnitMeta);
+  const waiverEnd = workspaceData?.units?.find((u) => u.watchWaiverUntil)?.watchWaiverUntil;
+  useEffect(() => {
+    if (!waiverEnd) return;
+    const timer = window.setTimeout(() => loadWorkspace(paramUnitId), Math.max(1000, waiverEnd - Date.now() + 1000));
+    return () => window.clearTimeout(timer);
+  }, [waiverEnd, loadWorkspace, paramUnitId]);
 
   // Derived purely from activeUnitMeta / watchProgress (no mutable duplicate state)
   const isCompletedUnit = useMemo(() => {
@@ -663,7 +669,8 @@ export default function VideoCourseWorkspacePage() {
   const activeQuizCompleted = activeQuizCount === 0 || Boolean(activeUnitMeta?.isQuizCompleted) || activeCompletedQuizCount >= activeQuizCount;
   const hasPendingQuiz = activeQuizCount > 0 && !activeQuizCompleted;
   const exercisesCount = (activeUnit?.quizzes?.length || 0) + (activeUnit?.assignments?.length || 0) + Number(Boolean(activeUnit?.survey));
-  const requirements = capabilities.isAdminPreview ? [] : activeUnitMeta?.videoRequirements || [];
+  const videoRequirements = activeUnitMeta?.videoRequirements || [];
+  const requirements = capabilities.isAdminPreview ? [] : videoRequirements;
   const showPlayer = Boolean(activeUnit?.video || activeUnit?.videos?.length) && !requirements.length;
   const firstTask = Boolean(activeUnit) && !showPlayer && !requirements.length && !activeUnit.isLocked;
   const theoryAvailable = hasTheoryContent(activeUnit, slideFiles);
@@ -686,6 +693,8 @@ export default function VideoCourseWorkspacePage() {
 
       {/* 1. STICKY WORKSPACE HEADER */}
       <VideoWorkspaceHeader
+        needsVideoQuiz={videoRequirements.length > 0}
+        watchWaived={Boolean(activeUnitMeta?.watchWaiverUntil)}
         showPlayer={showPlayer}
         courseTitle={course?.title}
         progress={progress}
@@ -750,7 +759,7 @@ export default function VideoCourseWorkspacePage() {
                 <section className="space-y-4 rounded-2xl border border-indigo-200 bg-indigo-50/60 p-5 dark:border-indigo-900 dark:bg-indigo-950/30 sm:p-7">
                   <p className="text-xs font-bold uppercase tracking-wide text-indigo-600 dark:text-indigo-300">Kiểm tra đầu vào</p>
                   <h2 className="text-xl font-bold text-slate-900 dark:text-white">{activeUnit?.title}</h2>
-                  <p className="text-sm text-slate-600 dark:text-slate-300">Hoàn thành các yêu cầu sau để mở video bài giảng.</p>
+                  <p className="text-sm text-slate-600 dark:text-slate-300">Cần hoàn thành để xem video</p>
                   {requirements.map(q => (
                     <div key={q.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-white p-4 shadow-sm dark:bg-slate-900">
                       <div><h3 className="font-semibold text-slate-900 dark:text-white">{q.title}</h3>
@@ -912,6 +921,8 @@ export default function VideoCourseWorkspacePage() {
 
                       {activeTab === "exercises" && (
                         <ExercisesTabPanel
+                          videoRequirements={videoRequirements}
+                          watchWaived={Boolean(activeUnitMeta?.watchWaiverUntil)}
                           hasVideo={Boolean(activeUnitMeta?.hasVideo)}
                           quizzes={activeUnit?.quizzes || []}
                           assignments={activeUnit?.assignments || []}

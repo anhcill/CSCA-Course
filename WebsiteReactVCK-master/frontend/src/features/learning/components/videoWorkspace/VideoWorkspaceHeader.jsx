@@ -22,6 +22,8 @@ export default function VideoWorkspaceHeader({
   activeVideoCompleted = false,
   showPlayer = true,
   activeQuizCount = 0,
+  needsVideoQuiz = false,
+  watchWaived = false,
   activeCompletedQuizCount = 0,
   activeQuizCompleted = true,
   isDarkMode = false,
@@ -176,7 +178,7 @@ export default function VideoWorkspaceHeader({
                       <div>
                         <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">Thời gian xem bài</p>
                         <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                          {activeVideoCompleted ? "Đã đạt điều kiện mở bài" : `Mục tiêu ${REQUIRED_WATCH_PERCENT}% video`}
+                          {watchWaived ? "Tạm miễn thời lượng xem video" : activeVideoCompleted ? "Đã đạt điều kiện mở bài" : `Mục tiêu ${REQUIRED_WATCH_PERCENT}% video`}
                         </p>
                       </div>
                     </div>
@@ -205,7 +207,9 @@ export default function VideoWorkspaceHeader({
                             ? "Không yêu cầu ở buổi này"
                             : activeQuizCompleted
                               ? "Đã hoàn thành Quiz"
-                              : "Cần hoàn thành để mở bài tiếp"}
+                              : needsVideoQuiz
+                                ? "Cần hoàn thành để xem video"
+                                : "Cần hoàn thành để mở bài tiếp"}
                         </p>
                       </div>
                     </div>

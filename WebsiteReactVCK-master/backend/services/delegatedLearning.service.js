@@ -176,14 +176,14 @@ export function applySequentialLocks(
 
     if (prev.isLocked) {
       isLocked = true;
-      lockReason = `Bạn hãy hoàn thành buổi học trước để tiếp tục nhé (xem từ ${VIDEO_COMPLETION_PERCENT}% video và đạt điểm yêu cầu trắc nghiệm nếu có).`;
+      lockReason = "Hoàn thành các yêu cầu của bài trước để tiếp tục.";
     } else if (prev.pendingActivity) {
       isLocked = true;
       lockReason = prev.pendingActivity + " ở " + prevLabel + " để tiếp tục.";
-    } else if (!prev.isVideoCompleted && !prev.isQuizCompleted) {
+    } else if (!prev.watchWaiverUntil && !prev.isVideoCompleted && !prev.isQuizCompleted) {
       isLocked = true;
       lockReason = `Bạn đã xem ${Math.round(prev.progressPercent || 0)}% video. Xem thêm đến ${VIDEO_COMPLETION_PERCENT}% và đạt điểm yêu cầu ở ${prevLabel} để tiếp tục nhé.`;
-    } else if (!prev.isVideoCompleted) {
+    } else if (!prev.watchWaiverUntil && !prev.isVideoCompleted) {
       isLocked = true;
       lockReason = `Bạn đã xem ${Math.round(prev.progressPercent || 0)}% video của ${prevLabel}. Xem thêm đến ${VIDEO_COMPLETION_PERCENT}% là có thể tiếp tục bài kế tiếp nhé.`;
     } else if (!prev.isQuizCompleted) {

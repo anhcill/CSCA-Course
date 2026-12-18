@@ -173,10 +173,10 @@ export const recomputeSequentialLocks = (rawUnits = [], previewOnly = false, can
     } else if (prev.pendingActivity) {
       isLocked = true;
       lockReason = prev.pendingActivity + " ở " + prevLabel + " để tiếp tục.";
-    } else if (!prev.isVideoCompleted && !prev.isQuizCompleted) {
+    } else if (!prev.watchWaiverUntil && !prev.isVideoCompleted && !prev.isQuizCompleted) {
       isLocked = true;
       lockReason = `Bạn đã xem ${Math.round(prev.progressPercent || 0)}% video. Xem thêm đến ${REQUIRED_WATCH_PERCENT}% và hoàn thành ${prev.completedQuizCount || 0}/${prev.quizCount || 0} bài trắc nghiệm của ${prevLabel} để tiếp tục nhé.`;
-    } else if (!prev.isVideoCompleted) {
+    } else if (!prev.watchWaiverUntil && !prev.isVideoCompleted) {
       isLocked = true;
       lockReason = `Bạn đã xem ${Math.round(prev.progressPercent || 0)}% video của ${prevLabel}. Xem thêm đến ${REQUIRED_WATCH_PERCENT}% là có thể tiếp tục bài kế tiếp nhé.`;
     } else if (!prev.isQuizCompleted) {

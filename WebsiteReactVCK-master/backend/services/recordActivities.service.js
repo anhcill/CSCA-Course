@@ -1,3 +1,5 @@
+import { watchWaiverUntil } from "./recordWatchWindow.js";
+
 export const unitColumn = type => type === "lesson" ? "lesson_id" : "class_session_id";
 
 // Identifiers are supplied only by static curriculum queries below.
@@ -34,6 +36,7 @@ export function activityState(unit, row) {
   const hasTasks = unit.hasVideo || unit.quizCount > 0 || requiresAssignments || row.survey_id;
   return {
     ...unit, isVideoCompleted: videoDone, pendingActivity,
+    watchWaiverUntil: unit.hasVideo ? watchWaiverUntil() : null,
     readingOnly: !hasTasks && Boolean(row.has_material),
     assignmentCount: Number(row.assignment_count), hasSurvey: Boolean(row.survey_id),
     videoRequirements: unit.hasVideo ? row.gates || [] : [],
