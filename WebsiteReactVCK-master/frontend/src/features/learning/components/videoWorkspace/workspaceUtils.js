@@ -72,7 +72,10 @@ export const formatVideoDurationLabel = (unit) => {
   if (minsFallback > 0 && minsFallback !== 120) {
     return `${minsFallback} phút`;
   }
-  return unit?.hasVideo ? "Video HD" : "Chưa có video";
+  if (unit?.hasVideo) return "Video HD";
+  if (unit?.hasSurvey) return "Khảo sát";
+  if (unit?.quizCount || unit?.assignmentCount) return "Bài thực hành";
+  return "Học liệu";
 };
 
 export const formatFileSizeLabel = (sizeBytes) => {
@@ -102,6 +105,7 @@ export const hasTheoryContent = (activeUnit, slideFiles = []) => {
 export const pickSmartDefaultTab = (activeUnit, slideFiles = []) => {
   if (!activeUnit) return "theory";
   const resolvedSlides = slideFiles.length > 0 ? slideFiles : getSlideFiles(activeUnit);
+  if (!activeUnit.video && !activeUnit.videos?.length && (activeUnit.quizzes?.length || activeUnit.assignments?.length)) return "exercises";
   if (hasTheoryContent(activeUnit, resolvedSlides)) return "theory";
   if ((activeUnit.files || []).length > 0) return "files";
   if ((activeUnit.quizzes || []).length + (activeUnit.assignments || []).length > 0) return "exercises";
@@ -141,7 +145,7 @@ export const recomputeSequentialLocks = (rawUnits = [], previewOnly = false, can
     const completedQuizCount = Number(unit.completedQuizCount || 0);
     const isVideoCompleted = isVideoRequirementCompleted(unit);
     const isQuizCompleted = quizCount === 0 || completedQuizCount >= quizCount;
-    const isCompleted = isVideoCompleted && isQuizCompleted;
+    const isCompleted = unit.hasVideo ? isVideoCompleted && isQuizCompleted && !unit.pendingActivity : unit.isCompleted;
 
     if (idx === 0) {
       result.push({
@@ -165,7 +169,10 @@ export const recomputeSequentialLocks = (rawUnits = [], previewOnly = false, can
 
     if (prev.isLocked) {
       isLocked = true;
-      lockReason = `Bạn hãy hoàn thành buổi học trước để tiếp tục nhé (xem khoảng ${REQUIRED_WATCH_PERCENT}% video và hoàn thành trắc nghiệm nếu có).`;
+      lockReason = "Hoàn thành các bài trước để tiếp tục.";
+    } else if (prev.pendingActivity) {
+      isLocked = true;
+      lockReason = prev.pendingActivity + " ở " + prevLabel + " để tiếp tục.";
     } else if (!prev.isVideoCompleted && !prev.isQuizCompleted) {
       isLocked = true;
       lockReason = `Bạn đã xem ${Math.round(prev.progressPercent || 0)}% video. Xem thêm đến ${REQUIRED_WATCH_PERCENT}% và hoàn thành ${prev.completedQuizCount || 0}/${prev.quizCount || 0} bài trắc nghiệm của ${prevLabel} để tiếp tục nhé.`;

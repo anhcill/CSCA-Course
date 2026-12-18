@@ -24,6 +24,7 @@ export default function BunnyStreamPlayer({
   unitTitle = "",
   courseId = null,
   liveClassId = null,
+  videoCourseProfileId = null,
   initialProgress = {},
   userEmail = "",
   prevUnit = null,
@@ -104,7 +105,7 @@ export default function BunnyStreamPlayer({
     setTokenLoading(true);
     setTokenError(null);
     try {
-      const response = await requestVideoPlaybackToken(assetId, { unitId, courseId, liveClassId });
+      const response = await requestVideoPlaybackToken(assetId, { unitId, courseId, liveClassId, videoCourseProfileId });
       if (!response?.success || !response.data?.embedUrl) {
         throw new Error("Máy chủ không trả về URL phát video hợp lệ");
       }
@@ -150,7 +151,7 @@ export default function BunnyStreamPlayer({
     } finally {
       setTokenLoading(false);
     }
-  }, [assetId, courseId, isPublished, liveClassId, rawStatus, reportDurationIfValid, unitId]);
+  }, [assetId, courseId, isPublished, liveClassId, rawStatus, reportDurationIfValid, unitId, videoCourseProfileId]);
 
   useEffect(() => {
     setSelectedPartIndex(0);
@@ -371,6 +372,7 @@ export default function BunnyStreamPlayer({
     setSaveStatus("saving");
     try {
       const response = await updateVideoWatchProgress(assetId, {
+        videoCourseProfileId,
         unitId,
         currentTimeSeconds: Math.round(position),
         watchedDeltaSeconds: delta,
@@ -419,7 +421,7 @@ export default function BunnyStreamPlayer({
     } finally {
       heartbeatBusyRef.current = false;
     }
-  }, [assetId, durationSeconds, onProgressChange, playbackMode, reportDurationIfValid, unitId]);
+  }, [assetId, durationSeconds, onProgressChange, playbackMode, reportDurationIfValid, unitId, videoCourseProfileId]);
 
   useEffect(() => {
     const interval = window.setInterval(flushProgress, 8_000);

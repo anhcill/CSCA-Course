@@ -666,11 +666,11 @@ router.get("/:offeringId/access", protectRoute, async (req, res) => {
   }
 });
 
-// GET /api/video-courses/:offeringId/workspace - Unified Workspace contract
-router.get("/:offeringId/workspace", protectRoute, async (req, res) => {
+import { nonVideoSql, withActivities, surveyDetail, submitSurvey } from "../services/recordActivities.service.js";
+async function serveWorkspace(req, res, action) {
   try {
     const { offeringId } = req.params;
-    let { unitId } = req.query;
+    let unitId = req.params.unitId || req.query.unitId;
 
     const directOffering = await resolveProfileOffering(offeringId);
     const resolved = directOffering || await resolveOffering(offeringId);
@@ -900,16 +900,19 @@ router.get("/:offeringId/workspace", protectRoute, async (req, res) => {
 
         if (prev.isLocked) {
           isLocked = true;
-          lockReason = `Bạn hãy hoàn thành buổi học trước để tiếp tục nhé (xem từ ${VIDEO_COMPLETION_PERCENT}% video và đạt từ 6/10 điểm trắc nghiệm nếu có).`;
+          lockReason = `Bạn hãy hoàn thành buổi học trước để tiếp tục nhé (xem từ ${VIDEO_COMPLETION_PERCENT}% video và đạt điểm yêu cầu trắc nghiệm nếu có).`;
+        } else if (prev.pendingActivity) {
+          isLocked = true;
+          lockReason = prev.pendingActivity + " ở " + prevLabel + " để tiếp tục.";
         } else if (!prev.isVideoCompleted && !prev.isQuizCompleted) {
           isLocked = true;
-          lockReason = `Bạn đã xem ${Math.round(prev.progressPercent || 0)}% video. Xem thêm đến ${VIDEO_COMPLETION_PERCENT}% và đạt từ 6/10 điểm ở ${prevLabel} để tiếp tục nhé.`;
+          lockReason = `Bạn đã xem ${Math.round(prev.progressPercent || 0)}% video. Xem thêm đến ${VIDEO_COMPLETION_PERCENT}% và đạt điểm yêu cầu ở ${prevLabel} để tiếp tục nhé.`;
         } else if (!prev.isVideoCompleted) {
           isLocked = true;
           lockReason = `Bạn đã xem ${Math.round(prev.progressPercent || 0)}% video của ${prevLabel}. Xem thêm đến ${VIDEO_COMPLETION_PERCENT}% là có thể tiếp tục bài kế tiếp nhé.`;
         } else if (!prev.isQuizCompleted) {
           isLocked = true;
-          lockReason = `Bạn cần đạt từ 6/10 điểm trắc nghiệm của ${prevLabel} để mở khóa buổi tiếp theo.`;
+          lockReason = `Bạn cần đạt điểm yêu cầu trắc nghiệm của ${prevLabel} để mở khóa buổi tiếp theo.`;
         }
 
         result.push({
@@ -1020,7 +1023,7 @@ router.get("/:offeringId/workspace", protectRoute, async (req, res) => {
         };
       }));
 
-      units = applySequentialLocks(rawUnits);
+      units = applySequentialLocks(await withActivities({ query }, rawUnits, req.user.id, activeProfileId));
 
       // Find active unit: match unitId or first unit
       const selectedSession = (unitId && sessionsRes.rows.find((r) => String(r.id) === String(unitId)))
@@ -1094,8 +1097,8 @@ router.get("/:offeringId/workspace", protectRoute, async (req, res) => {
                     (SELECT s.id FROM assignment_submissions s WHERE s.assignment_id = a.id AND s.user_id = $2 AND s.video_course_profile_id = $4 LIMIT 1) AS submission_id,
                     (SELECT sg.score FROM assignment_submissions s JOIN submission_grades sg ON sg.submission_id = s.id WHERE s.assignment_id = a.id AND s.user_id = $2 AND s.video_course_profile_id = $4 ORDER BY sg.id DESC LIMIT 1) AS score
              FROM assignments a
-             WHERE a.course_id = $1 OR a.live_class_id = $3`,
-            [courseId, req.user.id, sourceLiveClassId, activeProfileId],
+             WHERE a.class_session_id = $1 OR ($5 AND a.live_class_id = $3 AND a.class_session_id IS NULL AND a.lesson_id IS NULL)`,
+            [sessId, req.user.id, sourceLiveClassId, activeProfileId, Number(selectedUnitMeta?.sessionNumber) === 1],
           ),
           query(
             `SELECT q.id, q.title, q.duration_minutes, q.passing_score,
@@ -1420,10 +1423,10 @@ router.get("/:offeringId/workspace", protectRoute, async (req, res) => {
           userId: req.user.id,
           lessonId: row.id,
         });
-        const videoDurationSeconds = Number(aggregate?.durationSeconds || row.resolved_duration_seconds || row.duration_seconds || 0);
+        const videoDurationSeconds = Number(aggregate?.durationSeconds || (row.resolved_video_asset_id && (row.resolved_duration_seconds || row.duration_seconds)) || 0);
         const watchedSeconds = Number(aggregate?.watchedSeconds || 0);
         const progressPercent = Number(aggregate?.completionPercent || 0);
-        const hasVideo = Number(aggregate?.partCount || 0) > 0 || Boolean(row.resolved_video_asset_id || row.learning_url);
+        const hasVideo = Number(aggregate?.partCount || 0) > 0 || Boolean(row.resolved_video_asset_id);
         const quizCount = Number(row.quiz_count || 0);
         const completedQuizCount = Number(row.completed_quiz_count || 0);
         const isVideoCompleted = Boolean(aggregate?.isCompleted);
@@ -1455,7 +1458,7 @@ router.get("/:offeringId/workspace", protectRoute, async (req, res) => {
         };
       }));
 
-      units = applySequentialLocks(rawUnits);
+      units = applySequentialLocks(await withActivities({ query }, rawUnits, req.user.id, activeProfileId));
 
       const selectedLesson = (unitId && lessonsRes.rows.find((r) => String(r.id) === String(unitId)))
         || lessonsRes.rows[0]
@@ -1505,8 +1508,8 @@ router.get("/:offeringId/workspace", protectRoute, async (req, res) => {
                     (SELECT s.id FROM assignment_submissions s WHERE s.assignment_id = a.id AND s.user_id = $2 AND s.video_course_profile_id = $4 LIMIT 1) AS submission_id,
                     (SELECT sg.score FROM assignment_submissions s JOIN submission_grades sg ON sg.submission_id = s.id WHERE s.assignment_id = a.id AND s.user_id = $2 AND s.video_course_profile_id = $4 ORDER BY sg.id DESC LIMIT 1) AS score
              FROM assignments a
-             WHERE a.lesson_id = $1 OR (a.course_id = $3 AND a.lesson_id IS NULL AND a.live_class_id IS NULL)`,
-            [lId, req.user.id, courseId, activeProfileId],
+             WHERE a.lesson_id = $1 OR ($5 AND a.course_id = $3 AND a.lesson_id IS NULL AND a.class_session_id IS NULL AND a.live_class_id IS NULL)`,
+            [lId, req.user.id, courseId, activeProfileId, Number(selectedUnitMeta?.sessionNumber) === 1],
           ),
           query(
             `SELECT q.id, q.title, q.duration_minutes, q.passing_score,
@@ -1720,6 +1723,36 @@ router.get("/:offeringId/workspace", protectRoute, async (req, res) => {
       }
     }
 
+    for (const unit of units) {
+      if (unit.isLocked && isLearner) unit.videoRequirements = [];
+    }
+    const selected = units.find(u => String(u.id) === String(activeUnitData?.id));
+    if (selected && !selected.isLocked && selected.hasSurvey && !isPublicPreviewAccess) {
+      activeUnitData.survey = await surveyDetail({ query }, selected, req.user.id, activeProfileId);
+    }
+    if (action === "read") {
+      if (!isLearner || isPublicPreviewAccess || !selected?.readingOnly || selected.isLocked || String(selected.id) !== String(unitId))
+        return res.status(403).json({ success: false, message: "Không thể xác nhận bài đọc này." });
+      await query(`INSERT INTO record_read_confirmations(profile_id,user_id,unit_type,unit_id)
+        VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING`,
+        [activeProfileId,req.user.id,selected.type,selected.sourceClassSessionId || selected.id]);
+      return res.json({ success: true });
+    }
+    if (action === "survey") {
+      const survey = activeUnitData?.survey;
+      if (!isLearner || !survey || selected.isLocked || String(selected.id) !== String(unitId)
+          || String(survey.id) !== String(req.body?.surveyId)) {
+        return res.status(403).json({ success: false, message: "Bạn chưa được phép gửi khảo sát này." });
+      }
+      const saved = await submitSurvey({ query }, survey.id, req.user.id, activeProfileId, req.body);
+      if (!saved) return res.status(409).json({ success: false, message: "Khảo sát đã thay đổi, đã gửi hoặc dữ liệu chưa hợp lệ. Hãy tải lại bài." });
+      return res.json({ success: true });
+    }
+    if (selected && !selected.isLocked && isLearner && selected.videoRequirements.length) {
+      activeUnitData.video = null;
+      activeUnitData.videos = [];
+    }
+
     // Source class info for MIRROR mode
     let sourceClassObj = null;
     if (sourceLiveClassId) {
@@ -1794,17 +1827,12 @@ router.get("/:offeringId/workspace", protectRoute, async (req, res) => {
     console.error("Video course workspace error:", error);
     return res.status(500).json({ success: false, message: "Lỗi máy chủ", errorCode: "INTERNAL_ERROR" });
   }
-});
+}
 
-// GET /api/video-courses/:offeringId/units/:unitId - Get specific unit detail
-router.get("/:offeringId/units/:unitId", protectRoute, async (req, res) => {
-  req.query.unitId = req.params.unitId;
-  const workspaceRoute = router.stack.find((l) => l.route?.path === "/:offeringId/workspace");
-  if (workspaceRoute) {
-    return workspaceRoute.route.stack[workspaceRoute.route.stack.length - 1].handle(req, res);
-  }
-  return notFound(res, "Không tìm thấy nội dung bài học");
-});
+router.get("/:offeringId/workspace", protectRoute, serveWorkspace);
+router.get("/:offeringId/units/:unitId", protectRoute, serveWorkspace);
+router.post("/:offeringId/units/:unitId/survey", protectRoute, (req, res) => serveWorkspace(req, res, "survey"));
+router.post("/:offeringId/units/:unitId/read", protectRoute, (req, res) => serveWorkspace(req, res, "read"));
 
 const sendNativeNotesQaError = (res, error, fallbackMessage) => {
   if (error instanceof ExternalIntegrationError) {
@@ -2343,7 +2371,7 @@ export const computeCoursePublishChecklist = async (courseId) => {
   let unitRows = [];
   if (mode === "MIRROR" && sourceLiveClassId) {
     const sessRes = await query(
-      `SELECT cs.id AS unit_id, cs.title AS unit_title,
+      `SELECT cs.id AS unit_id, ${nonVideoSql("class_session","cs")} AS activity, cs.title AS unit_title,
               va.id AS asset_id, va.playback_status, va.processing_error,
               COALESCE(va.thumbnail_url, va.provider_video_id) AS video_thumb,
               csv.is_published
@@ -2362,7 +2390,7 @@ export const computeCoursePublishChecklist = async (courseId) => {
     unitRows = sessRes.rows;
   } else if (mode === "INDEPENDENT") {
     const lessRes = await query(
-      `SELECT l.id AS unit_id, COALESCE(l.title, l.name) AS unit_title,
+      `SELECT l.id AS unit_id, ${nonVideoSql("lesson","l")} AS activity, COALESCE(l.title, l.name) AS unit_title,
               va.id AS asset_id, va.playback_status, va.processing_error,
               COALESCE(va.thumbnail_url, l.video_thumbnail_url, va.provider_video_id) AS video_thumb,
               COALESCE(csv.is_published, l.is_published) AS is_published
@@ -2381,7 +2409,7 @@ export const computeCoursePublishChecklist = async (courseId) => {
     unitRows = lessRes.rows;
     if (course.profile_id) {
       const refRes = await query(
-        `SELECT cs.id AS unit_id, COALESCE(o.title_override, cs.title) AS unit_title,
+        `SELECT cs.id AS unit_id, ${nonVideoSql("class_session","cs")} AS activity, COALESCE(o.title_override, cs.title) AS unit_title,
                 va.id AS asset_id, va.playback_status, va.processing_error,
                 COALESCE(va.thumbnail_url, va.provider_video_id) AS video_thumb,
                 rv.is_published
@@ -2405,9 +2433,9 @@ export const computeCoursePublishChecklist = async (courseId) => {
   }
 
   const totalUnits = unitRows.length;
-  const readyUnitsCount = unitRows.filter((u) => u.asset_id && u.playback_status === "ready" && !u.processing_error).length;
+  const readyUnitsCount = unitRows.filter(u => u.asset_id ? u.playback_status === "ready" && !u.processing_error : u.activity).length;
   const publishedUnitsCount = unitRows.filter((u) => u.asset_id && u.playback_status === "ready" && u.is_published).length;
-  const missingUnitsCount = unitRows.filter((u) => !u.asset_id).length;
+  const missingUnitsCount = unitRows.filter((u) => !u.asset_id && !u.activity).length;
   const uploadingUnitsCount = unitRows.filter((u) => u.asset_id && (u.playback_status === "uploading" || u.playback_status === "created")).length;
   const processingUnitsCount = unitRows.filter((u) => u.asset_id && u.playback_status === "processing").length;
   const failedUnitsCount = unitRows.filter((u) => u.asset_id && u.playback_status === "failed").length;
@@ -2415,12 +2443,12 @@ export const computeCoursePublishChecklist = async (courseId) => {
   // 1. Có ít nhất một bài học
   const hasLessons = totalUnits > 0;
 
-  // 2. Các video bắt buộc đã encode xong (ready)
+  // 2. Mỗi bài có video sẵn sàng hoặc nội dung học
   const allRequiredVideosReady = totalUnits > 0 && readyUnitsCount === totalUnits;
 
   // 3. Khóa học và video có thumbnail
   const hasCourseThumbnail = Boolean(course.thumbnail_url && String(course.thumbnail_url).trim());
-  const allVideosHaveThumb = totalUnits > 0 && unitRows.every((u) => Boolean(u.video_thumb));
+  const allVideosHaveThumb = totalUnits > 0 && unitRows.every((u) => !u.asset_id || Boolean(u.video_thumb));
   const hasThumbnail = hasCourseThumbnail && allVideosHaveThumb;
 
   // 4. Mapping InternalManagement hợp lệ
@@ -2486,8 +2514,8 @@ export const computeCoursePublishChecklist = async (courseId) => {
       },
       allRequiredVideosReady: {
         passed: allRequiredVideosReady,
-        label: "Các video bắt buộc đã encode xong (ready)",
-        detail: `${readyUnitsCount}/${totalUnits} bài học có video Ready`,
+        label: "Mỗi bài có video sẵn sàng hoặc nội dung học",
+        detail: `${readyUnitsCount}/${totalUnits} bài đã có nội dung sẵn sàng`,
       },
       hasThumbnail: {
         passed: hasThumbnail,
@@ -2718,6 +2746,7 @@ router.get("/admin/courses/:courseId", protectRoute, requireAdmin, async (req, r
                 (SELECT COUNT(*)::int FROM session_vocabularies sv WHERE sv.session_id = cs.id) AS vocab_count,
                 (SELECT COUNT(*)::int FROM session_formulas sf WHERE sf.session_id = cs.id) AS formula_count,
                 (SELECT COUNT(*)::int FROM assignments a WHERE a.class_session_id = cs.id) AS assign_count,
+                ${nonVideoSql("class_session","cs")} AS activity,
                 (SELECT COUNT(*)::int FROM quizzes q WHERE q.class_session_id = cs.id) AS quiz_count
          FROM class_sessions cs
          WHERE cs.live_class_id = $1 AND cs.status <> 'cancelled'
@@ -2774,7 +2803,7 @@ router.get("/admin/courses/:courseId", protectRoute, requireAdmin, async (req, r
           endTime: s.end_time,
           status: s.status,
           isPublicPreview: Boolean(s.is_public_preview),
-          videoStatus: computeUnitVideoStatus(vids),
+          videoStatus: !vids.length && s.activity ? s.activity : computeUnitVideoStatus(vids),
           videos: vids,
           counts: {
             theory: Number(s.theory_count || 0),
@@ -2809,6 +2838,7 @@ router.get("/admin/courses/:courseId", protectRoute, requireAdmin, async (req, r
                 (SELECT COUNT(*)::int FROM session_vocabularies sv WHERE sv.lesson_id = l.id) AS vocab_count,
                 (SELECT COUNT(*)::int FROM session_formulas sf WHERE sf.lesson_id = l.id) AS formula_count,
                 (SELECT COUNT(*)::int FROM assignments a WHERE a.lesson_id = l.id) AS assign_count,
+                ${nonVideoSql("lesson","l")} AS activity,
                 (SELECT COUNT(*)::int FROM quizzes q WHERE q.lesson_id = l.id) AS quiz_count
          FROM lessons l
          LEFT JOIN learning_unit_theory lut ON lut.lesson_id = l.id
@@ -2868,7 +2898,7 @@ router.get("/admin/courses/:courseId", protectRoute, requireAdmin, async (req, r
         isPublished: Boolean(l.is_published),
         isPublicPreview: Boolean(l.is_public_preview),
         learningUrl: l.learning_url || null,
-        videoStatus: computeUnitVideoStatus(vids),
+        videoStatus: !vids.length && l.activity ? l.activity : computeUnitVideoStatus(vids),
         videos: vids,
         theory: l.theory_title || l.theory_html || l.theory_summary ? {
           title: l.theory_title || "",

@@ -15,7 +15,8 @@ import {
 import assignmentRouter from "../router/assignment.router.js";
 import fileRouter from "../router/file.router.js";
 import { createMolyIntegrationV2Router } from "../router/molyIntegrationV2.router.js";
-import videoCourseRouter from "../router/videoCourse.router.js";
+import videoCourseRouter, { computeCoursePublishChecklist } from "../router/videoCourse.router.js";
+import bunnyVideoRouter from "../router/bunnyVideo.router.js";
 import { exportCourseCurriculum } from "./courseCurriculumSync.service.js";
 import {
   ALLOWED_DELEGATED_SCOPES,
@@ -161,6 +162,7 @@ const invokeRouter = async (router, method, path, { params = {}, query = {}, bod
     body: null,
     location: null,
     headers: {},
+    setHeader(key, value) { this.headers[key.toLowerCase()] = value; },
     status(code) { this.statusCode = code; return this; },
     json(value) { this.body = value; return this; },
     send(value) { this.body = value; return this; },
@@ -1122,6 +1124,12 @@ test("Day 7: Notes, Bookmarks & Unit Q&A across lesson + class_session with opti
     [studentA.id, idA.id, courseIndep.id, profileIndep.id, courseMirror.id, profileMirror.id, studentB.id, idB.id],
   );
 
+  // Native Record endpoints require an enrollment in addition to the external grant.
+  await pg.query(`INSERT INTO class_enrollments
+    (user_id,course_id,video_course_profile_id,learning_mode,status,enrollment_source)
+    VALUES ($1,$2,$3,'recording','active','moly'), ($1,$4,$5,'recording','active','moly')`,
+    [studentA.id, courseIndep.id, profileIndep.id, courseMirror.id, profileMirror.id]);
+
   // Session for A without bookmarks:rw first -> test scope rejection, then full session with bookmarks:rw
   const sessionNoBookmark = await mintDelegatedLearningSession({
     db,
@@ -1223,6 +1231,36 @@ test("Day 7: Notes, Bookmarks & Unit Q&A across lesson + class_session with opti
   assert.equal(conflictJson.errorCode, "REVISION_CONFLICT");
   assert.equal(conflictJson.details.currentRevision, 2);
 
+  const adminRequest = {
+    params: { unitId: String(lesson.id) }, user: { id:teacher.id, role:"admin" },
+    query: { unitType:"lesson" }, body: { kind:"survey", unitType:"lesson", prompt:"Rate", enabled:true },
+  };
+  const setup = await invokeRouter(bunnyVideoRouter,"put","/admin/learning-units/:unitId/activity",adminRequest);
+  assert.equal(setup.statusCode,200);
+  const getContent = async () => (await invokeRouter(bunnyVideoRouter,"get","/admin/learning-units/:unitId/content",adminRequest)).body.data;
+  const { survey } = await getContent();
+  assert.equal(survey.enabled,true);
+  const checklist = await computeCoursePublishChecklist(courseIndep.id);
+  assert.equal(checklist.checks.allRequiredVideosReady.passed,true);
+  const request = {
+    params: { offeringId: `profile-${profileIndep.id}`, unitId: String(lesson.id) },
+    user: { ...studentA, lms_account_status: "unmanaged" },
+    body: { surveyId:survey.id, prompt:"Rate", rating:5, feedback:"Good" },
+  };
+  const viewUnit = () => invokeRouter(videoCourseRouter, "get", "/:offeringId/units/:unitId", request);
+  const before = await viewUnit();
+  assert.equal(before.statusCode, 200, JSON.stringify(before.body));
+  assert.equal(before.body.data.activeUnit.survey.rating, null);
+  assert.equal(before.body.data.units[0].isCompleted, false);
+  const response = await invokeRouter(videoCourseRouter, "post", "/:offeringId/units/:unitId/survey", request);
+  assert.equal(response.statusCode, 200, JSON.stringify(response.body));
+  const after = await viewUnit();
+  assert.equal(after.body.data.activeUnit.survey.rating, 5);
+  const results = (await getContent()).survey;
+  assert.equal(results.total, 1);
+  assert.equal(results.responses[0].feedback, "Good");
+  assert.equal(after.body.data.units[0].isCompleted, true);
+
   // Native note created on Course router reflects in delegated GET & emits outbox!
   const nativeNoteRes = await invokeRouter(videoCourseRouter, "post", "/:offeringId/units/:unitId/notes", {
     params: { offeringId: `profile-${profileIndep.id}`, unitId: String(lesson.id) },
@@ -1304,6 +1342,26 @@ test("Day 7: Notes, Bookmarks & Unit Q&A across lesson + class_session with opti
   const lessonThread = (await qaLessonCreate.json()).data.thread;
   assert.equal(lessonThread.unitType, "lesson");
   assert.equal(lessonThread.status, "open");
+
+  const mirrorParams = { offeringId: `profile-${profileMirror.id}`, unitId: String(session.id) };
+  const quizRow = (await pg.query(
+    `INSERT INTO quizzes(course_id,live_class_id,class_session_id,instructor_id,title,status,passing_score,duration_minutes)
+     VALUES ($1,$2,$3,$4,'Test gate','PUBLISHED',75,20) RETURNING id`,
+    [courseMirror.id,liveClass.id,session.id,teacher.id],
+  )).rows[0];
+  const gate = await invokeRouter(bunnyVideoRouter,"put","/admin/learning-units/:unitId/activity",{
+    params:mirrorParams, user:adminRequest.user,
+    body:{unitType:"class_session",kind:"quiz",id:quizRow.id,mode:"pass"},
+  });
+  assert.equal(gate.statusCode,200);
+  const mirrorView = await invokeRouter(videoCourseRouter,"get","/:offeringId/units/:unitId",{
+    params:mirrorParams, user:request.user,
+  });
+  assert.equal(mirrorView.statusCode,200,JSON.stringify(mirrorView.body));
+  assert.equal(mirrorView.body.data.activeUnit.video,null);
+  assert.equal(mirrorView.body.data.activeUnit.quizzes[0].id,String(quizRow.id));
+  assert.equal(mirrorView.body.data.units[0].isVideoCompleted,true);
+  assert.deepEqual(mirrorView.body.data.units[0].videoRequirements,[]);
 
   const qaSessionNativeCreate = await invokeRouter(videoCourseRouter, "post", "/:offeringId/units/:unitId/qa", {
     params: { offeringId: `profile-${profileMirror.id}`, unitId: String(session.id) },

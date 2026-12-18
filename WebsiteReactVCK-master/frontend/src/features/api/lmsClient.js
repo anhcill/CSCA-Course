@@ -173,6 +173,19 @@ export const fetchCourseWorkspace = async (courseId, { classId } = {}) => {
   return request(`/courses/${encodeURIComponent(courseId)}/workspace${toQuerySuffix(params)}`);
 };
 
+export const updateRecordActivity = (unit, activity) =>
+  request(`/admin/learning-units/${encodeURIComponent(unit.id)}/activity`, {
+    method: "PUT", body: JSON.stringify({ ...activity, unitType: unit.unitType }),
+  });
+
+export const confirmRecordReading = (offeringId, unitId) =>
+  request(`/video-courses/${encodeURIComponent(offeringId)}/units/${encodeURIComponent(unitId)}/read`, { method: "POST" });
+
+export const submitRecordSurvey = (offeringId, unitId, response) =>
+  request(`/video-courses/${encodeURIComponent(offeringId)}/units/${encodeURIComponent(unitId)}/survey`, {
+    method: "POST", body: JSON.stringify(response),
+  });
+
 export const fetchVideoCourseWorkspace = async (offeringId, { unitId } = {}) => {
   const params = new URLSearchParams();
   if (unitId) params.set("unitId", unitId);
@@ -1885,16 +1898,16 @@ export const batchImportFormulasApi = async (formulas) => (
 );
 
 // Day 2: Bunny Stream Playback, Progress Heartbeat, Upload Intent & Unit Notes
-export const requestVideoPlaybackToken = async (videoId, { unitId = null, courseId = null, liveClassId = null } = {}) => (
+export const requestVideoPlaybackToken = async (videoId, { videoCourseProfileId = null, unitId = null, courseId = null, liveClassId = null } = {}) => (
   request(`/videos/${encodeURIComponent(videoId)}/playback-token`, {
     method: "POST",
-    body: JSON.stringify({ unitId, courseId, liveClassId }),
+    body: JSON.stringify({ unitId, courseId, liveClassId, videoCourseProfileId }),
   })
 );
 
 export const updateVideoWatchProgress = async (
   videoId,
-  { unitId = null, currentTimeSeconds = 0, watchedDeltaSeconds = null, durationSeconds = null } = {},
+  { videoCourseProfileId = null, unitId = null, currentTimeSeconds = 0, watchedDeltaSeconds = null, durationSeconds = null } = {},
   { keepalive = false } = {},
 ) => (
   request(`/videos/${encodeURIComponent(videoId)}/progress`, {
@@ -1903,6 +1916,7 @@ export const updateVideoWatchProgress = async (
     timeoutMs: keepalive ? 0 : DEFAULT_REQUEST_TIMEOUT_MS,
     body: JSON.stringify({
       unitId,
+      videoCourseProfileId,
       currentTimeSeconds,
       watchedDeltaSeconds,
       durationSeconds,

@@ -14,7 +14,6 @@ import {
   X,
 } from "lucide-react";
 import {
-  REQUIRED_WATCH_PERCENT,
   formatVideoDurationLabel,
   isVideoRequirementCompleted,
 } from "./workspaceUtils";
@@ -92,7 +91,7 @@ function CurriculumUnitRow({ unit, index, isCurrent, onSelectUnit }) {
             <span>{durationLabel}</span>
           </span>
 
-          {/* Slim 3px Progress Bar */}
+          {unit.hasVideo && (
           <div className="flex items-center gap-1.5">
             <div className="h-[3px] w-12 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
               <div
@@ -115,6 +114,8 @@ function CurriculumUnitRow({ unit, index, isCurrent, onSelectUnit }) {
             </span>
           </div>
 
+          )}
+          {unit.hasSurvey && unit.hasVideo && <span className="text-teal-600 dark:text-teal-300">Khảo sát</span>}
           {/* Mini Quiz Pill */}
           {hasQuiz && (
             <span
@@ -268,7 +269,7 @@ function CurriculumContent({
         <span className="truncate">
           {canReviewFreely
             ? "Học viên lớp Live có thể chọn bất kỳ bài nào để xem lại."
-            : `Xem ${REQUIRED_WATCH_PERCENT}% video & hoàn thành Quiz để mở bài tiếp.`}
+            : "Hoàn thành yêu cầu của từng bài để học tiếp."}
         </span>
       </p>
 

@@ -3,16 +3,13 @@ import toast from "react-hot-toast";
 import katex from "katex";
 import "katex/dist/katex.min.css";
 import {
-  FiAlertCircle,
   FiBookOpen,
-  FiCheck,
   FiDownload,
   FiEdit2,
   FiEye,
   FiFileText,
   FiFolder,
   FiLayers,
-  FiMaximize2,
   FiPlus,
   FiRefreshCw,
   FiSave,
@@ -23,7 +20,9 @@ import {
   FiX,
   FiZap,
 } from "react-icons/fi";
+import UnitSurveySettings from "./UnitSurveySettings";
 import {
+  updateRecordActivity,
   attachAdminLearningUnitFile,
   batchCreateAdminLearningUnitVocabulary,
   createAdminLearningUnitAssignment,
@@ -271,6 +270,7 @@ export default function UnitContentEditorModal({
         files: data.files || [],
         assignments: data.assignments || [],
         quizzes: data.quizzes || [],
+        survey: data.survey,
         vocabulary: data.vocabulary || [],
         formulas: data.formulas || [],
       });
@@ -398,6 +398,31 @@ export default function UnitContentEditorModal({
   // --------------------------------------------------------------------------
   // Tab 3: Assignments & Quizzes Handlers
   // --------------------------------------------------------------------------
+  const [savingActivity, setSavingActivity] = useState(false);
+  const saveActivity = async (activity) => {
+    setSavingActivity(true);
+    try {
+      await updateRecordActivity(unit, activity);
+      await loadUnitContent();
+      onContentUpdated?.();
+      toast.success("Đã lưu thiết lập bài học");
+    } catch (error) {
+      toast.error(error.message);
+    } finally {
+      setSavingActivity(false);
+    }
+  };
+  const openAssignment = (assignment) => {
+    const date = assignment?.dueDate ? new Date(assignment.dueDate) : null;
+    if (date) date.setMinutes(date.getMinutes() - date.getTimezoneOffset());
+    setAssignmentForm({
+      id: assignment?.id, title: assignment?.title || "", description: assignment?.description || "",
+      assignmentType: assignment?.assignmentType || "homework", maxScore: assignment?.maxScore || 10,
+      dueDate: date ? date.toISOString().slice(0,16) : "", attachmentUrl: assignment?.attachmentUrl || "",
+    });
+    setShowAddAssignmentModal(true);
+  };
+
   const handleCreateAssignment = async (e) => {
     e.preventDefault();
     if (!assignmentForm.title.trim()) {
@@ -406,11 +431,13 @@ export default function UnitContentEditorModal({
     }
     try {
       setSavingAssignment(true);
-      await createAdminLearningUnitAssignment(unit.id, {
+      const payload = { ...assignmentForm, dueDate: assignmentForm.dueDate ? new Date(assignmentForm.dueDate).toISOString() : null };
+      if (assignmentForm.id) await updateRecordActivity(unit, { ...payload, kind: "assignment" });
+      else await createAdminLearningUnitAssignment(unit.id, {
         unitType: unit.unitType,
-        ...assignmentForm,
+        ...payload,
       });
-      toast.success("Đã tạo bài tập mới thành công!");
+      toast.success(assignmentForm.id ? "Đã lưu bài tập" : "Đã tạo bài tập");
       setShowAddAssignmentModal(false);
       setAssignmentForm({
         title: "",
@@ -880,7 +907,7 @@ export default function UnitContentEditorModal({
             {[
               { id: "theory", label: "Lý thuyết & Tóm tắt", icon: FiBookOpen, badge: content.theory ? "Đã có" : null },
               { id: "files", label: "Tài liệu & Slide", icon: FiFileText, badge: content.files.length || null },
-              { id: "exercises", label: "Bài tập & Quiz", icon: FiLayers, badge: content.assignments.length + content.quizzes.length || null },
+              { id: "exercises", label: "Bài tập & Quiz", icon: FiLayers, badge: content.assignments.length + content.quizzes.length + Number(Boolean(content.survey?.enabled)) || null },
               { id: "vocabulary", label: "Từ vựng", icon: FiBookOpen, badge: content.vocabulary.length || null },
               { id: "formulas", label: "Công thức", icon: FiZap, badge: content.formulas.length || null },
             ].map(({ id, label, icon: Icon, badge }) => (
@@ -1202,7 +1229,7 @@ export default function UnitContentEditorModal({
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => setShowAddAssignmentModal(true)}
+                        onClick={() => openAssignment(null)}
                         className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-blue-500"
                       >
                         <FiPlus className="h-4 w-4" />
@@ -1238,7 +1265,13 @@ export default function UnitContentEditorModal({
                     </div>
                   </div>
 
-                  {content.assignments.length === 0 && content.quizzes.length === 0 ? (
+                  <UnitSurveySettings key={JSON.stringify([unit.id,content.survey?.enabled,content.survey?.prompt])}
+                    survey={content.survey} save={saveActivity} busy={savingActivity} />
+                  <p className="text-xs leading-5 text-slate-500 dark:text-slate-400">
+                    Không có video, học viên vào thẳng bài tập hoặc khảo sát. Nếu có video, chọn điều kiện mở bên dưới từng đề đã phát hành.
+                    Đề yêu cầu nộp vẫn cần đạt điểm để hoàn thành bài. Thiết lập áp dụng cho các khóa dùng chung buổi này.
+                  </p>
+                  {content.assignments.length === 0 && content.quizzes.length === 0 && !content.survey?.enabled ? (
                     <div className="rounded-2xl border border-dashed border-slate-200 p-12 text-center text-xs text-slate-500 dark:border-slate-800">
                       Chưa có bài tập hay đề trắc nghiệm nào cho bài học này. Bấm vào các nút phía trên để tạo.
                     </div>
@@ -1256,7 +1289,7 @@ export default function UnitContentEditorModal({
                                 Trắc Nghiệm (Quiz)
                               </span>
                               <h4 className="text-sm font-bold text-slate-900 dark:text-white">
-                                {quiz.title}
+                                <a href={`/admin/video-courses/quizzes/${quiz.id}`} target="_blank" rel="noreferrer" className="hover:underline">{quiz.title}</a>
                               </h4>
                             </div>
                             <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
@@ -1267,6 +1300,20 @@ export default function UnitContentEditorModal({
                             </div>
                           </div>
 
+                          <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
+                            <a className="rounded-lg border border-purple-300 px-3 py-2 text-purple-700 dark:text-purple-300"
+                              href={`/admin/video-courses/quizzes/${quiz.id}`} target="_blank" rel="noreferrer">Xem đề</a>
+                            <a className="rounded-lg bg-purple-600 px-3 py-2 text-white"
+                              href={`/admin/video-courses/quizzes/${quiz.id}?view=edit`} target="_blank" rel="noreferrer">Sửa đề</a>
+                            <select aria-label={`Điều kiện mở video cho ${quiz.title}`} disabled={savingActivity}
+                              className="max-w-full rounded-lg border border-slate-300 bg-white p-2 text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                              value={quiz.videoGate || "none"}
+                              onChange={e => saveActivity({ kind: "quiz", id: quiz.id, mode: e.target.value })}>
+                              <option value="none">Xem video ngay</option>
+                              <option value="submit">Nộp đề trước khi xem</option>
+                              <option value="pass">Đạt {quiz.passingScore}% trước khi xem</option>
+                            </select>
+                          </div>
                           <button
                             type="button"
                             disabled={deletingItemId === quiz.id}
@@ -1317,6 +1364,8 @@ export default function UnitContentEditorModal({
                             )}
                           </div>
 
+                          <button type="button" onClick={() => openAssignment(assign)}
+                            className="shrink-0 rounded-lg bg-blue-600 px-3 py-2 text-xs font-bold text-white">Xem và sửa</button>
                           <button
                             type="button"
                             disabled={deletingItemId === assign.id}
@@ -1660,7 +1709,7 @@ export default function UnitContentEditorModal({
           <div className="w-full max-w-lg rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
               <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                Tạo Bài tập tự luận mới
+                {assignmentForm.id ? "Xem và sửa bài tập" : "Tạo bài tập tự luận"}
               </h3>
               <button
                 type="button"
@@ -1766,7 +1815,7 @@ export default function UnitContentEditorModal({
                   disabled={savingAssignment}
                   className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-500 disabled:opacity-50"
                 >
-                  {savingAssignment ? "Đang tạo..." : "Tạo bài tập"}
+                  {savingAssignment ? "Đang lưu..." : assignmentForm.id ? "Lưu thay đổi" : "Tạo bài tập"}
                 </button>
               </div>
             </form>

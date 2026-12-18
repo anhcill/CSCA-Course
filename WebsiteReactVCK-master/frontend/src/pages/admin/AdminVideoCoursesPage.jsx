@@ -140,9 +140,16 @@ const uploadFileToBunnyTus = async ({ file, intent, onProgress }) => {
   }
 };
 
+const contentBadge = {
+  badgeClass: "border-teal-200 bg-teal-50 text-teal-700 dark:border-teal-800 dark:bg-teal-950/50 dark:text-teal-300",
+  dotClass: "bg-teal-500",
+};
 const VIDEO_STATUS_META = {
+  survey: { ...contentBadge, label: "Khảo sát" },
+  exercise: { ...contentBadge, label: "Bài tập" },
+  material: { ...contentBadge, label: "Học liệu" },
   missing: {
-    label: "Thiếu video",
+    label: "Chưa có nội dung",
     badgeClass: "bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700",
     dotClass: "bg-slate-400",
   },
@@ -657,9 +664,9 @@ const AdminVideoCoursesPage = () => {
   // Unit Content Authoring Modal (Theory, Files/Slides, Exercises/Quizzes, Vocab, Formulas)
   const openContentEditor = (unit, unitType) => {
     setEditorUnit({
-      id: unit.id,
+      id: unit.sourceClassSessionId || unit.id,
       title: unit.title,
-      unitType,
+      unitType: unit.sourceClassSessionId ? "class_session" : unitType,
       courseId: selectedCourseId,
     });
   };

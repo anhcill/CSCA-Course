@@ -1,4 +1,5 @@
 import express from "express";
+import { unitColumn, needsPretest } from "../services/recordActivities.service.js";
 import { startDriveImport } from "../services/driveVideo.service.js";
 import { query } from "../db/connect.js";
 import protectRoute from "../middleware/protectRoute.js";
@@ -1283,6 +1284,10 @@ router.post("/videos/:videoId/playback-token", protectRoute, async (req, res) =>
       }
     }
 
+    if (req.user.role === "user" && await needsPretest({ query }, ctx, req.user.id, parsePositiveId(req.body?.videoCourseProfileId))) {
+      return sendError(res, 403, "Hoàn thành bài kiểm tra đầu vào để mở video.", "PRETEST_REQUIRED");
+    }
+
     // 3. Generate short-lived signed Bunny playback URLs
     const signedPlayback = generateBunnySignedPlayback({
       videoAsset: asset,
@@ -1381,6 +1386,10 @@ router.put("/videos/:videoId/progress", protectRoute, async (req, res) => {
       if (!accessCheck.allowed) {
         return sendError(res, accessCheck.status, accessCheck.reason, accessCheck.errorCode, accessCheck.details);
       }
+    }
+
+    if (req.user.role === "user" && await needsPretest({ query }, ctx, req.user.id, parsePositiveId(req.body?.videoCourseProfileId))) {
+      return sendError(res, 403, "Hoàn thành bài kiểm tra đầu vào để mở video.", "PRETEST_REQUIRED");
     }
 
     const prevUnitProgress = await getUnitVideoProgressAggregate({
@@ -1488,6 +1497,45 @@ const resolveUnitTypeAndIds = async (unitIdParam, explicitType = null) => {
   return null;
 };
 
+router.put("/admin/learning-units/:unitId/activity", protectRoute, requireAdmin, async (req, res, next) => {
+  try {
+    const { unitType, kind, id } = req.body || {};
+    if (!["lesson", "class_session"].includes(unitType)) return sendError(res, 422, "Loại bài không hợp lệ", "INVALID_UNIT");
+    const target = await resolveUnitTypeAndIds(req.params.unitId, unitType);
+    if (!target || target.unitType !== unitType) return sendError(res, 404, "Không tìm thấy bài học", "NOT_FOUND");
+    const col = unitColumn(unitType);
+    const unitId = target.lessonId || target.classSessionId;
+    let result;
+    if (kind === "quiz" && ["none","pass","submit"].includes(req.body.mode)) {
+      result = await query(`UPDATE quizzes SET video_gate=$1 WHERE id=$2 AND ${col}=$3 RETURNING id`,
+        [req.body.mode, parsePositiveId(id), unitId]);
+    } else if (kind === "survey") {
+      const prompt = String(req.body.prompt || "").trim();
+      if (!prompt || prompt.length > 500 || typeof req.body.enabled !== "boolean")
+        return sendError(res, 422, "Cần câu hỏi khảo sát tối đa 500 ký tự.", "INVALID_SURVEY");
+      result = await query(`INSERT INTO record_unit_surveys (${col},prompt,enabled) VALUES ($1,$2,$3)
+        ON CONFLICT (${col}) DO UPDATE SET prompt=EXCLUDED.prompt,enabled=EXCLUDED.enabled
+        WHERE record_unit_surveys.prompt=EXCLUDED.prompt OR NOT EXISTS
+          (SELECT 1 FROM record_survey_responses WHERE survey_id=record_unit_surveys.id)
+        RETURNING id`, [unitId,prompt,req.body.enabled]);
+      if (!result.rows.length) return sendError(res,409,"Không đổi câu hỏi đã có phản hồi.", "HAS_RESPONSES");
+    } else if (kind === "assignment") {
+      const { title, description, dueDate, assignmentType, maxScore, attachmentUrl } = req.body;
+      if (!String(title || "").trim() || !["homework","essay"].includes(assignmentType)
+          || !(Number(maxScore)>0 && Number(maxScore)<=999.99) || (dueDate && !Number.isFinite(Date.parse(dueDate)))
+          || (attachmentUrl && !/^https?:\/\//i.test(attachmentUrl)))
+        return sendError(res,422,"Kiểm tra tên bài, thang điểm, hạn nộp và đường dẫn.", "INVALID_ASSIGNMENT");
+      result = await query(`UPDATE assignments SET title=$1,description=$2,due_date=$3,
+        assignment_type=$4,max_score=$5,attachment_url=$6 WHERE id=$7 AND ${col}=$8
+        AND (max_score=$5 OR NOT EXISTS(SELECT 1 FROM assignment_submissions WHERE assignment_id=$7)) RETURNING id`,
+        [title.trim(),description || "",dueDate ? new Date(dueDate) : null,assignmentType,Number(maxScore),attachmentUrl || null,parsePositiveId(id),unitId]);
+    } else return sendError(res,422,"Thiết lập không hợp lệ", "INVALID_ACTIVITY");
+    if (!result.rows.length) return sendError(res,409,"Không tìm thấy bài hoặc không thể đổi thang điểm sau khi có bài nộp.", "ACTIVITY_CONFLICT");
+    await emitUnitContentChanged(req, target);
+    return res.json({ success:true });
+  } catch (error) { return next(error); }
+});
+
 // GET /api/admin/learning-units/:unitId/content - Full content bundle for admin editor
 router.get("/admin/learning-units/:unitId/content", protectRoute, requireAdmin, async (req, res) => {
   try {
@@ -1542,7 +1590,7 @@ router.get("/admin/learning-units/:unitId/content", protectRoute, requireAdmin, 
           ),
       target.unitType === "lesson"
         ? query(
-            `SELECT q.id, q.title, q.description, q.duration_minutes, q.passing_score, q.status, q.created_at,
+            `SELECT q.id, q.title, q.description, q.duration_minutes, q.passing_score, q.status, q.video_gate, q.created_at,
                     (SELECT COUNT(*)::int FROM quiz_questions qq WHERE qq.quiz_id = q.id) AS questions_count
              FROM quizzes q
              WHERE q.lesson_id = $1
@@ -1550,7 +1598,7 @@ router.get("/admin/learning-units/:unitId/content", protectRoute, requireAdmin, 
             [target.lessonId],
           )
         : query(
-            `SELECT q.id, q.title, q.description, q.duration_minutes, q.passing_score, q.status, q.created_at,
+            `SELECT q.id, q.title, q.description, q.duration_minutes, q.passing_score, q.status, q.video_gate, q.created_at,
                     (SELECT COUNT(*)::int FROM quiz_questions qq WHERE qq.quiz_id = q.id) AS questions_count
              FROM quizzes q
              WHERE q.class_session_id = $1
@@ -1563,6 +1611,14 @@ router.get("/admin/learning-units/:unitId/content", protectRoute, requireAdmin, 
       success: true,
       data: {
         unit: target,
+        survey: (await query(`
+          SELECT s.id, s.prompt, s.enabled,
+            (SELECT COUNT(*) FROM record_survey_responses r WHERE r.survey_id=s.id)::int AS total,
+            (SELECT ROUND(AVG(r.rating),2) FROM record_survey_responses r WHERE r.survey_id=s.id) AS average,
+            ARRAY(SELECT json_build_object('rating',r.rating,'feedback',r.feedback,'at',r.submitted_at)
+                  FROM record_survey_responses r WHERE r.survey_id=s.id ORDER BY r.submitted_at DESC LIMIT 100) AS responses
+          FROM record_unit_surveys s WHERE s.${unitColumn(target.unitType)}=$1`,
+          [target.lessonId || target.classSessionId])).rows[0] || null,
         theory: theoryRes.rows[0] ? {
           id: theoryRes.rows[0].id,
           title: theoryRes.rows[0].title,
@@ -1626,6 +1682,7 @@ router.get("/admin/learning-units/:unitId/content", protectRoute, requireAdmin, 
           durationMinutes: Number(row.duration_minutes || 30),
           passingScore: Number(row.passing_score || 60),
           status: row.status,
+          videoGate: row.video_gate,
           questionsCount: Number(row.questions_count || 0),
           createdAt: row.created_at,
         })),

@@ -128,8 +128,9 @@ export default function QuizEditorWorkspace({
   );
   const editorParams = new URLSearchParams(location.search);
   const fromSource = editorParams.get('source') === '1';
+  const recordEditor = location.pathname.startsWith('/admin/video-courses/');
   const [activeTab, setActiveTab] = useState(() =>
-    !embedded && !isNew && !initialImportOpen ? 'review' : 'meta'
+    !embedded && !isNew && !initialImportOpen && editorParams.get('view') !== 'edit' ? 'review' : 'meta'
   );
   const [editingReview, setEditingReview] = useState(null);
   const reviewing = activeTab === 'review';
@@ -143,7 +144,9 @@ export default function QuizEditorWorkspace({
       reviewPosition.current = null;
     }
   }, [reviewing, loading, editingReview, quizMeta.items]);
-  const managementPath = (quizId) => quizManagementPath(location.pathname, {
+  const managementPath = (quizId) => recordEditor
+    ? (quizId ? '/admin/video-courses/quizzes/' + quizId : '/admin/video-courses')
+    : quizManagementPath(location.pathname, {
     reuseId: editorParams.get('reuseId'),
     quizId, classId: initialClassId, source: fromSource, record: editorParams.get('delivery') === 'record',
   });
@@ -616,7 +619,7 @@ export default function QuizEditorWorkspace({
     if (item.kind === 'question') return total + (Number(item.points) || 0);
     return total + (item.questions || []).reduce((sum, question) => sum + (Number(question.points) || 0), 0);
   }, 0);
-  const targetReady = Boolean(quizMeta.courseId && quizMeta.liveClassId && quizMeta.classSessionId);
+  const targetReady = recordEditor || Boolean(quizMeta.courseId && quizMeta.liveClassId && quizMeta.classSessionId);
   const scheduleReady = quizMeta.activityScope !== 'homework' || Boolean(quizMeta.dueDate);
 
   const actionButtons = (
@@ -669,7 +672,7 @@ export default function QuizEditorWorkspace({
         <FiSave size={13} />
         {saving ? 'Đang lưu...' : isNew ? 'Lưu nháp' : 'Lưu thay đổi'}
       </button>
-      <button
+      {(!recordEditor || (quizMeta.status !== 'PUBLISHED' && quizMeta.liveClassId)) && <button
         type="button"
         onClick={handlePublish}
         disabled={saving || loading || Boolean(loadError)}
@@ -677,7 +680,7 @@ export default function QuizEditorWorkspace({
       >
         <FiCheckCircle size={13} />
         {quizMeta.status === 'PUBLISHED' ? 'Cập nhật đã xuất bản' : 'Xuất bản ngay'}
-      </button>
+      </button>}
     </div>
   );
 
@@ -820,7 +823,7 @@ export default function QuizEditorWorkspace({
                     : 'bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300'
                 }`}
               >
-                {targetReady && scheduleReady ? '✓ Đủ lớp & lịch' : '○ Chọn lớp & buổi'}
+                {recordEditor ? 'Đã gắn với bài học' : targetReady && scheduleReady ? '✓ Đủ lớp & lịch' : '○ Chọn lớp & buổi'}
               </span>
               <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                 {questionCount} câu · {Math.round(maxScore * 100) / 100}đ
@@ -946,13 +949,16 @@ export default function QuizEditorWorkspace({
                 )}
               </div>
 
+              {recordEditor ? <p className="rounded-lg bg-blue-50 p-3 text-sm text-blue-800 dark:bg-blue-950 dark:text-blue-200">
+                Đề đang gắn với bài học trong khóa video. Lưu thay đổi sẽ cập nhật đề này ở tất cả nơi dùng chung.
+              </p> : <>
               <div>
                 <label className="mb-1 block text-xs font-bold text-slate-700 dark:text-slate-300">
                   Lớp học áp dụng <span className="text-rose-500">*</span>
                 </label>
                 <select
                   value={quizMeta.liveClassId || ''}
-                  disabled={classesLoading}
+                  disabled={recordEditor || classesLoading}
                   onChange={(e) => {
                     const nextClass = classList.find((item) => String(item.id) === e.target.value);
                     setQuizMeta({
@@ -987,7 +993,7 @@ export default function QuizEditorWorkspace({
                 <select
                   value={quizMeta.classSessionId || ''}
                   onChange={(e) => setQuizMeta({ ...quizMeta, classSessionId: e.target.value })}
-                  disabled={!quizMeta.liveClassId}
+                  disabled={recordEditor || !quizMeta.liveClassId}
                   className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 outline-none focus:border-blue-500 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
                 >
                   <option value="">{quizMeta.liveClassId ? '-- Chọn buổi học --' : '-- Chọn lớp trước --'}</option>
@@ -998,6 +1004,7 @@ export default function QuizEditorWorkspace({
                   ))}
                 </select>
               </div>
+              </>}
 
               {quizMeta.activityScope === 'homework' && (
                 <div className="rounded-xl border border-emerald-200/90 bg-emerald-50/50 p-3 dark:border-emerald-900/50 dark:bg-emerald-950/20 space-y-2">

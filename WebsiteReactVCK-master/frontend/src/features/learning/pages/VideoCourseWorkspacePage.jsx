@@ -14,6 +14,7 @@ import { useAuthContext } from "../../../context/AuthContext";
 import { useTheme } from "../../../context/ThemeContext";
 import {
   fetchVideoCourseWorkspace,
+  confirmRecordReading,
   saveVideoCourseUnitNote,
   deleteVideoCourseUnitNote,
 } from "../../api/lmsClient";
@@ -30,13 +31,13 @@ import CurriculumSidebar, {
 } from "../components/videoWorkspace/CurriculumSidebar";
 import TheoryTabPanel from "../components/videoWorkspace/TheoryTabPanel";
 import FilesTabPanel from "../components/videoWorkspace/FilesTabPanel";
+import UnitSurvey from "../components/videoWorkspace/UnitSurvey";
 import ExercisesTabPanel from "../components/videoWorkspace/ExercisesTabPanel";
 import VocabularyTabPanel from "../components/videoWorkspace/VocabularyTabPanel";
 import FormulasTabPanel from "../components/videoWorkspace/FormulasTabPanel";
 import NotesTabPanel from "../components/videoWorkspace/NotesTabPanel";
 import TrustedDevicesModal from "../components/videoWorkspace/TrustedDevicesModal";
 import {
-  REQUIRED_WATCH_PERCENT,
   getSlideFiles,
   hasTheoryContent,
   isVideoRequirementCompleted,
@@ -214,7 +215,7 @@ export default function VideoCourseWorkspacePage() {
     if (!canSkipSequentialLocks && unit.isLocked) {
       toast.error(
         unit.lockReason
-        || `Bạn xem thêm đến ${REQUIRED_WATCH_PERCENT}% video và hoàn thành bài trắc nghiệm của buổi trước để tiếp tục nhé.`,
+        || "Hoàn thành yêu cầu của bài trước để tiếp tục.",
         { duration: 8000 },
       );
 
@@ -316,7 +317,7 @@ export default function VideoCourseWorkspacePage() {
           durationMinutes: mergedDuration > 0 ? Math.max(1, Math.round(mergedDuration / 60)) : u.durationMinutes,
           isVideoCompleted: videoDone,
           isQuizCompleted: quizDone,
-          isCompleted: videoDone && quizDone,
+          isCompleted: videoDone && quizDone && !u.pendingActivity,
           lastPositionSeconds: currentTimeSeconds,
         };
       });
@@ -661,8 +662,13 @@ export default function VideoCourseWorkspacePage() {
   );
   const activeQuizCompleted = activeQuizCount === 0 || Boolean(activeUnitMeta?.isQuizCompleted) || activeCompletedQuizCount >= activeQuizCount;
   const hasPendingQuiz = activeQuizCount > 0 && !activeQuizCompleted;
-  const exercisesCount = (activeUnit?.quizzes?.length || 0) + (activeUnit?.assignments?.length || 0);
+  const exercisesCount = (activeUnit?.quizzes?.length || 0) + (activeUnit?.assignments?.length || 0) + Number(Boolean(activeUnit?.survey));
+  const requirements = capabilities.isAdminPreview ? [] : activeUnitMeta?.videoRequirements || [];
+  const showPlayer = Boolean(activeUnit?.video || activeUnit?.videos?.length) && !requirements.length;
+  const firstTask = Boolean(activeUnit) && !showPlayer && !requirements.length && !activeUnit.isLocked;
   const theoryAvailable = hasTheoryContent(activeUnit, slideFiles);
+  const surveyOnly = firstTask && activeUnit?.survey && exercisesCount === 1 && !theoryAvailable
+    && !activeUnit.files?.length && !activeUnit.formulas?.length && !activeUnit.vocabulary?.length;
   const firstUnlockedIncomplete = units.find((u) => !u.isLocked && !u.isCompleted) || units[0];
 
   return (
@@ -680,6 +686,7 @@ export default function VideoCourseWorkspacePage() {
 
       {/* 1. STICKY WORKSPACE HEADER */}
       <VideoWorkspaceHeader
+        showPlayer={showPlayer}
         courseTitle={course?.title}
         progress={progress}
         totalUnits={units.length}
@@ -719,25 +726,8 @@ export default function VideoCourseWorkspacePage() {
                     </h3>
                     <p className="text-xs leading-relaxed text-blue-100/90 sm:text-sm">
                       {activeUnit?.lockReason
-                        || `Bạn xem thêm đến ${REQUIRED_WATCH_PERCENT}% video và hoàn thành bài trắc nghiệm của buổi trước để tiếp tục nhé.`}
+                        || "Hoàn thành yêu cầu của bài trước để tiếp tục."}
                     </p>
-                  </div>
-
-                  <div className="mx-auto grid max-w-lg grid-cols-1 gap-3 text-left sm:grid-cols-2">
-                    <div className="space-y-1 rounded-xl border border-white/15 bg-white/10 p-3.5 backdrop-blur-sm">
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-amber-300">Điều kiện 1</p>
-                      <p className="text-xs font-bold text-white">Xem khoảng {REQUIRED_WATCH_PERCENT}% video</p>
-                      <p className="text-[11px] text-blue-100/80">
-                        Tiến độ được ghi nhận tự động; bạn cứ học theo tốc độ phù hợp với mình nhé.
-                      </p>
-                    </div>
-                    <div className="space-y-1 rounded-xl border border-white/15 bg-white/10 p-3.5 backdrop-blur-sm">
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-sky-300">Điều kiện 2</p>
-                      <p className="text-xs font-bold text-white">Hoàn thành Trắc nghiệm (Quiz)</p>
-                      <p className="text-[11px] text-blue-100/80">
-                        Nộp xong bài trắc nghiệm củng cố (nếu buổi học đó có bài trắc nghiệm).
-                      </p>
-                    </div>
                   </div>
 
                   {firstUnlockedIncomplete && (
@@ -756,9 +746,45 @@ export default function VideoCourseWorkspacePage() {
                     </div>
                   )}
                 </div>
-              ) : capabilities.canPlayVideo !== false ? (
+              ) : requirements.length ? (
+                <section className="space-y-4 rounded-2xl border border-indigo-200 bg-indigo-50/60 p-5 dark:border-indigo-900 dark:bg-indigo-950/30 sm:p-7">
+                  <p className="text-xs font-bold uppercase tracking-wide text-indigo-600 dark:text-indigo-300">Kiểm tra đầu vào</p>
+                  <h2 className="text-xl font-bold text-slate-900 dark:text-white">{activeUnit?.title}</h2>
+                  <p className="text-sm text-slate-600 dark:text-slate-300">Hoàn thành các yêu cầu sau để mở video bài giảng.</p>
+                  {requirements.map(q => (
+                    <div key={q.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-white p-4 shadow-sm dark:bg-slate-900">
+                      <div><h3 className="font-semibold text-slate-900 dark:text-white">{q.title}</h3>
+                        <p className="mt-1 text-xs text-slate-500 dark:text-slate-300">{q.mode === "pass" ? `Đạt ít nhất ${q.passingScore}%` : "Nộp bài để mở video"}</p></div>
+                      <button type="button" onClick={() => handleStartQuiz(q)} className="rounded-xl bg-indigo-600 px-5 py-3 text-sm font-bold text-white">Làm bài kiểm tra</button>
+                    </div>
+                  ))}
+                </section>
+              ) : firstTask ? (
+                <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+                  <div>
+                    <p className="text-xs font-bold uppercase text-blue-600 dark:text-blue-300">{isCompletedUnit ? "Đã hoàn thành" : activeUnit?.survey && exercisesCount === 1 ? "Khảo sát" : exercisesCount ? "Bài thực hành" : "Học liệu"}</p>
+                    <h2 className="mt-1 text-lg font-bold text-slate-900 dark:text-white">{activeUnit?.title}</h2>
+                  </div>
+                  <div className="flex gap-2 text-sm font-semibold">
+                    {/^https?:\/\//i.test(activeUnit?.learningUrl || "") && (
+                      <a className="rounded-xl bg-blue-700 px-4 py-2 text-white" href={activeUnit.learningUrl} target="_blank" rel="noreferrer">Mở học liệu</a>
+                    )}
+                    {activeUnitMeta?.readingOnly && !isCompletedUnit && !capabilities.isPublicPreviewAccess && !capabilities.isAdminPreview && (
+                      <button type="button" className="rounded-xl bg-emerald-700 px-4 py-2 text-white" onClick={async () => {
+                        try {
+                          await confirmRecordReading(offeringId, activeUnit.id);
+                          await loadWorkspace(activeUnit.id);
+                        } catch (error) { toast.error(error.message); }
+                      }}>Đánh dấu đã học</button>
+                    )}
+                    {prevUnit && <button type="button" className="rounded-xl border border-slate-300 px-3 py-2 dark:text-white" onClick={() => handleSelectUnit(prevUnit)}>Bài trước</button>}
+                    {nextUnit && !nextUnit.isLocked && <button type="button" className="rounded-xl bg-blue-700 px-4 py-2 text-white" onClick={() => handleSelectUnit(nextUnit)}>Bài tiếp theo</button>}
+                  </div>
+                </section>
+              ) : showPlayer && capabilities.canPlayVideo !== false ? (
                 <BunnyStreamPlayer
                   key={activeUnit?.id}
+                  videoCourseProfileId={workspaceData.videoCourseProfileId}
                   video={activeUnit?.video}
                   videos={activeUnit?.videos || []}
                   unitId={activeUnit?.id}
@@ -810,7 +836,7 @@ export default function VideoCourseWorkspacePage() {
             </div>
 
             {/* 2B. UNIFIED COMPACT LESSON CONTROL & PROGRESS BAR */}
-            <UnitControlBar
+            {showPlayer && <UnitControlBar
               activeUnit={activeUnit}
               activeUnitMeta={activeUnitMeta}
               isCompletedUnit={isCompletedUnit}
@@ -831,17 +857,22 @@ export default function VideoCourseWorkspacePage() {
               onQuickNoteAtTime={handleQuickNoteAtTime}
               onRefreshPlayer={() => setPlayerRefreshTrigger((n) => n + 1)}
               onOpenExercisesTab={() => setActiveTab("exercises")}
-            />
+            />}
+
+            {activeUnit?.survey && !activeUnit.isLocked && !requirements.length && (
+              <UnitSurvey key={activeUnit.survey.id} survey={activeUnit.survey} offeringId={offeringId}
+                unitId={activeUnit.id} onSaved={() => loadWorkspace(activeUnit.id)} preview={capabilities.isAdminPreview} />
+            )}
 
             {/* 2C. SCIENTIFIC 6-TAB LEARNING WORKSPACE CARD */}
-            {!activeUnit?.isLocked && (
+            {!activeUnit?.isLocked && !requirements.length && !surveyOnly && (
               <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
                 <VideoWorkspaceTabs
                   activeTab={activeTab}
                   onSelectTab={setActiveTab}
                   hasTheory={theoryAvailable}
                   filesCount={(activeUnit?.files || []).length}
-                  exercisesCount={exercisesCount}
+                  exercisesCount={exercisesCount - Number(Boolean(activeUnit?.survey))}
                   hasPendingQuiz={hasPendingQuiz}
                   vocabularyCount={(activeUnit?.vocabulary || []).length}
                   formulasCount={(activeUnit?.formulas || []).length}
@@ -860,7 +891,8 @@ export default function VideoCourseWorkspacePage() {
                       {activeTab === "theory" && (
                         <TheoryTabPanel
                           activeUnit={activeUnit}
-                          courseTitle={course?.title}
+                          showPlayer={showPlayer}
+        courseTitle={course?.title}
                           slideFiles={slideFiles}
                           showInlineSlidePreview={showInlineSlidePreview}
                           onToggleInlineSlidePreview={() => setShowInlineSlidePreview((s) => !s)}
@@ -880,6 +912,7 @@ export default function VideoCourseWorkspacePage() {
 
                       {activeTab === "exercises" && (
                         <ExercisesTabPanel
+                          hasVideo={Boolean(activeUnitMeta?.hasVideo)}
                           quizzes={activeUnit?.quizzes || []}
                           assignments={activeUnit?.assignments || []}
                           canSubmitAssignments={capabilities.canSubmitAssignments !== false}
@@ -952,7 +985,8 @@ export default function VideoCourseWorkspacePage() {
       {previewFile && (
         <DocumentPreviewModal
           file={previewFile}
-          courseTitle={course?.title}
+          showPlayer={showPlayer}
+        courseTitle={course?.title}
           unitTitle={activeUnit?.title}
           onClose={() => setPreviewFile(null)}
           onDownload={previewFile.downloadUrl ? () => openFileUrl(previewFile.downloadUrl, previewFile.fileName) : undefined}

@@ -176,16 +176,19 @@ export function applySequentialLocks(
 
     if (prev.isLocked) {
       isLocked = true;
-      lockReason = `Bạn hãy hoàn thành buổi học trước để tiếp tục nhé (xem từ ${VIDEO_COMPLETION_PERCENT}% video và đạt từ 6/10 điểm trắc nghiệm nếu có).`;
+      lockReason = `Bạn hãy hoàn thành buổi học trước để tiếp tục nhé (xem từ ${VIDEO_COMPLETION_PERCENT}% video và đạt điểm yêu cầu trắc nghiệm nếu có).`;
+    } else if (prev.pendingActivity) {
+      isLocked = true;
+      lockReason = prev.pendingActivity + " ở " + prevLabel + " để tiếp tục.";
     } else if (!prev.isVideoCompleted && !prev.isQuizCompleted) {
       isLocked = true;
-      lockReason = `Bạn đã xem ${Math.round(prev.progressPercent || 0)}% video. Xem thêm đến ${VIDEO_COMPLETION_PERCENT}% và đạt từ 6/10 điểm ở ${prevLabel} để tiếp tục nhé.`;
+      lockReason = `Bạn đã xem ${Math.round(prev.progressPercent || 0)}% video. Xem thêm đến ${VIDEO_COMPLETION_PERCENT}% và đạt điểm yêu cầu ở ${prevLabel} để tiếp tục nhé.`;
     } else if (!prev.isVideoCompleted) {
       isLocked = true;
       lockReason = `Bạn đã xem ${Math.round(prev.progressPercent || 0)}% video của ${prevLabel}. Xem thêm đến ${VIDEO_COMPLETION_PERCENT}% là có thể tiếp tục bài kế tiếp nhé.`;
     } else if (!prev.isQuizCompleted) {
       isLocked = true;
-      lockReason = `Bạn cần đạt từ 6/10 điểm trắc nghiệm của ${prevLabel} để mở khóa buổi tiếp theo.`;
+      lockReason = `Bạn cần đạt điểm yêu cầu trắc nghiệm của ${prevLabel} để mở khóa buổi tiếp theo.`;
     }
 
     lockedList.push({
@@ -440,7 +443,14 @@ async function loadReferencedProfileUnitsWithProgress(db, { profileRow, userId =
     });
 }
 
+import { withActivities, surveyDetail } from "./recordActivities.service.js";
+
 export async function loadProfileUnitsWithProgress(db, { profileRow, userId = null }) {
+  const units = await loadBaseUnits(db, { profileRow, userId });
+  return withActivities(db, units, userId, profileRow.profile_id);
+}
+
+async function loadBaseUnits(db, { profileRow, userId }) {
   const mode = String(profileRow.mode || "INDEPENDENT").toUpperCase() === "MIRROR" ? "MIRROR" : "INDEPENDENT";
   const effectiveUserId = userId || 0;
 
@@ -582,7 +592,7 @@ export async function loadProfileUnitsWithProgress(db, { profileRow, userId = nu
     const watchedSeconds = Number(aggregate?.watchedSeconds || 0);
     const progressPercent = Number(aggregate?.completionPercent || 0);
     const hasBunnyVideo = Number(aggregate?.partCount || 0) > 0 || Boolean(row.resolved_video_asset_id);
-    const hasVideo = hasBunnyVideo || Boolean(row.learning_url);
+    const hasVideo = hasBunnyVideo;
     const quizCount = Number(row.quiz_count || 0);
     const completedQuizCount = Number(row.completed_quiz_count || 0);
     const isVideoCompleted = !hasBunnyVideo || Boolean(aggregate?.isCompleted);
@@ -1670,6 +1680,11 @@ export async function getDelegatedWorkspace({
         isPublicPreviewAccess: false,
         allowFreeQuizReview: bypassSequentialLock,
       });
+      if (targetUnit.hasSurvey) activeUnit.survey = await surveyDetail(db, targetUnit, session.user_id, profileRow.profile_id);
+      if (targetUnit.videoRequirements?.length) {
+        activeUnit.video = null;
+        activeUnit.videos = [];
+      }
     }
   }
 
@@ -1810,13 +1825,19 @@ export async function getDelegatedUnitDetail({
     );
   }
 
-  return loadUnlockedUnitDetail(db, {
+  const detail = await loadUnlockedUnitDetail(db, {
     profileRow,
     unitMeta: targetUnit,
     userId: session.user_id,
     isPublicPreviewAccess: false,
     allowFreeQuizReview: bypassSequentialLock,
   });
+  if (targetUnit.hasSurvey) detail.survey = await surveyDetail(db, targetUnit, session.user_id, profileRow.profile_id);
+  if (targetUnit.videoRequirements?.length) {
+    detail.video = null;
+    detail.videos = [];
+  }
+  return detail;
 }
 
 /**
@@ -1870,6 +1891,10 @@ export async function getPublicPreviewUnit({
   // Public previews still use short-lived signed Bunny embeds. Returning only
   // the asset metadata leaves Moly with no playable URL even though the lesson
   // is explicitly marked as a public preview.
+  if (targetUnit.videoRequirements?.length) {
+    activeUnit.video = null;
+    activeUnit.videos = [];
+  }
   const signedPreviewVideos = await Promise.all((activeUnit.videos || []).map(async (video) => {
     const videoAsset = await findPublishedVideoInUnit(db, {
       unitMeta: targetUnit,
@@ -2054,6 +2079,7 @@ async function resolveTargetUnitAndVideo(
     if (targetUnit.isLocked) {
       throw new ExternalIntegrationError(403, "UNIT_LOCKED", targetUnit.lockReason || "Bài học này đang bị khóa tuần tự.");
     }
+    if (targetUnit.videoRequirements?.length) throw new ExternalIntegrationError(403, "PRETEST_REQUIRED", "Hoàn thành bài kiểm tra trước khi xem video.");
     return { units, targetUnit, videoAsset: asset };
   }
 
@@ -2061,7 +2087,7 @@ async function resolveTargetUnitAndVideo(
   for (const unit of units) {
     const asset = await findPublishedVideoInUnit(db, { unitMeta: unit, videoId: parsedVideoId });
     if (!asset) continue;
-    if (!unit.isLocked) {
+    if (!unit.isLocked && !unit.videoRequirements?.length) {
       return { units, targetUnit: unit, videoAsset: asset };
     }
     if (!matchedLockedUnit) matchedLockedUnit = unit;

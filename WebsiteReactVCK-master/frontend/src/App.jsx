@@ -301,6 +301,7 @@ function AppRoutes({ pathname }) {
         <Route path="lessons/:lessonId/exercises" element={<Navigate to="/admin/curriculum" replace />} />
         <Route path="curriculum" element={<AdminCurriculumPage />} />
         <Route path="video-courses" element={<AdminVideoCoursesPage />} />
+        <Route path="video-courses/quizzes/:quizId" element={<MoliQuizEditorPage />} />
         <Route path="files" element={<TeacherFilesPage />} />
         <Route path="quizzes" element={<TeacherQuizPage />} />
         <Route path="quizzes/new" element={<MoliQuizEditorPage />} />

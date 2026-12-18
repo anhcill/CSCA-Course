@@ -9,6 +9,7 @@ import { REQUIRED_WATCH_PERCENT } from "./workspaceUtils";
 
 export default function ExercisesTabPanel({
   quizzes = [],
+  hasVideo = true,
   assignments = [],
   canSubmitAssignments = true,
   onStartQuiz,
@@ -16,7 +17,7 @@ export default function ExercisesTabPanel({
 }) {
   return (
     <div className="space-y-6 p-4 sm:p-6">
-      {/* Quizzes Section */}
+      {(quizzes.length > 0 || assignments.length === 0) && (
       <div className="space-y-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3 dark:border-slate-800">
           <div>
@@ -25,7 +26,7 @@ export default function ExercisesTabPanel({
               <span>Trắc nghiệm &amp; Quiz củng cố</span>
             </h3>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              Hoàn thành bài trắc nghiệm và xem khoảng {REQUIRED_WATCH_PERCENT}% video để mở khóa buổi kế tiếp.
+              {hasVideo ? `Đạt điểm yêu cầu và xem ít nhất ${REQUIRED_WATCH_PERCENT}% video để hoàn thành phần này.` : "Đạt điểm yêu cầu của từng đề để hoàn thành phần trắc nghiệm."}
             </p>
           </div>
           <span className="rounded-lg bg-slate-100 px-2.5 py-1 font-mono text-xs font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
@@ -35,7 +36,7 @@ export default function ExercisesTabPanel({
 
         {quizzes.length === 0 ? (
           <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 px-4 py-6 text-center text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-800/30 dark:text-slate-400">
-            Buổi học này không yêu cầu bài trắc nghiệm; xem khoảng {REQUIRED_WATCH_PERCENT}% video là bạn có thể tiếp tục.
+            Bài học này không có bài kiểm tra.
           </div>
         ) : (
           <div className="space-y-2.5">
@@ -100,8 +101,9 @@ export default function ExercisesTabPanel({
         )}
       </div>
 
+      )}
       {/* Assignments Section */}
-      {canSubmitAssignments && (
+      {canSubmitAssignments && assignments.length > 0 && (
         <div className="space-y-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3 dark:border-slate-800">
             <h3 className="flex items-center gap-2 text-sm font-bold uppercase tracking-wider text-slate-900 dark:text-white">

@@ -20,6 +20,7 @@ export default function VideoWorkspaceHeader({
   totalUnits = 0,
   unitWatchPercent = 0,
   activeVideoCompleted = false,
+  showPlayer = true,
   activeQuizCount = 0,
   activeCompletedQuizCount = 0,
   activeQuizCompleted = true,
@@ -160,7 +161,7 @@ export default function VideoWorkspaceHeader({
                 </div>
 
                 <div className="space-y-2.5">
-                  {/* Metric 1: Current Unit Watch Time */}
+                  {showPlayer && (
                   <div className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50/80 px-3 py-2.5 dark:border-slate-800 dark:bg-slate-800/50">
                     <div className="flex items-center gap-2.5">
                       <span
@@ -184,6 +185,7 @@ export default function VideoWorkspaceHeader({
                     </span>
                   </div>
 
+                  )}
                   {/* Metric 2: Current Unit Quizzes */}
                   <div className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50/80 px-3 py-2.5 dark:border-slate-800 dark:bg-slate-800/50">
                     <div className="flex items-center gap-2.5">
