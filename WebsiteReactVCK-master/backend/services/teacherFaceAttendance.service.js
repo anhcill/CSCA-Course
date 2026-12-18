@@ -176,45 +176,37 @@ export const evaluateTeacherCheckInPolicy = ({
   const validTimes = Number.isFinite(current) && Number.isFinite(start) && Number.isFinite(end) && end > start;
 
   if (status === "cancelled") {
-    return { canCheckIn: false, isLate: false, lateMinutes: 0, reason: "Buổi học đã bị hủy." };
+    return { canCheckIn: false, isLate: false, lateMinutes: 0, earlyCheckInMinutes: 0, reason: "Buổi học đã bị hủy." };
   }
 
   if (existingAttendance?.check_in_at && existingAttendance.check_in_status !== "rejected") {
-    return { canCheckIn: false, isLate: false, lateMinutes: existingAttendance.late_minutes || 0, reason: "Bạn đã chấm công Vào cho buổi học này." };
-  }
-
-  if (!validTimes) {
-    return { canCheckIn: false, isLate: false, lateMinutes: 0, reason: "Buổi học chưa có khung giờ hợp lệ." };
-  }
-
-  const openAt = start - CHECK_IN_EARLY_WINDOW_MINUTES * 60 * 1000;
-  if (current < openAt) {
     return {
       canCheckIn: false,
       isLate: false,
-      lateMinutes: 0,
-      opensAt: new Date(openAt).toISOString(),
-      reason: `Chỉ được chấm công Vào từ ${CHECK_IN_EARLY_WINDOW_MINUTES} phút trước giờ bắt đầu buổi học.`,
+      lateMinutes: existingAttendance.late_minutes || 0,
+      earlyCheckInMinutes: 0,
+      reason: "Bạn đã chấm công Vào cho buổi học này.",
     };
   }
 
-  if (current > end) {
-    return {
-      canCheckIn: false,
-      isLate: false,
-      lateMinutes: 0,
-      reason: "Đã quá giờ kết thúc buổi học. Vui lòng liên hệ Admin để duyệt bổ sung.",
-    };
+  if (!Number.isFinite(current)) {
+    return { canCheckIn: false, isLate: false, lateMinutes: 0, earlyCheckInMinutes: 0, reason: "Thời gian hệ thống không hợp lệ." };
   }
 
-  const minutesAfterStart = Math.floor((current - start) / 60000);
-  const isLate = minutesAfterStart > CHECK_IN_LATE_GRACE_MINUTES;
+  // Real-time flexible attendance: never block check-in based on scheduled start/end time.
+  // Always capture the exact real-world check-in timestamp and compute late/early minutes for reference only.
+  const minutesAfterStart = validTimes ? Math.floor((current - start) / 60000) : 0;
+  const isLate = validTimes && minutesAfterStart > CHECK_IN_LATE_GRACE_MINUTES;
   const lateMinutes = isLate ? minutesAfterStart : 0;
+  const earlyCheckInMinutes = validTimes && current < start
+    ? Math.floor((start - current) / 60000)
+    : 0;
 
   return {
     canCheckIn: true,
     isLate,
     lateMinutes,
+    earlyCheckInMinutes,
     reason: null,
   };
 };
@@ -232,74 +224,57 @@ export const evaluateTeacherCheckOutPolicy = ({
   const validTimes = Number.isFinite(current) && Number.isFinite(start) && Number.isFinite(end) && end > start;
 
   if (status === "cancelled") {
-    return { canCheckOut: false, isEarlyLeave: false, earlyLeaveMinutes: 0, reason: "Buổi học đã bị hủy." };
+    return { canCheckOut: false, isEarlyLeave: false, earlyLeaveMinutes: 0, overtimeMinutes: 0, reason: "Buổi học đã bị hủy." };
   }
 
   if (!existingAttendance?.check_in_at || existingAttendance.check_in_status === "rejected") {
-    return { canCheckOut: false, isEarlyLeave: false, earlyLeaveMinutes: 0, reason: "Bạn cần chấm công Vào trước khi chấm công Ra." };
+    return { canCheckOut: false, isEarlyLeave: false, earlyLeaveMinutes: 0, overtimeMinutes: 0, reason: "Bạn cần chấm công Vào trước khi chấm công Ra." };
   }
 
   if (existingAttendance?.check_out_at && existingAttendance.check_out_status !== "rejected") {
-    return { canCheckOut: false, isEarlyLeave: false, earlyLeaveMinutes: existingAttendance.early_leave_minutes || 0, reason: "Bạn đã chấm công Ra cho buổi học này." };
-  }
-
-  if (!validTimes) {
-    return { canCheckOut: false, isEarlyLeave: false, earlyLeaveMinutes: 0, reason: "Buổi học chưa có khung giờ hợp lệ." };
-  }
-
-  const closeAt = end + CHECK_OUT_POST_SESSION_WINDOW_MINUTES * 60 * 1000;
-  if (current > closeAt) {
     return {
       canCheckOut: false,
       isEarlyLeave: false,
-      earlyLeaveMinutes: 0,
-      reason: `Đã quá hạn chấm công Ra (${CHECK_OUT_POST_SESSION_WINDOW_MINUTES} phút sau giờ kết thúc). Vui lòng liên hệ Admin duyệt tay.`,
+      earlyLeaveMinutes: existingAttendance.early_leave_minutes || 0,
+      overtimeMinutes: 0,
+      reason: "Bạn đã chấm công Ra cho buổi học này.",
     };
   }
 
-  // Prevent checking out before class has even started
-  if (current < start) {
-    return {
-      canCheckOut: false,
-      isEarlyLeave: false,
-      earlyLeaveMinutes: 0,
-      reason: "Chưa đến giờ bắt đầu buổi học — không thể chấm công Ra trước khi buổi học diễn ra.",
-    };
+  if (!Number.isFinite(current)) {
+    return { canCheckOut: false, isEarlyLeave: false, earlyLeaveMinutes: 0, overtimeMinutes: 0, reason: "Thời gian hệ thống không hợp lệ." };
   }
 
-  // Prevent 2-second check-in + immediate check-out exploit
   const checkInMs = new Date(existingAttendance.check_in_at).getTime();
-  const elapsedMinutes = Number.isFinite(checkInMs)
-    ? Math.max(0, Math.floor((current - checkInMs) / 60000))
-    : CHECK_OUT_MIN_ELAPSED_MINUTES;
-  const plannedMinutes = Math.max(15, Math.round((end - start) / 60000));
-
-  if (current < end && elapsedMinutes < CHECK_OUT_MIN_ELAPSED_MINUTES) {
+  if (Number.isFinite(checkInMs) && current < checkInMs) {
     return {
       canCheckOut: false,
       isEarlyLeave: false,
       earlyLeaveMinutes: 0,
-      reason: `Cần tối thiểu ${CHECK_OUT_MIN_ELAPSED_MINUTES} phút sau khi chấm công Vào mới được chấm công Ra.`,
+      overtimeMinutes: 0,
+      reason: "Thời gian chấm công Ra không thể nhỏ hơn thời gian chấm công Vào.",
     };
   }
 
-  const minutesBeforeEnd = Math.floor((end - current) / 60000);
-  const isEarlyLeave = minutesBeforeEnd > CHECK_OUT_EARLY_GRACE_MINUTES;
+  // Real-time flexible attendance: allow check-out at any real time after check-in,
+  // regardless of scheduled start/end window, and record exact elapsed minutes.
+  const actualMinutes = Number.isFinite(checkInMs)
+    ? Math.max(0, Math.round((current - checkInMs) / 60000))
+    : 0;
+  const plannedMinutes = validTimes ? Math.max(15, Math.round((end - start) / 60000)) : 0;
+  const minutesBeforeEnd = validTimes ? Math.floor((end - current) / 60000) : 0;
+  const isEarlyLeave = validTimes && minutesBeforeEnd > CHECK_OUT_EARLY_GRACE_MINUTES;
   const earlyLeaveMinutes = isEarlyLeave ? minutesBeforeEnd : 0;
-  const effectiveElapsedMinutes = Number.isFinite(checkInMs)
-    ? Math.max(0, Math.round((current - Math.max(checkInMs, start)) / 60000))
-    : plannedMinutes;
-  const minPayableMinutes = Math.max(15, Math.round(plannedMinutes * CHECK_OUT_MIN_ATTENDANCE_RATIO));
-  const requiresManualReview = effectiveElapsedMinutes < minPayableMinutes;
+  const overtimeMinutes = validTimes && current > end ? Math.floor((current - end) / 60000) : 0;
 
   return {
     canCheckOut: true,
     isEarlyLeave,
     earlyLeaveMinutes,
-    actualMinutes: elapsedMinutes,
+    overtimeMinutes,
+    actualMinutes,
     plannedMinutes,
-    requiresManualReview,
-    closesAt: new Date(closeAt).toISOString(),
+    requiresManualReview: false,
     reason: null,
   };
 };
@@ -710,6 +685,11 @@ const loadSessionAndVerifyTeacher = async ({ sessionId, teacherId, role, db }) =
 
 export const serializeSessionAttendance = async (row, { includePhotoUrls = true } = {}) => {
   if (!row) return null;
+  const checkInMs = row.check_in_at ? new Date(row.check_in_at).getTime() : NaN;
+  const checkOutMs = row.check_out_at ? new Date(row.check_out_at).getTime() : NaN;
+  const actualDurationMinutes = Number.isFinite(checkInMs) && Number.isFinite(checkOutMs) && checkOutMs >= checkInMs
+    ? Math.max(0, Math.round((checkOutMs - checkInMs) / 60000))
+    : null;
   return {
     id: Number(row.id),
     sessionId: Number(row.session_id),
@@ -730,6 +710,7 @@ export const serializeSessionAttendance = async (row, { includePhotoUrls = true 
     checkOutAt: row.check_out_at || null,
     checkOutStatus: row.check_out_status || null,
     earlyLeaveMinutes: Number(row.early_leave_minutes || 0),
+    actualDurationMinutes,
     checkOutLivenessScore: row.check_out_liveness_score !== null && row.check_out_liveness_score !== undefined
       ? Number(row.check_out_liveness_score)
       : null,
@@ -824,12 +805,10 @@ export const getTeacherTodaySmartAttendance = async ({
 
   // Vietnam is UTC+7 year-round (no DST)
   const dayStartIso = `${vnToday}T00:00:00+07:00`;
-  const dayEndExtendedIso = new Date(
-    new Date(`${vnToday}T23:59:59.999+07:00`).getTime() + CHECK_IN_EARLY_WINDOW_MINUTES * 60 * 1000,
-  ).toISOString();
-  const checkoutLookbackIso = new Date(
-    nowDate.getTime() - CHECK_OUT_POST_SESSION_WINDOW_MINUTES * 60 * 1000,
-  ).toISOString();
+  const dayEndExtendedIso = `${vnToday}T23:59:59.999+07:00`;
+  // Keep any checked-in but not-yet-checked-out session from the last 7 days accessible
+  // so teachers can always record their real-world check-out time even hours later.
+  const checkoutLookbackIso = new Date(nowDate.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
 
   const [enrollment, biometricCredentials, sessionsRes] = await Promise.all([
     getTeacherFaceEnrollment(teacherId, db),
@@ -884,7 +863,7 @@ export const getTeacherTodaySmartAttendance = async ({
          AND (
            (cs.start_time >= $2::timestamptz AND cs.start_time <= $3::timestamptz)
            OR (cs.start_time <= $5::timestamptz AND cs.end_time >= $5::timestamptz)
-           OR (tsa.check_in_at IS NOT NULL AND tsa.check_out_at IS NULL AND cs.end_time >= $4::timestamptz)
+           OR (tsa.check_in_at IS NOT NULL AND tsa.check_out_at IS NULL AND tsa.check_in_at >= $4::timestamptz)
          )
        ORDER BY cs.start_time ASC, cs.id ASC`,
       [teacherId, dayStartIso, dayEndExtendedIso, checkoutLookbackIso, nowIso],

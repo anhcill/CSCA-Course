@@ -30,7 +30,26 @@ const fmtTime = (value) => {
   const d = new Date(value);
   return Number.isNaN(d.getTime())
     ? "--:--"
-    : d.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
+    : d.toLocaleTimeString("vi-VN", {
+        timeZone: "Asia/Ho_Chi_Minh",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      });
+};
+
+const fmtExactTime = (value) => {
+  if (!value) return "--:--:--";
+  const d = new Date(value);
+  return Number.isNaN(d.getTime())
+    ? "--:--:--"
+    : d.toLocaleTimeString("vi-VN", {
+        timeZone: "Asia/Ho_Chi_Minh",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: false,
+      });
 };
 
 export default function TeacherHeaderAttendanceButton({ isDarkMode, variant = "header" }) {
@@ -391,8 +410,8 @@ export default function TeacherHeaderAttendanceButton({ isDarkMode, variant = "h
                           </p>
                           <p className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
                             {fmtTime(sess.startTime)}–{fmtTime(sess.endTime)}
-                            {att?.checkInAt ? ` · Vào ${fmtTime(att.checkInAt)}` : ""}
-                            {att?.checkOutAt ? ` · Ra ${fmtTime(att.checkOutAt)}` : ""}
+                            {att?.checkInAt ? ` · Vào ${fmtExactTime(att.checkInAt)}` : ""}
+                            {att?.checkOutAt ? ` · Ra ${fmtExactTime(att.checkOutAt)}` : ""}
                           </p>
                         </div>
                         {att?.payrollEligible ? (

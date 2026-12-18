@@ -24,7 +24,21 @@ const formatTime = (value) => {
   const d = new Date(value);
   return Number.isNaN(d.getTime())
     ? "--:--"
-    : d.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
+    : d.toLocaleTimeString("vi-VN", {
+        timeZone: "Asia/Ho_Chi_Minh",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: false,
+      });
+};
+
+const formatDuration = (minutes) => {
+  if (minutes === null || minutes === undefined || !Number.isFinite(Number(minutes))) return null;
+  const total = Math.max(0, Math.round(Number(minutes)));
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  return h > 0 ? `${h}h${m > 0 ? ` ${m}p` : ""}` : `${m}p`;
 };
 
 export default function TeacherSessionCheckInBar({ sessionId, sessionTitle }) {
@@ -144,6 +158,12 @@ export default function TeacherSessionCheckInBar({ sessionId, sessionTitle }) {
                     </span>
                   )}
                 </div>
+
+                {attendance?.actualDurationMinutes !== null && attendance?.actualDurationMinutes !== undefined && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 border border-sky-200 px-2 py-0.5 text-[11px] font-bold text-sky-700 dark:bg-sky-950/60 dark:border-sky-800 dark:text-sky-300">
+                    <Clock className="h-3 w-3" /> Thực tế {formatDuration(attendance.actualDurationMinutes)}
+                  </span>
+                )}
 
                 {attendance?.payrollEligible ? (
                   <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-bold text-emerald-700 dark:bg-emerald-950/60 dark:border-emerald-800 dark:text-emerald-300">

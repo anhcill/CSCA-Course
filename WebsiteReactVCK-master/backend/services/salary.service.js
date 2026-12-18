@@ -659,13 +659,13 @@ export const getTeacherSalaryDetail = async (teacherId, db = { query: defaultQue
         completed = false;
       } else if (isExplicitlyApproved && session.status !== "cancelled" && session.is_payable !== false) {
         completed = timeCompleted || Boolean(attRow?.check_in_at || attRow?.check_out_at || attRow?.admin_override_status === "approved");
+      } else if (payrollEligibleByFace && session.status !== "cancelled" && session.is_payable !== false) {
+        // Real-time flexible attendance: once teacher completes BOTH real Check-in + Check-out,
+        // the session counts as completed immediately even if taught earlier than scheduled end_time.
+        completed = true;
       } else if (faceRequired && timeCompleted) {
-        if (payrollEligibleByFace) {
-          completed = true;
-        } else {
-          completed = false;
-          isAttendancePending = true;
-        }
+        completed = false;
+        isAttendancePending = true;
       }
 
       const lateMinutes = Number(attRow?.late_minutes || 0);
@@ -1866,8 +1866,10 @@ export const getManagementPayrollReport = async (
       baseCompleted = false;
     } else if (row.admin_override_status === "approved" && row.status !== "cancelled" && row.is_payable !== false) {
       baseCompleted = true;
+    } else if (Boolean(row.payroll_eligible) && row.status !== "cancelled" && row.is_payable !== false) {
+      baseCompleted = true;
     } else if (faceRequired && timeCompleted) {
-      baseCompleted = Boolean(row.payroll_eligible);
+      baseCompleted = false;
     }
     const hasOverrideRow =
       row.override_duration_hours !== null && row.override_duration_hours !== undefined

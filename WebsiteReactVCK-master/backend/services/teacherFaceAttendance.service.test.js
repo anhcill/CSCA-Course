@@ -26,33 +26,22 @@ import {
   isFaceAttendanceRequiredForSession,
 } from "./salary.service.js";
 
-test("evaluateTeacherCheckInPolicy enforces 30-minute early window and 10-minute late grace", () => {
+test("evaluateTeacherCheckInPolicy allows real-time check-in anytime (before, during, or after scheduled window) while tracking late/early minutes", () => {
   const startTime = "2026-11-22T10:00:00.000Z";
   const endTime = "2026-11-22T12:00:00.000Z";
 
-  // 35 minutes early -> blocked
-  assert.equal(
-    evaluateTeacherCheckInPolicy({
-      startTime,
-      endTime,
-      status: "scheduled",
-      now: "2026-11-22T09:25:00.000Z",
-    }).canCheckIn,
-    false,
-  );
-
-  // 30 minutes early -> allowed & on_time
-  const earlyOk = evaluateTeacherCheckInPolicy({
+  // 2 hours early -> ALLOWED with real-time earlyCheckInMinutes = 120
+  const veryEarly = evaluateTeacherCheckInPolicy({
     startTime,
     endTime,
     status: "scheduled",
-    now: "2026-11-22T09:30:00.000Z",
+    now: "2026-11-22T08:00:00.000Z",
   });
-  assert.equal(earlyOk.canCheckIn, true);
-  assert.equal(earlyOk.isLate, false);
-  assert.equal(earlyOk.lateMinutes, 0);
+  assert.equal(veryEarly.canCheckIn, true);
+  assert.equal(veryEarly.isLate, false);
+  assert.equal(veryEarly.earlyCheckInMinutes, 120);
 
-  // 10 minutes after start -> still on_time
+  // 10 minutes after start -> allowed & on_time
   const graceOk = evaluateTeacherCheckInPolicy({
     startTime,
     endTime,
@@ -73,13 +62,24 @@ test("evaluateTeacherCheckInPolicy enforces 30-minute early window and 10-minute
   assert.equal(lateOk.isLate, true);
   assert.equal(lateOk.lateMinutes, 15);
 
-  // After end_time -> blocked
+  // After end_time (rescheduled/real-time teaching) -> STILL ALLOWED with real lateMinutes
+  const afterEnd = evaluateTeacherCheckInPolicy({
+    startTime,
+    endTime,
+    status: "scheduled",
+    now: "2026-11-22T12:30:00.000Z",
+  });
+  assert.equal(afterEnd.canCheckIn, true);
+  assert.equal(afterEnd.isLate, true);
+  assert.equal(afterEnd.lateMinutes, 150);
+
+  // Cancelled session -> still blocked
   assert.equal(
     evaluateTeacherCheckInPolicy({
       startTime,
       endTime,
-      status: "scheduled",
-      now: "2026-11-22T12:05:00.000Z",
+      status: "cancelled",
+      now: "2026-11-22T10:00:00.000Z",
     }).canCheckIn,
     false,
   );
@@ -597,40 +597,56 @@ test("Admin Test scans and real Face ID / WebAuthn events are logged and metered
   assert.ok(costReport.summary.savedByWebAuthnUsd > 0);
 });
 
-test("evaluateTeacherCheckOutPolicy blocks pre-start and rapid check-out exploit and flags <50% duration for manual review", () => {
+test("evaluateTeacherCheckOutPolicy allows flexible real-time check-out before start, short duration, or hours after end", () => {
   const startTime = "2026-11-22T10:00:00.000Z";
   const endTime = "2026-11-22T12:00:00.000Z";
 
-  // Check-in 25 min early, try to check out before start_time -> BLOCKED
+  // Taught early (07:30 -> 09:30, before scheduled 10:00 start) -> ALLOWED with exact 120 real minutes
   const preStart = evaluateTeacherCheckOutPolicy({
     startTime,
     endTime,
     status: "scheduled",
-    now: "2026-11-22T09:50:00.000Z",
-    existingAttendance: { check_in_at: "2026-11-22T09:35:00.000Z", check_in_status: "on_time" },
+    now: "2026-11-22T09:30:00.000Z",
+    existingAttendance: { check_in_at: "2026-11-22T07:30:00.000Z", check_in_status: "on_time" },
   });
-  assert.equal(preStart.canCheckOut, false);
+  assert.equal(preStart.canCheckOut, true);
+  assert.equal(preStart.actualMinutes, 120);
+  assert.equal(preStart.requiresManualReview, false);
 
-  // Check-in at 10:00, try to check out 3 minutes later -> BLOCKED (< 10 min elapsed)
-  const rapidOut = evaluateTeacherCheckOutPolicy({
+  // Short actual duration (3 minutes) -> STILL ALLOWED with exact actualMinutes = 3
+  const shortOut = evaluateTeacherCheckOutPolicy({
     startTime,
     endTime,
     status: "live",
     now: "2026-11-22T10:03:00.000Z",
     existingAttendance: { check_in_at: "2026-11-22T10:00:00.000Z", check_in_status: "on_time" },
   });
-  assert.equal(rapidOut.canCheckOut, false);
+  assert.equal(shortOut.canCheckOut, true);
+  assert.equal(shortOut.actualMinutes, 3);
+  assert.equal(shortOut.requiresManualReview, false);
 
-  // Check-in 50 min late, check-out 50 min early (20 min actual of 120 min planned) -> allowed, requiresManualReview = true
-  const shortStay = evaluateTeacherCheckOutPolicy({
+  // Checked out 4 hours after scheduled end -> STILL ALLOWED with exact overtimeMinutes = 240
+  const lateOut = evaluateTeacherCheckOutPolicy({
+    startTime,
+    endTime,
+    status: "ended",
+    now: "2026-11-22T16:00:00.000Z",
+    existingAttendance: { check_in_at: "2026-11-22T10:00:00.000Z", check_in_status: "on_time" },
+  });
+  assert.equal(lateOut.canCheckOut, true);
+  assert.equal(lateOut.actualMinutes, 360);
+  assert.equal(lateOut.overtimeMinutes, 240);
+  assert.equal(lateOut.requiresManualReview, false);
+
+  // Check-out timestamp earlier than check-in timestamp -> blocked (clock integrity)
+  const inverted = evaluateTeacherCheckOutPolicy({
     startTime,
     endTime,
     status: "live",
-    now: "2026-11-22T11:10:00.000Z",
-    existingAttendance: { check_in_at: "2026-11-22T10:50:00.000Z", check_in_status: "late" },
+    now: "2026-11-22T09:50:00.000Z",
+    existingAttendance: { check_in_at: "2026-11-22T10:00:00.000Z", check_in_status: "on_time" },
   });
-  assert.equal(shortStay.canCheckOut, true);
-  assert.equal(shortStay.requiresManualReview, true);
+  assert.equal(inverted.canCheckOut, false);
 });
 
 test("isFaceAttendanceRequiredForSession preserves first_approved_at even after unlock or re-approval", () => {
