@@ -8,6 +8,7 @@ import {
   FileCheck2,
   FolderOpen,
   Languages,
+  Flag,
   StickyNote,
 } from "lucide-react";
 
@@ -70,6 +71,7 @@ export default function VideoWorkspaceTabs({
       count: notesCount,
       isEmpty: false,
     },
+    { id: "reports", label: "Báo lỗi", icon: Flag, isEmpty: false },
   ];
 
   const updateScrollIndicators = useCallback(() => {

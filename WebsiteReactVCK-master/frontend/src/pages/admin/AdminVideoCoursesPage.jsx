@@ -198,7 +198,17 @@ const formatStudentDate = (value) => {
   }).format(date);
 };
 
+import { RecordReports } from "../../features/learning/components/RecordReports";
+
+const studioSections = [
+  ["lessons", "Bài giảng", FiFilm],
+  ["students", "Học viên", FiUsers],
+  ["reports", "Báo lỗi", FiAlertTriangle],
+  ["config", "Cấu hình", FiSliders],
+];
+
 const AdminVideoCoursesPage = () => {
+  const [studioTab, setStudioTab] = useState("lessons");
   const [loadingOverview, setLoadingOverview] = useState(true);
   const [courses, setCourses] = useState([]);
   const [overLimitAccounts, setOverLimitAccounts] = useState([]);
@@ -805,9 +815,9 @@ const AdminVideoCoursesPage = () => {
       )}
 
       {/* Main Grid: Course Selector (Left 4 cols) + Course Studio (Right 8 cols) */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(280px,320px)_minmax(0,1fr)]">
         {/* Left Column: Video Course List */}
-        <div className="min-w-0 space-y-4 lg:col-span-4">
+        <div className="min-w-0 space-y-4 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto">
           <div className={cardClass}>
             <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3 dark:border-slate-800">
               <div className="min-w-0">
@@ -830,7 +840,7 @@ const AdminVideoCoursesPage = () => {
                 Chưa có khóa học nào trong hệ thống.
               </div>
             ) : (
-              <div className="mt-3 max-h-[640px] space-y-2.5 overflow-y-auto pr-1">
+              <div className="mt-3 max-h-60 lg:max-h-[42vh] space-y-2.5 overflow-y-auto pr-1">
                 {courses.map((c) => {
                   const isSelected = String(c.id) === String(selectedCourseId);
                   const isIndependent = c.profile?.mode === "INDEPENDENT";
@@ -895,888 +905,916 @@ const AdminVideoCoursesPage = () => {
               </div>
             )}
           </div>
+          <nav aria-label="Quản lý khóa video" className={`${cardClass} grid grid-cols-2 gap-1 sm:grid-cols-4 lg:grid-cols-1`}>
+            {studioSections.map(([id, label, Icon]) => (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={studioTab === id}
+                onClick={() => setStudioTab(id)}
+                className={`flex items-center gap-2 rounded-xl px-3 py-2.5 text-sm font-bold transition-colors ${
+                  studioTab === id
+                    ? "bg-blue-600 text-white"
+                    : "text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                }`}
+              >
+                <Icon className="shrink-0" /> {label}
+              </button>
+            ))}
+          </nav>
         </div>
 
         {/* Right Column: Active Course Studio */}
-        <div className="min-w-0 space-y-5 lg:col-span-8">
-          {!courseDetail ? (
+        <div className="min-w-0 space-y-5">
+          {!courseDetail || String(courseDetail.course?.id) !== String(selectedCourseId) ? (
             <div className={`${cardClass} flex h-64 items-center justify-center text-xs font-medium text-slate-500 dark:text-slate-400`}>
               {loadingDetail ? "Đang tải dữ liệu cấu hình khóa học..." : "Chọn một khóa học ở cột bên trái để bắt đầu."}
             </div>
           ) : (
             <>
-              {/* 1. Mode Switcher & Profile Configuration Card */}
-              <form onSubmit={handleSaveProfile} className={cardClass}>
-                <div className="flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between dark:border-slate-800">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <FiSliders className="h-4 w-4 shrink-0 text-blue-600 dark:text-sky-400" />
-                      <h2 className="truncate text-sm sm:text-base font-black text-slate-900 dark:text-white">
-                        Cấu hình khóa video: {courseDetail.course.title}
-                      </h2>
-                    </div>
-                    <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-                      <span>
-                        Đường dẫn:{" "}
-                        <code className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] dark:bg-slate-800">
-                          {courseDetail.course.slug}
-                        </code>
-                      </span>
-                      {courseDetail.course.externalCourseId && (
-                        <span>
-                          Mã quản lý:{" "}
-                          <code className="rounded bg-blue-50 px-1.5 py-0.5 text-[11px] text-blue-700 dark:bg-blue-950/50 dark:text-sky-300">
-                            {courseDetail.course.externalCourseId}
-                          </code>
-                        </span>
-                      )}
-                    </p>
-                  </div>
-
-                  <button
-                    type="submit"
-                    disabled={savingProfile}
-                    className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-50"
-                  >
-                    <FiSave className="h-3.5 w-3.5" />
-                    <span>{savingProfile ? "Đang lưu..." : "Lưu cấu hình"}</span>
-                  </button>
+              <h2 className="text-lg font-black text-slate-900 dark:text-white">{courseDetail.course.title}</h2>
+              {studioTab === "reports" && (
+                <div className={cardClass}>
+                  <RecordReports key={selectedCourseId} courseId={selectedCourseId} />
                 </div>
-
-                {/* Mode Selector Cards */}
-                <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <button
-                    type="button"
-                    onClick={() => setModeInput("MIRROR")}
-                    className={`flex flex-col items-start rounded-2xl border p-3.5 text-left transition ${
-                      modeInput === "MIRROR"
-                        ? "border-blue-500 bg-blue-50/70 ring-2 ring-blue-500/15 dark:border-blue-500 dark:bg-blue-950/30"
-                        : "border-slate-200/80 hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800/50"
-                    }`}
-                  >
-                    <div className="flex w-full items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 text-xs font-black text-blue-700 dark:text-sky-300">
-                        <FiCopy className="h-3.5 w-3.5" />
-                        Đồng bộ lớp trực tuyến
-                      </span>
-                      {modeInput === "MIRROR" && <FiCheckCircle className="h-4 w-4 shrink-0 text-blue-600 dark:text-sky-400" />}
-                    </div>
-                    <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-400">
-                      Kế thừa toàn bộ danh sách buổi học, tài liệu, bài tập, trắc nghiệm, từ vựng và công thức từ lớp nguồn.
-                    </p>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setModeInput("INDEPENDENT")}
-                    className={`flex flex-col items-start rounded-2xl border p-3.5 text-left transition ${
-                      modeInput === "INDEPENDENT"
-                        ? "border-purple-500 bg-purple-50/70 ring-2 ring-purple-500/15 dark:border-purple-500 dark:bg-purple-950/30"
-                        : "border-slate-200/80 hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800/50"
-                    }`}
-                  >
-                    <div className="flex w-full items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 text-xs font-black text-purple-700 dark:text-purple-300">
-                        <FiLayers className="h-3.5 w-3.5" />
-                        Khóa video độc lập
-                      </span>
-                      {modeInput === "INDEPENDENT" && <FiCheckCircle className="h-4 w-4 shrink-0 text-purple-600 dark:text-purple-400" />}
-                    </div>
-                    <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-400">
-                      Tự tạo chương, bài học, lý thuyết, tài liệu, từ vựng, công thức và video riêng không phụ thuộc lớp trực tuyến.
-                    </p>
-                  </button>
-                </div>
-
-                {/* Configuration Fields */}
-                <div className="mt-4 grid grid-cols-1 gap-3.5 sm:grid-cols-3">
-                  {modeInput === "MIRROR" ? (
-                    <div className="sm:col-span-2">
-                      <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                        Lớp trực tuyến nguồn (cùng khóa học & đang hoạt động)
-                      </label>
-                      <select
-                        value={sourceLiveClassIdInput}
-                        onChange={(e) => setSourceLiveClassIdInput(e.target.value)}
-                        className={inputClass}
-                      >
-                        <option value="">-- Chọn lớp nguồn --</option>
-                        {(courseDetail.availableLiveClasses || []).map((lc) => (
-                          <option key={lc.id} value={lc.id}>
-                            #{lc.id} — {lc.title} ({lc.sessionsCount} buổi · {lc.status})
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  ) : (
-                    <div className="sm:col-span-2">
-                      <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                        Chế độ giáo trình độc lập
-                      </label>
-                      <div className="flex items-center gap-2 rounded-xl border border-purple-200/80 bg-purple-50/50 px-3 py-2 text-xs text-purple-800 dark:border-purple-900/50 dark:bg-purple-950/30 dark:text-purple-200">
-                        <FiCheckCircle className="h-4 w-4 shrink-0 text-purple-600 dark:text-purple-400" />
-                        <span>Không phụ thuộc lớp trực tuyến. Quản lý chương và bài học trực tiếp bên dưới.</span>
+              )}
+              {studioTab === "config" && (
+                <div className="space-y-5">
+                  <form onSubmit={handleSaveProfile} className={cardClass}>
+                    <div className="flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between dark:border-slate-800">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <FiSliders className="h-4 w-4 shrink-0 text-blue-600 dark:text-sky-400" />
+                          <h2 className="truncate text-sm sm:text-base font-black text-slate-900 dark:text-white">
+                            Cấu hình khóa video: {courseDetail.course.title}
+                          </h2>
+                        </div>
+                        <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                          <span>
+                            Đường dẫn:{" "}
+                            <code className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] dark:bg-slate-800">
+                              {courseDetail.course.slug}
+                            </code>
+                          </span>
+                          {courseDetail.course.externalCourseId && (
+                            <span>
+                              Mã quản lý:{" "}
+                              <code className="rounded bg-blue-50 px-1.5 py-0.5 text-[11px] text-blue-700 dark:bg-blue-950/50 dark:text-sky-300">
+                                {courseDetail.course.externalCourseId}
+                              </code>
+                            </span>
+                          )}
+                        </p>
                       </div>
-                    </div>
-                  )}
 
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                      Giới hạn thiết bị / học viên
-                    </label>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <input
-                        type="number"
-                        min={1}
-                        max={10}
-                        value={deviceLimitInput}
-                        onChange={(e) => setDeviceLimitInput(e.target.value)}
-                        className="w-20 rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-2 text-xs font-bold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800/80 dark:text-white"
-                      />
-                      <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={enforceDevicesInput}
-                          onChange={(e) => setEnforceDevicesInput(e.target.checked)}
-                          className="rounded border-slate-300 accent-blue-600"
-                        />
-                        <span>Bắt buộc</span>
-                      </label>
-                    </div>
-                  </div>
-
-                  <div className="sm:col-span-3">
-                    <label className="flex items-start gap-2.5 rounded-2xl border border-slate-200/80 bg-slate-50/60 p-3 dark:border-slate-800 dark:bg-slate-800/50 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={allowFileDownloadInput}
-                        onChange={(e) => setAllowFileDownloadInput(e.target.checked)}
-                        className="mt-0.5 rounded border-slate-300 accent-blue-600"
-                      />
-                      <span>
-                        <span className="block text-xs font-bold text-slate-800 dark:text-slate-100">
-                          Cho phép học viên tải tài liệu xuống
-                        </span>
-                        <span className="mt-0.5 block text-[11px] text-slate-500 dark:text-slate-400">
-                          Khi tắt, học viên chỉ xem trực tuyến và không thể tải tệp về máy.
-                        </span>
-                      </span>
-                    </label>
-                  </div>
-
-                  <div className="sm:col-span-3">
-                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                      Đường dẫn ảnh đại diện khóa học (bắt buộc để xuất bản)
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="https://..."
-                      value={thumbnailUrlInput}
-                      onChange={(e) => setThumbnailUrlInput(e.target.value)}
-                      className={inputClass}
-                    />
-                  </div>
-                </div>
-              </form>
-
-              {/* 2. Learner access control for the selected Video/Record offering */}
-              <div className={cardClass}>
-                <div className="flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between dark:border-slate-800">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <FiUsers className="h-4 w-4 shrink-0 text-blue-600 dark:text-sky-400" />
-                      <h3 className="text-sm font-black text-slate-900 dark:text-white">
-                        Danh sách học viên khóa Video/Bản ghi
-                      </h3>
-                    </div>
-                    <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                      Thu hồi tại đây chỉ chặn quyền xem khóa Video/Bản ghi này, không ảnh hưởng lớp trực tuyến.
-                    </p>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => loadCourseStudents(selectedCourseId, courseDetail?.profile?.id)}
-                    disabled={loadingStudents}
-                    className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-                  >
-                    <FiRefreshCw className={`h-3.5 w-3.5 ${loadingStudents ? "animate-spin" : ""}`} />
-                    <span>Làm mới</span>
-                  </button>
-                </div>
-
-                <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                  <div className="rounded-2xl bg-slate-50 px-3 py-2.5 dark:bg-slate-800/70">
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Tổng cộng</p>
-                    <p className="mt-0.5 text-lg font-black text-slate-900 dark:text-white">{studentStats.total}</p>
-                  </div>
-                  <div className="rounded-2xl bg-emerald-50/80 px-3 py-2.5 dark:bg-emerald-950/30">
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">Đang có quyền</p>
-                    <p className="mt-0.5 text-lg font-black text-emerald-700 dark:text-emerald-300">{studentStats.activeCount}</p>
-                  </div>
-                  <div className="rounded-2xl bg-rose-50/80 px-3 py-2.5 dark:bg-rose-950/30">
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-rose-600 dark:text-rose-400">Đã thu hồi</p>
-                    <p className="mt-0.5 text-lg font-black text-rose-700 dark:text-rose-300">{studentStats.revokedCount}</p>
-                  </div>
-                  <div className="rounded-2xl bg-blue-50/80 px-3 py-2.5 dark:bg-blue-950/30">
-                    <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-blue-600 dark:text-sky-400">
-                      <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
-                      Trực tuyến
-                    </p>
-                    <p className="mt-0.5 text-lg font-black text-blue-700 dark:text-sky-300">{studentStats.onlineCount}</p>
-                  </div>
-                </div>
-
-                <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center">
-                  <div className="relative flex-1 min-w-0">
-                    <FiSearch className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                    <input
-                      type="search"
-                      value={studentQuery}
-                      onChange={(event) => setStudentQuery(event.target.value)}
-                      placeholder="Tìm theo họ tên, tài khoản hoặc email..."
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50/80 py-2 pl-9 pr-3 text-xs font-medium text-slate-800 outline-none transition focus:border-blue-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100"
-                    />
-                  </div>
-                  <div className="flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
-                    {[
-                      ["all", "Tất cả"],
-                      ["online", `Trực tuyến (${studentStats.onlineCount})`],
-                      ["active", "Có quyền"],
-                      ["revoked", "Đã thu hồi"],
-                    ].map(([value, label]) => (
                       <button
-                        key={value}
+                        type="submit"
+                        disabled={savingProfile}
+                        className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-50"
+                      >
+                        <FiSave className="h-3.5 w-3.5" />
+                        <span>{savingProfile ? "Đang lưu..." : "Lưu cấu hình"}</span>
+                      </button>
+                    </div>
+
+                    {/* Mode Selector Cards */}
+                    <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <button
                         type="button"
-                        onClick={() => setStudentFilter(value)}
-                        className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition ${
-                          studentFilter === value
-                            ? "bg-white text-blue-600 shadow-xs dark:bg-slate-700 dark:text-sky-300"
-                            : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white"
+                        onClick={() => setModeInput("MIRROR")}
+                        className={`flex flex-col items-start rounded-2xl border p-3.5 text-left transition ${
+                          modeInput === "MIRROR"
+                            ? "border-blue-500 bg-blue-50/70 ring-2 ring-blue-500/15 dark:border-blue-500 dark:bg-blue-950/30"
+                            : "border-slate-200/80 hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800/50"
                         }`}
                       >
-                        {label}
+                        <div className="flex w-full items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1.5 text-xs font-black text-blue-700 dark:text-sky-300">
+                            <FiCopy className="h-3.5 w-3.5" />
+                            Đồng bộ lớp trực tuyến
+                          </span>
+                          {modeInput === "MIRROR" && <FiCheckCircle className="h-4 w-4 shrink-0 text-blue-600 dark:text-sky-400" />}
+                        </div>
+                        <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-400">
+                          Kế thừa toàn bộ danh sách buổi học, tài liệu, bài tập, trắc nghiệm, từ vựng và công thức từ lớp nguồn.
+                        </p>
                       </button>
-                    ))}
-                  </div>
-                </div>
-                <p className="mt-1.5 text-[11px] text-slate-400">Trực tuyến là tài khoản có hoạt động trong 10 phút gần nhất.</p>
 
-                <div className="mt-3 overflow-hidden rounded-2xl border border-slate-200/80 dark:border-slate-800">
-                  {loadingStudents ? (
-                    <div className="space-y-2 p-3">
-                      {[1, 2, 3].map((item) => (
-                        <div key={item} className="h-16 animate-pulse rounded-xl bg-slate-100 dark:bg-slate-800" />
+                      <button
+                        type="button"
+                        onClick={() => setModeInput("INDEPENDENT")}
+                        className={`flex flex-col items-start rounded-2xl border p-3.5 text-left transition ${
+                          modeInput === "INDEPENDENT"
+                            ? "border-purple-500 bg-purple-50/70 ring-2 ring-purple-500/15 dark:border-purple-500 dark:bg-purple-950/30"
+                            : "border-slate-200/80 hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800/50"
+                        }`}
+                      >
+                        <div className="flex w-full items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1.5 text-xs font-black text-purple-700 dark:text-purple-300">
+                            <FiLayers className="h-3.5 w-3.5" />
+                            Khóa video độc lập
+                          </span>
+                          {modeInput === "INDEPENDENT" && <FiCheckCircle className="h-4 w-4 shrink-0 text-purple-600 dark:text-purple-400" />}
+                        </div>
+                        <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-400">
+                          Tự tạo chương, bài học, lý thuyết, tài liệu, từ vựng, công thức và video riêng không phụ thuộc lớp trực tuyến.
+                        </p>
+                      </button>
+                    </div>
+
+                    {/* Configuration Fields */}
+                    <div className="mt-4 grid grid-cols-1 gap-3.5 sm:grid-cols-3">
+                      {modeInput === "MIRROR" ? (
+                        <div className="sm:col-span-2">
+                          <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                            Lớp trực tuyến nguồn (cùng khóa học & đang hoạt động)
+                          </label>
+                          <select
+                            value={sourceLiveClassIdInput}
+                            onChange={(e) => setSourceLiveClassIdInput(e.target.value)}
+                            className={inputClass}
+                          >
+                            <option value="">-- Chọn lớp nguồn --</option>
+                            {(courseDetail.availableLiveClasses || []).map((lc) => (
+                              <option key={lc.id} value={lc.id}>
+                                #{lc.id} — {lc.title} ({lc.sessionsCount} buổi · {lc.status})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      ) : (
+                        <div className="sm:col-span-2">
+                          <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                            Chế độ giáo trình độc lập
+                          </label>
+                          <div className="flex items-center gap-2 rounded-xl border border-purple-200/80 bg-purple-50/50 px-3 py-2 text-xs text-purple-800 dark:border-purple-900/50 dark:bg-purple-950/30 dark:text-purple-200">
+                            <FiCheckCircle className="h-4 w-4 shrink-0 text-purple-600 dark:text-purple-400" />
+                            <span>Không phụ thuộc lớp trực tuyến. Quản lý chương và bài học trực tiếp bên dưới.</span>
+                          </div>
+                        </div>
+                      )}
+
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                          Giới hạn thiết bị / học viên
+                        </label>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <input
+                            type="number"
+                            min={1}
+                            max={10}
+                            value={deviceLimitInput}
+                            onChange={(e) => setDeviceLimitInput(e.target.value)}
+                            className="w-20 rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-2 text-xs font-bold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800/80 dark:text-white"
+                          />
+                          <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={enforceDevicesInput}
+                              onChange={(e) => setEnforceDevicesInput(e.target.checked)}
+                              className="rounded border-slate-300 accent-blue-600"
+                            />
+                            <span>Bắt buộc</span>
+                          </label>
+                        </div>
+                      </div>
+
+                      <div className="sm:col-span-3">
+                        <label className="flex items-start gap-2.5 rounded-2xl border border-slate-200/80 bg-slate-50/60 p-3 dark:border-slate-800 dark:bg-slate-800/50 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={allowFileDownloadInput}
+                            onChange={(e) => setAllowFileDownloadInput(e.target.checked)}
+                            className="mt-0.5 rounded border-slate-300 accent-blue-600"
+                          />
+                          <span>
+                            <span className="block text-xs font-bold text-slate-800 dark:text-slate-100">
+                              Cho phép học viên tải tài liệu xuống
+                            </span>
+                            <span className="mt-0.5 block text-[11px] text-slate-500 dark:text-slate-400">
+                              Khi tắt, học viên chỉ xem trực tuyến và không thể tải tệp về máy.
+                            </span>
+                          </span>
+                        </label>
+                      </div>
+
+                      <div className="sm:col-span-3">
+                        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                          Đường dẫn ảnh đại diện khóa học (bắt buộc để xuất bản)
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="https://..."
+                          value={thumbnailUrlInput}
+                          onChange={(e) => setThumbnailUrlInput(e.target.value)}
+                          className={inputClass}
+                        />
+                      </div>
+                    </div>
+                  </form>
+                  <div className={cardClass}>
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <FiShield className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                          <h3 className="text-sm font-black text-slate-900 dark:text-white">
+                            Điều kiện xuất bản ({passedChecksCount}/5 đạt)
+                          </h3>
+                        </div>
+                        <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                          Khóa học video có thể xuất bản khi cả 5 tiêu chí dưới đây đều hợp lệ.
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        {courseDetail.course.isPublished && (
+                          <button
+                            type="button"
+                            disabled={publishingCourse}
+                            onClick={() => handlePublishCourse(false)}
+                            className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                          >
+                            Chuyển về nháp
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={publishingCourse}
+                          onClick={() => handlePublishCourse(true)}
+                          className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold text-white shadow-sm transition ${
+                            courseDetail.publishChecklist?.isReadyToPublish
+                              ? "bg-emerald-600 hover:bg-emerald-700"
+                              : "bg-amber-600 hover:bg-amber-700"
+                          }`}
+                        >
+                          <FiCheckCircle className="h-3.5 w-3.5" />
+                          <span>
+                            {publishingCourse
+                              ? "Đang kiểm tra..."
+                              : courseDetail.course.isPublished
+                                ? "Kiểm tra & cập nhật xuất bản"
+                                : "Kiểm tra & xuất bản khóa học"}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
+                      {checklistEntries.map((item) => (
+                        <div
+                          key={item.key}
+                          className={`rounded-2xl border p-3 ${
+                            item.passed
+                              ? "border-emerald-200/80 bg-emerald-50/50 dark:border-emerald-900/50 dark:bg-emerald-950/20"
+                              : "border-rose-200/80 bg-rose-50/50 dark:border-rose-900/50 dark:bg-rose-950/20"
+                          }`}
+                        >
+                          <div className="flex items-center gap-1.5">
+                            {item.passed ? (
+                              <FiCheckCircle className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                            ) : (
+                              <FiXCircle className="h-3.5 w-3.5 shrink-0 text-rose-600 dark:text-rose-400" />
+                            )}
+                            <span className="text-xs font-bold text-slate-900 dark:text-white">{item.label}</span>
+                          </div>
+                          <p className="mt-1 text-[11px] text-slate-600 dark:text-slate-400">{item.detail}</p>
+                        </div>
                       ))}
                     </div>
-                  ) : studentsError ? (
-                    <div className="flex flex-col items-center gap-2 px-4 py-8 text-center">
-                      <FiAlertTriangle className="h-6 w-6 text-amber-500" />
-                      <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">{studentsError}</p>
+                  </div>
+                </div>
+              )}
+              {studioTab === "students" && (
+                <div className="space-y-5">
+                  <div className={cardClass}>
+                    <div className="flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between dark:border-slate-800">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <FiUsers className="h-4 w-4 shrink-0 text-blue-600 dark:text-sky-400" />
+                          <h3 className="text-sm font-black text-slate-900 dark:text-white">
+                            Danh sách học viên khóa Video/Bản ghi
+                          </h3>
+                        </div>
+                        <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                          Thu hồi tại đây chỉ chặn quyền xem khóa Video/Bản ghi này, không ảnh hưởng lớp trực tuyến.
+                        </p>
+                      </div>
+
                       <button
                         type="button"
                         onClick={() => loadCourseStudents(selectedCourseId, courseDetail?.profile?.id)}
-                        className="rounded-xl bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700"
+                        disabled={loadingStudents}
+                        className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                       >
-                        Thử lại
+                        <FiRefreshCw className={`h-3.5 w-3.5 ${loadingStudents ? "animate-spin" : ""}`} />
+                        <span>Làm mới</span>
                       </button>
                     </div>
-                  ) : filteredCourseStudents.length === 0 ? (
-                    <div className="px-4 py-9 text-center">
-                      <FiUsers className="mx-auto h-7 w-7 text-slate-300 dark:text-slate-600" />
-                      <p className="mt-2 text-xs font-semibold text-slate-500 dark:text-slate-400">
-                        {studentQuery.trim() ? "Không tìm thấy học viên phù hợp." : "Khóa học này chưa có học viên."}
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="max-h-[430px] divide-y divide-slate-100 overflow-y-auto dark:divide-slate-800">
-                      {filteredCourseStudents.map((student) => {
-                        const isRevoked = student.accessStatus === "revoked";
-                        const isRevoking = String(revokingStudentId) === String(student.userId);
-                        const displayName = student.fullName || student.username || student.email || `Học viên #${student.userId}`;
-                        const sourceLabel = student.accessSource === "LIVE_MIRROR"
-                          ? "Đồng bộ lớp trực tuyến"
-                          : "Quyền khóa độc lập";
-                        const initials = displayName.trim().slice(0, 1).toUpperCase();
-                        const isOnline = Boolean(student.isOnline);
 
-                        return (
-                          <div
-                            key={student.userId}
-                            className={`flex flex-col gap-3 p-3.5 sm:flex-row sm:items-center sm:justify-between ${
-                              isRevoked ? "bg-slate-50/80 opacity-75 dark:bg-slate-800/30" : "bg-white dark:bg-slate-900"
+                    <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                      <div className="rounded-2xl bg-slate-50 px-3 py-2.5 dark:bg-slate-800/70">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Tổng cộng</p>
+                        <p className="mt-0.5 text-lg font-black text-slate-900 dark:text-white">{studentStats.total}</p>
+                      </div>
+                      <div className="rounded-2xl bg-emerald-50/80 px-3 py-2.5 dark:bg-emerald-950/30">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">Đang có quyền</p>
+                        <p className="mt-0.5 text-lg font-black text-emerald-700 dark:text-emerald-300">{studentStats.activeCount}</p>
+                      </div>
+                      <div className="rounded-2xl bg-rose-50/80 px-3 py-2.5 dark:bg-rose-950/30">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-rose-600 dark:text-rose-400">Đã thu hồi</p>
+                        <p className="mt-0.5 text-lg font-black text-rose-700 dark:text-rose-300">{studentStats.revokedCount}</p>
+                      </div>
+                      <div className="rounded-2xl bg-blue-50/80 px-3 py-2.5 dark:bg-blue-950/30">
+                        <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-blue-600 dark:text-sky-400">
+                          <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
+                          Trực tuyến
+                        </p>
+                        <p className="mt-0.5 text-lg font-black text-blue-700 dark:text-sky-300">{studentStats.onlineCount}</p>
+                      </div>
+                    </div>
+
+                    <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center">
+                      <div className="relative flex-1 min-w-0">
+                        <FiSearch className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                        <input
+                          type="search"
+                          value={studentQuery}
+                          onChange={(event) => setStudentQuery(event.target.value)}
+                          placeholder="Tìm theo họ tên, tài khoản hoặc email..."
+                          className="w-full rounded-xl border border-slate-200 bg-slate-50/80 py-2 pl-9 pr-3 text-xs font-medium text-slate-800 outline-none transition focus:border-blue-500 focus:bg-white dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100"
+                        />
+                      </div>
+                      <div className="flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
+                        {[
+                          ["all", "Tất cả"],
+                          ["online", `Trực tuyến (${studentStats.onlineCount})`],
+                          ["active", "Có quyền"],
+                          ["revoked", "Đã thu hồi"],
+                        ].map(([value, label]) => (
+                          <button
+                            key={value}
+                            type="button"
+                            onClick={() => setStudentFilter(value)}
+                            className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition ${
+                              studentFilter === value
+                                ? "bg-white text-blue-600 shadow-xs dark:bg-slate-700 dark:text-sky-300"
+                                : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white"
                             }`}
                           >
-                            <div className="flex min-w-0 items-start gap-3">
-                              {student.avatarUrl ? (
-                                <img
-                                  src={student.avatarUrl}
-                                  alt=""
-                                  className="h-9 w-9 shrink-0 rounded-full border border-slate-200 object-cover dark:border-slate-700"
-                                />
-                              ) : (
-                                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-blue-50 text-xs font-black text-blue-700 dark:bg-blue-950/60 dark:text-sky-300">
-                                  {initials}
-                                </div>
-                              )}
-
-                              <div className="min-w-0">
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <p className="truncate text-xs font-bold text-slate-900 dark:text-white">{displayName}</p>
-                                  <span
-                                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                                      isRevoked
-                                        ? "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
-                                        : "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
-                                    }`}
-                                  >
-                                    {isRevoked ? "Đã thu hồi" : "Đang có quyền"}
-                                  </span>
-                                  {isOnline && (
-                                    <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-700 dark:bg-blue-950/60 dark:text-sky-300">
-                                      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
-                                      Trực tuyến
-                                    </span>
-                                  )}
-                                </div>
-                                <p className="mt-0.5 truncate text-[11px] text-slate-500">{student.email || `@${student.username}`}</p>
-                                <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-slate-400">
-                                  <span>{sourceLabel}</span>
-                                  <span>
-                                    {isOnline
-                                      ? `${Number(student.activeSessions || 1)} phiên đang hoạt động`
-                                      : `Hoạt động gần nhất: ${formatStudentDate(student.lastOnlineAt)}`}
-                                  </span>
-                                  <span>{isRevoked ? `Thu hồi: ${formatStudentDate(student.revokedAt)}` : `Cấp quyền: ${formatStudentDate(student.enrolledAt)}`}</span>
-                                </div>
-                              </div>
-                            </div>
-
-                            <button
-                              type="button"
-                              onClick={() => handleRevokeStudentAccess(student)}
-                              disabled={isRevoked || student.canRevoke === false || isRevoking}
-                              title={student.canRevoke === false && !isRevoked ? "Quyền này không thể thu hồi thủ công" : undefined}
-                              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 transition hover:bg-rose-100 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400 dark:border-rose-900/50 dark:bg-rose-950/30 dark:text-rose-300 dark:disabled:border-slate-700 dark:disabled:bg-slate-800 dark:disabled:text-slate-500"
-                            >
-                              <FiUserX className="h-3.5 w-3.5" />
-                              <span>{isRevoking ? "Đang thu hồi..." : isRevoked ? "Đã thu hồi" : "Thu hồi quyền"}</span>
-                            </button>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* 3. 5-Point Publish Checklist Gate */}
-              <div className={cardClass}>
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <FiShield className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                      <h3 className="text-sm font-black text-slate-900 dark:text-white">
-                        Điều kiện xuất bản ({passedChecksCount}/5 đạt)
-                      </h3>
-                    </div>
-                    <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                      Khóa học video có thể xuất bản khi cả 5 tiêu chí dưới đây đều hợp lệ.
-                    </p>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    {courseDetail.course.isPublished && (
-                      <button
-                        type="button"
-                        disabled={publishingCourse}
-                        onClick={() => handlePublishCourse(false)}
-                        className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-                      >
-                        Chuyển về nháp
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      disabled={publishingCourse}
-                      onClick={() => handlePublishCourse(true)}
-                      className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold text-white shadow-sm transition ${
-                        courseDetail.publishChecklist?.isReadyToPublish
-                          ? "bg-emerald-600 hover:bg-emerald-700"
-                          : "bg-amber-600 hover:bg-amber-700"
-                      }`}
-                    >
-                      <FiCheckCircle className="h-3.5 w-3.5" />
-                      <span>
-                        {publishingCourse
-                          ? "Đang kiểm tra..."
-                          : courseDetail.course.isPublished
-                            ? "Kiểm tra & cập nhật xuất bản"
-                            : "Kiểm tra & xuất bản khóa học"}
-                      </span>
-                    </button>
-                  </div>
-                </div>
-
-                <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
-                  {checklistEntries.map((item) => (
-                    <div
-                      key={item.key}
-                      className={`rounded-2xl border p-3 ${
-                        item.passed
-                          ? "border-emerald-200/80 bg-emerald-50/50 dark:border-emerald-900/50 dark:bg-emerald-950/20"
-                          : "border-rose-200/80 bg-rose-50/50 dark:border-rose-900/50 dark:bg-rose-950/20"
-                      }`}
-                    >
-                      <div className="flex items-center gap-1.5">
-                        {item.passed ? (
-                          <FiCheckCircle className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                        ) : (
-                          <FiXCircle className="h-3.5 w-3.5 shrink-0 text-rose-600 dark:text-rose-400" />
-                        )}
-                        <span className="text-xs font-bold text-slate-900 dark:text-white">{item.label}</span>
+                            {label}
+                          </button>
+                        ))}
                       </div>
-                      <p className="mt-1 text-[11px] text-slate-600 dark:text-slate-400">{item.detail}</p>
                     </div>
-                  ))}
-                </div>
-              </div>
+                    <p className="mt-1.5 text-[11px] text-slate-400">Trực tuyến là tài khoản có hoạt động trong 10 phút gần nhất.</p>
 
-              {/* 4. Mode-Specific Workspace */}
-              {modeInput === "MIRROR" ? (
-                <div className={cardClass}>
-                  <div className="flex flex-col gap-2.5 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between dark:border-slate-800">
-                    <div className="min-w-0">
-                      <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-white">
-                        Danh sách buổi học đồng bộ từ lớp trực tuyến
-                      </h3>
-                      <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                        Lịch học của lớp nguồn được bảo vệ chỉ xem. Quản trị viên tải, thay thế hoặc xuất bản video cho từng buổi.
-                      </p>
-                    </div>
-                    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-slate-100 px-3 py-1.5 text-[11px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                      <FiLock className="h-3.5 w-3.5 text-slate-500" />
-                      <span>Lịch học chỉ xem</span>
-                    </span>
-                  </div>
-
-                  {(courseDetail.mirrorSessions || []).length === 0 ? (
-                    <div className="py-10 text-center text-xs text-slate-500 dark:text-slate-400">
-                      Lớp trực tuyến nguồn chưa có buổi học nào hoặc bạn chưa chọn lớp nguồn.
-                    </div>
-                  ) : (
-                    <div className="mt-4 space-y-3">
-                      {courseDetail.mirrorSessions.map((sess) => {
-                        const statusMeta = VIDEO_STATUS_META[sess.videoStatus] || VIDEO_STATUS_META.missing;
-                        const primaryVideo = sess.videos?.[0] || null;
-                        return (
-                          <div
-                            key={sess.id}
-                            className="flex flex-col justify-between gap-3.5 rounded-2xl border border-slate-200/80 bg-slate-50/50 p-3.5 sm:p-4 transition hover:border-blue-300 sm:flex-row sm:items-center dark:border-slate-800 dark:bg-slate-800/40"
+                    <div className="mt-3 overflow-hidden rounded-2xl border border-slate-200/80 dark:border-slate-800">
+                      {loadingStudents ? (
+                        <div className="space-y-2 p-3">
+                          {[1, 2, 3].map((item) => (
+                            <div key={item} className="h-16 animate-pulse rounded-xl bg-slate-100 dark:bg-slate-800" />
+                          ))}
+                        </div>
+                      ) : studentsError ? (
+                        <div className="flex flex-col items-center gap-2 px-4 py-8 text-center">
+                          <FiAlertTriangle className="h-6 w-6 text-amber-500" />
+                          <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">{studentsError}</p>
+                          <button
+                            type="button"
+                            onClick={() => loadCourseStudents(selectedCourseId, courseDetail?.profile?.id)}
+                            className="rounded-xl bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700"
                           >
-                            <div className="min-w-0 space-y-1.5">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="rounded-lg bg-blue-600 px-2 py-0.5 text-[11px] font-bold text-white">
-                                  Buổi {sess.sessionNumber}
-                                </span>
-                                <h4 className="text-sm font-bold text-slate-900 dark:text-white">{sess.title}</h4>
-                                <span
-                                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${statusMeta.badgeClass}`}
-                                >
-                                  <span className={`h-1.5 w-1.5 rounded-full ${statusMeta.dotClass}`} />
-                                  {statusMeta.label}
-                                </span>
-                              </div>
+                            Thử lại
+                          </button>
+                        </div>
+                      ) : filteredCourseStudents.length === 0 ? (
+                        <div className="px-4 py-9 text-center">
+                          <FiUsers className="mx-auto h-7 w-7 text-slate-300 dark:text-slate-600" />
+                          <p className="mt-2 text-xs font-semibold text-slate-500 dark:text-slate-400">
+                            {studentQuery.trim() ? "Không tìm thấy học viên phù hợp." : "Khóa học này chưa có học viên."}
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="max-h-[430px] divide-y divide-slate-100 overflow-y-auto dark:divide-slate-800">
+                          {filteredCourseStudents.map((student) => {
+                            const isRevoked = student.accessStatus === "revoked";
+                            const isRevoking = String(revokingStudentId) === String(student.userId);
+                            const displayName = student.fullName || student.username || student.email || `Học viên #${student.userId}`;
+                            const sourceLabel = student.accessSource === "LIVE_MIRROR"
+                              ? "Đồng bộ lớp trực tuyến"
+                              : "Quyền khóa độc lập";
+                            const initials = displayName.trim().slice(0, 1).toUpperCase();
+                            const isOnline = Boolean(student.isOnline);
 
-                              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
-                                <span>Lý thuyết: {sess.counts?.theory ? "Đã có" : "Chưa có"}</span>
-                                <span>· Tài liệu: {sess.counts?.files || 0}</span>
-                                <span>· Bài tập: {sess.counts?.assignments || 0}</span>
-                                <span>· Trắc nghiệm: {sess.counts?.quizzes || 0}</span>
-                                <span>· Từ vựng: {sess.counts?.vocabulary || 0}</span>
-                                <span>· Công thức: {sess.counts?.formulas || 0}</span>
-                                {primaryVideo && (
-                                  <span className="font-mono text-[11px] text-blue-600 dark:text-sky-400">
-                                    · Mã video: {primaryVideo.videoId || primaryVideo.assetId} ({formatDuration(primaryVideo.durationSeconds)})
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => handleTogglePublicPreview(sess, "class_session")}
-                                className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-bold transition ${
-                                  sess.isPublicPreview
-                                    ? "bg-amber-100 text-amber-800 hover:bg-amber-200 dark:bg-amber-950/60 dark:text-amber-200"
-                                    : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                            return (
+                              <div
+                                key={student.userId}
+                                className={`flex flex-col gap-3 p-3.5 sm:flex-row sm:items-center sm:justify-between ${
+                                  isRevoked ? "bg-slate-50/80 opacity-75 dark:bg-slate-800/30" : "bg-white dark:bg-slate-900"
                                 }`}
-                                title="Cho mọi tài khoản xem buổi này như bài học thử"
                               >
-                                {sess.isPublicPreview ? <FiEyeOff className="h-3.5 w-3.5" /> : <FiEye className="h-3.5 w-3.5" />}
-                                <span>{sess.isPublicPreview ? "Tắt xem thử" : "Mở xem thử"}</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => openContentEditor(sess, "class_session")}
-                                className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-bold text-indigo-700 transition hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-300"
-                                title="Biên soạn tài liệu, bài tập, trắc nghiệm, từ vựng và lý thuyết"
-                              >
-                                <FiBookOpen className="h-3.5 w-3.5" />
-                                <span>Học liệu & bài tập</span>
-                              </button>
+                                <div className="flex min-w-0 items-start gap-3">
+                                  {student.avatarUrl ? (
+                                    <img
+                                      src={student.avatarUrl}
+                                      alt=""
+                                      className="h-9 w-9 shrink-0 rounded-full border border-slate-200 object-cover dark:border-slate-700"
+                                    />
+                                  ) : (
+                                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-blue-50 text-xs font-black text-blue-700 dark:bg-blue-950/60 dark:text-sky-300">
+                                      {initials}
+                                    </div>
+                                  )}
 
-                              {!primaryVideo ? (
+                                  <div className="min-w-0">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <p className="truncate text-xs font-bold text-slate-900 dark:text-white">{displayName}</p>
+                                      <span
+                                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                          isRevoked
+                                            ? "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
+                                            : "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                                        }`}
+                                      >
+                                        {isRevoked ? "Đã thu hồi" : "Đang có quyền"}
+                                      </span>
+                                      {isOnline && (
+                                        <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-700 dark:bg-blue-950/60 dark:text-sky-300">
+                                          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
+                                          Trực tuyến
+                                        </span>
+                                      )}
+                                    </div>
+                                    <p className="mt-0.5 truncate text-[11px] text-slate-500">{student.email || `@${student.username}`}</p>
+                                    <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-slate-400">
+                                      <span>{sourceLabel}</span>
+                                      <span>
+                                        {isOnline
+                                          ? `${Number(student.activeSessions || 1)} phiên đang hoạt động`
+                                          : `Hoạt động gần nhất: ${formatStudentDate(student.lastOnlineAt)}`}
+                                      </span>
+                                      <span>{isRevoked ? `Thu hồi: ${formatStudentDate(student.revokedAt)}` : `Cấp quyền: ${formatStudentDate(student.enrolledAt)}`}</span>
+                                    </div>
+                                  </div>
+                                </div>
+
                                 <button
                                   type="button"
-                                  onClick={() => openUploadModal(sess, "class_session")}
-                                  className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3 py-1.5 text-xs font-bold text-white shadow-sm transition hover:bg-blue-700"
+                                  onClick={() => handleRevokeStudentAccess(student)}
+                                  disabled={isRevoked || student.canRevoke === false || isRevoking}
+                                  title={student.canRevoke === false && !isRevoked ? "Quyền này không thể thu hồi thủ công" : undefined}
+                                  className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 transition hover:bg-rose-100 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400 dark:border-rose-900/50 dark:bg-rose-950/30 dark:text-rose-300 dark:disabled:border-slate-700 dark:disabled:bg-slate-800 dark:disabled:text-slate-500"
                                 >
-                                  <FiUploadCloud className="h-3.5 w-3.5" />
-                                  <span>Tải video lên</span>
+                                  <FiUserX className="h-3.5 w-3.5" />
+                                  <span>{isRevoking ? "Đang thu hồi..." : isRevoked ? "Đã thu hồi" : "Thu hồi quyền"}</span>
                                 </button>
-                              ) : (
-                                <>
-                                  <button
-                                    type="button"
-                                    onClick={() => openUploadModal(sess, "class_session", primaryVideo.assetId)}
-                                    className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-                                  >
-                                    <FiRefreshCw className="h-3.5 w-3.5" />
-                                    <span>Thay video</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleToggleVideoPublish(primaryVideo)}
-                                    className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-bold text-white ${
-                                      primaryVideo.isPublished
-                                        ? "bg-amber-600 hover:bg-amber-700"
-                                        : "bg-emerald-600 hover:bg-emerald-700"
-                                    }`}
-                                  >
-                                    <FiPlay className="h-3.5 w-3.5" />
-                                    <span>{primaryVideo.isPublished ? "Ẩn video" : "Xuất bản"}</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleRemoveVideo(primaryVideo)}
-                                    className="inline-flex items-center rounded-xl border border-rose-200 bg-rose-50 p-1.5 text-rose-600 hover:bg-rose-100 dark:border-rose-900/50 dark:bg-rose-950/40 dark:text-rose-400"
-                                    title="Xóa video"
-                                  >
-                                    <FiTrash2 className="h-3.5 w-3.5" />
-                                  </button>
-                                </>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              ) : (
-                /* Mode 2: Independent Curriculum Builder */
-                <div className={`${cardClass} space-y-4`}>
-                  <div className="flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between dark:border-slate-800">
-                    <div className="min-w-0">
-                      <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-white">
-                        Giáo trình khóa video độc lập
-                      </h3>
-                      <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                        Tạo chương, bài học, sắp xếp thứ tự, tải video và biên soạn học liệu riêng cho khóa học.
-                      </p>
-                    </div>
-
-                    <form onSubmit={handleAddSection} className="flex flex-col sm:flex-row sm:items-center gap-2">
-                      <input
-                        type="text"
-                        placeholder="Tên chương mới (VD: Chương 1: Nhập môn)..."
-                        value={newSectionTitle}
-                        onChange={(e) => setNewSectionTitle(e.target.value)}
-                        className="w-full sm:w-64 rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-2 text-xs font-medium text-slate-800 focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100"
-                      />
-                      <button
-                        type="submit"
-                        disabled={addingSection}
-                        className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-50"
-                      >
-                        <FiFolderPlus className="h-3.5 w-3.5" />
-                        <span>Thêm chương</span>
-                      </button>
-                    </form>
-                  </div>
-
-                  {(courseDetail.independentSections || []).length === 0 ? (
-                    <div className="rounded-2xl border border-dashed border-slate-200 py-10 text-center text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
-                      Chưa có chương học nào. Nhập tên chương và bấm <strong>Thêm chương</strong> ở góc trên.
-                    </div>
-                  ) : (
-                    <div className="space-y-4">
-                      {courseDetail.independentSections.map((sec, secIdx) => {
-                        const draftLesson = newLessonBySection[sec.id] || { title: "", durationMinutes: 15 };
-                        return (
-                          <div
-                            key={sec.id}
-                            className="rounded-2xl border border-slate-200/80 bg-slate-50/50 p-3.5 sm:p-4 dark:border-slate-800 dark:bg-slate-800/30"
-                          >
-                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/70 pb-3 dark:border-slate-700">
-                              <div className="flex min-w-0 items-center gap-2">
-                                <span className="shrink-0 rounded-lg bg-purple-50 px-2 py-0.5 text-[11px] font-bold text-purple-700 dark:bg-purple-950/70 dark:text-purple-300">
-                                  Chương {secIdx + 1}
-                                </span>
-                                <h4 className="truncate text-sm font-bold text-slate-900 dark:text-white">{sec.title}</h4>
-                                <span className="shrink-0 text-xs text-slate-400">({(sec.lessons || []).length} bài)</span>
                               </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+              {studioTab === "lessons" && (
+                <div className="space-y-5">
+                  {modeInput === "MIRROR" ? (
+                    <div className={cardClass}>
+                      <div className="flex flex-col gap-2.5 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between dark:border-slate-800">
+                        <div className="min-w-0">
+                          <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-white">
+                            Danh sách buổi học đồng bộ từ lớp trực tuyến
+                          </h3>
+                          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                            Lịch học của lớp nguồn được bảo vệ chỉ xem. Quản trị viên tải, thay thế hoặc xuất bản video cho từng buổi.
+                          </p>
+                        </div>
+                        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-slate-100 px-3 py-1.5 text-[11px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                          <FiLock className="h-3.5 w-3.5 text-slate-500" />
+                          <span>Lịch học chỉ xem</span>
+                        </span>
+                      </div>
 
-                              {sec.id !== "unsectioned" && (
-                                <div className="flex items-center gap-1">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleMoveSection(secIdx, -1)}
-                                    className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-200/70 dark:hover:bg-slate-700"
-                                    title="Đẩy chương lên"
-                                  >
-                                    <FiArrowUp className="h-3.5 w-3.5" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleMoveSection(secIdx, 1)}
-                                    className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-200/70 dark:hover:bg-slate-700"
-                                    title="Đẩy chương xuống"
-                                  >
-                                    <FiArrowDown className="h-3.5 w-3.5" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleDeleteSection(sec.id)}
-                                    className="rounded-lg p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40"
-                                    title="Xóa chương"
-                                  >
-                                    <FiTrash2 className="h-3.5 w-3.5" />
-                                  </button>
+                      {(courseDetail.mirrorSessions || []).length === 0 ? (
+                        <div className="py-10 text-center text-xs text-slate-500 dark:text-slate-400">
+                          Lớp trực tuyến nguồn chưa có buổi học nào hoặc bạn chưa chọn lớp nguồn.
+                        </div>
+                      ) : (
+                        <div className="mt-4 space-y-3">
+                          {courseDetail.mirrorSessions.map((sess) => {
+                            const statusMeta = VIDEO_STATUS_META[sess.videoStatus] || VIDEO_STATUS_META.missing;
+                            const primaryVideo = sess.videos?.[0] || null;
+                            return (
+                              <div
+                                key={sess.id}
+                                className="flex flex-col justify-between gap-3.5 rounded-2xl border border-slate-200/80 bg-slate-50/50 p-3.5 sm:p-4 transition hover:border-blue-300 sm:flex-row sm:items-center dark:border-slate-800 dark:bg-slate-800/40"
+                              >
+                                <div className="min-w-0 space-y-1.5">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="rounded-lg bg-blue-600 px-2 py-0.5 text-[11px] font-bold text-white">
+                                      Buổi {sess.sessionNumber}
+                                    </span>
+                                    <h4 className="text-sm font-bold text-slate-900 dark:text-white">{sess.title}</h4>
+                                    <span
+                                      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${statusMeta.badgeClass}`}
+                                    >
+                                      <span className={`h-1.5 w-1.5 rounded-full ${statusMeta.dotClass}`} />
+                                      {statusMeta.label}
+                                    </span>
+                                  </div>
+
+                                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
+                                    <span>Lý thuyết: {sess.counts?.theory ? "Đã có" : "Chưa có"}</span>
+                                    <span>· Tài liệu: {sess.counts?.files || 0}</span>
+                                    <span>· Bài tập: {sess.counts?.assignments || 0}</span>
+                                    <span>· Trắc nghiệm: {sess.counts?.quizzes || 0}</span>
+                                    <span>· Từ vựng: {sess.counts?.vocabulary || 0}</span>
+                                    <span>· Công thức: {sess.counts?.formulas || 0}</span>
+                                    {primaryVideo && (
+                                      <span className="font-mono text-[11px] text-blue-600 dark:text-sky-400">
+                                        · Mã video: {primaryVideo.videoId || primaryVideo.assetId} ({formatDuration(primaryVideo.durationSeconds)})
+                                      </span>
+                                    )}
+                                  </div>
                                 </div>
-                              )}
-                            </div>
 
-                            {/* Lessons in Section */}
-                            <div className="mt-3 space-y-2.5">
-                              {(sec.lessons || []).map((lesson, lIdx) => {
-                                const statusMeta = VIDEO_STATUS_META[lesson.videoStatus] || VIDEO_STATUS_META.missing;
-                                const primaryVideo = lesson.videos?.[0] || null;
-                                return (
-                                  <div
-                                    key={lesson.id}
-                                    className="flex flex-col justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white p-3.5 sm:flex-row sm:items-center dark:border-slate-700 dark:bg-slate-900"
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleTogglePublicPreview(sess, "class_session")}
+                                    className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-bold transition ${
+                                      sess.isPublicPreview
+                                        ? "bg-amber-100 text-amber-800 hover:bg-amber-200 dark:bg-amber-950/60 dark:text-amber-200"
+                                        : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                                    }`}
+                                    title="Cho mọi tài khoản xem buổi này như bài học thử"
                                   >
-                                    <div className="min-w-0 space-y-1">
-                                      <div className="flex flex-wrap items-center gap-2">
-                                        <span className="font-mono text-xs font-bold text-slate-400">
-                                          #{lIdx + 1}
-                                        </span>
-                                        <span className="text-sm font-bold text-slate-900 dark:text-white">
-                                          {lesson.title}
-                                        </span>
-                                        <span
-                                          className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${statusMeta.badgeClass}`}
-                                        >
-                                          <span className={`h-1.5 w-1.5 rounded-full ${statusMeta.dotClass}`} />
-                                          {statusMeta.label}
-                                        </span>
-                                      </div>
+                                    {sess.isPublicPreview ? <FiEyeOff className="h-3.5 w-3.5" /> : <FiEye className="h-3.5 w-3.5" />}
+                                    <span>{sess.isPublicPreview ? "Tắt xem thử" : "Mở xem thử"}</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => openContentEditor(sess, "class_session")}
+                                    className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-bold text-indigo-700 transition hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-300"
+                                    title="Biên soạn tài liệu, bài tập, trắc nghiệm, từ vựng và lý thuyết"
+                                  >
+                                    <FiBookOpen className="h-3.5 w-3.5" />
+                                    <span>Học liệu & bài tập</span>
+                                  </button>
 
-                                      <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[11px] text-slate-500">
-                                        <span className="font-medium text-slate-600 dark:text-slate-400">
-                                          {Math.round((lesson.durationSeconds || 600) / 60)} phút
-                                        </span>
-                                        <span className="text-slate-300 dark:text-slate-600">·</span>
-                                        <span
-                                          className={`inline-flex items-center rounded-md px-1.5 py-0.5 font-medium ${
-                                            lesson.counts?.theory
-                                              ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
-                                              : "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400"
-                                          }`}
-                                        >
-                                          Lý thuyết: {lesson.counts?.theory ? "Đã có" : "0"}
-                                        </span>
-                                        <span
-                                          className={`inline-flex items-center rounded-md px-1.5 py-0.5 font-medium ${
-                                            (lesson.counts?.files || 0) > 0
-                                              ? "bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-sky-300"
-                                              : "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400"
-                                          }`}
-                                        >
-                                          Tài liệu: {lesson.counts?.files || 0}
-                                        </span>
-                                        <span
-                                          className={`inline-flex items-center rounded-md px-1.5 py-0.5 font-medium ${
-                                            (lesson.counts?.assignments || 0) > 0
-                                              ? "bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300"
-                                              : "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400"
-                                          }`}
-                                        >
-                                          Bài tập: {lesson.counts?.assignments || 0}
-                                        </span>
-                                        <span
-                                          className={`inline-flex items-center rounded-md px-1.5 py-0.5 font-medium ${
-                                            (lesson.counts?.quizzes || 0) > 0
-                                              ? "bg-indigo-50 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300"
-                                              : "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400"
-                                          }`}
-                                        >
-                                          Trắc nghiệm: {lesson.counts?.quizzes || 0}
-                                        </span>
-                                        <span
-                                          className={`inline-flex items-center rounded-md px-1.5 py-0.5 font-medium ${
-                                            (lesson.counts?.vocabulary || 0) > 0
-                                              ? "bg-purple-50 text-purple-700 dark:bg-purple-950/40 dark:text-purple-300"
-                                              : "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400"
-                                          }`}
-                                        >
-                                          Từ vựng: {lesson.counts?.vocabulary || 0}
-                                        </span>
-                                        <span
-                                          className={`inline-flex items-center rounded-md px-1.5 py-0.5 font-medium ${
-                                            (lesson.counts?.formulas || 0) > 0
-                                              ? "bg-sky-50 text-sky-700 dark:bg-sky-950/40 dark:text-sky-300"
-                                              : "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400"
-                                          }`}
-                                        >
-                                          Công thức: {lesson.counts?.formulas || 0}
-                                        </span>
-                                      </div>
-                                    </div>
-
-                                    <div className="flex flex-wrap items-center gap-1.5">
+                                  {!primaryVideo ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => openUploadModal(sess, "class_session")}
+                                      className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3 py-1.5 text-xs font-bold text-white shadow-sm transition hover:bg-blue-700"
+                                    >
+                                      <FiUploadCloud className="h-3.5 w-3.5" />
+                                      <span>Tải video lên</span>
+                                    </button>
+                                  ) : (
+                                    <>
                                       <button
                                         type="button"
-                                        onClick={() => handleTogglePublicPreview(lesson, "lesson")}
-                                        className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-bold transition ${
-                                          lesson.isPublicPreview
-                                            ? "bg-amber-100 text-amber-800 hover:bg-amber-200 dark:bg-amber-950/60 dark:text-amber-200"
-                                            : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
-                                        }`}
-                                        title="Cho mọi tài khoản xem bài này như bài học thử"
+                                        onClick={() => openUploadModal(sess, "class_session", primaryVideo.assetId)}
+                                        className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                                       >
-                                        {lesson.isPublicPreview ? <FiEyeOff className="h-3.5 w-3.5" /> : <FiEye className="h-3.5 w-3.5" />}
-                                        <span>{lesson.isPublicPreview ? "Tắt xem thử" : "Mở xem thử"}</span>
+                                        <FiRefreshCw className="h-3.5 w-3.5" />
+                                        <span>Thay video</span>
                                       </button>
                                       <button
                                         type="button"
-                                        onClick={() => handleMoveLesson(sec, lIdx, -1)}
-                                        className="rounded-xl border border-slate-200 p-1.5 text-slate-500 hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
-                                        title="Đẩy lên"
+                                        onClick={() => handleToggleVideoPublish(primaryVideo)}
+                                        className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-bold text-white ${
+                                          primaryVideo.isPublished
+                                            ? "bg-amber-600 hover:bg-amber-700"
+                                            : "bg-emerald-600 hover:bg-emerald-700"
+                                        }`}
+                                      >
+                                        <FiPlay className="h-3.5 w-3.5" />
+                                        <span>{primaryVideo.isPublished ? "Ẩn video" : "Xuất bản"}</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleRemoveVideo(primaryVideo)}
+                                        className="inline-flex items-center rounded-xl border border-rose-200 bg-rose-50 p-1.5 text-rose-600 hover:bg-rose-100 dark:border-rose-900/50 dark:bg-rose-950/40 dark:text-rose-400"
+                                        title="Xóa video"
+                                      >
+                                        <FiTrash2 className="h-3.5 w-3.5" />
+                                      </button>
+                                    </>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    /* Mode 2: Independent Curriculum Builder */
+                    <div className={`${cardClass} space-y-4`}>
+                      <div className="flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between dark:border-slate-800">
+                        <div className="min-w-0">
+                          <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-white">
+                            Giáo trình khóa video độc lập
+                          </h3>
+                          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                            Tạo chương, bài học, sắp xếp thứ tự, tải video và biên soạn học liệu riêng cho khóa học.
+                          </p>
+                        </div>
+
+                        <form onSubmit={handleAddSection} className="flex flex-col sm:flex-row sm:items-center gap-2">
+                          <input
+                            type="text"
+                            placeholder="Tên chương mới (VD: Chương 1: Nhập môn)..."
+                            value={newSectionTitle}
+                            onChange={(e) => setNewSectionTitle(e.target.value)}
+                            className="w-full sm:w-64 rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-2 text-xs font-medium text-slate-800 focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100"
+                          />
+                          <button
+                            type="submit"
+                            disabled={addingSection}
+                            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-50"
+                          >
+                            <FiFolderPlus className="h-3.5 w-3.5" />
+                            <span>Thêm chương</span>
+                          </button>
+                        </form>
+                      </div>
+
+                      {(courseDetail.independentSections || []).length === 0 ? (
+                        <div className="rounded-2xl border border-dashed border-slate-200 py-10 text-center text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                          Chưa có chương học nào. Nhập tên chương và bấm <strong>Thêm chương</strong> ở góc trên.
+                        </div>
+                      ) : (
+                        <div className="space-y-4">
+                          {courseDetail.independentSections.map((sec, secIdx) => {
+                            const draftLesson = newLessonBySection[sec.id] || { title: "", durationMinutes: 15 };
+                            return (
+                              <div
+                                key={sec.id}
+                                className="rounded-2xl border border-slate-200/80 bg-slate-50/50 p-3.5 sm:p-4 dark:border-slate-800 dark:bg-slate-800/30"
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/70 pb-3 dark:border-slate-700">
+                                  <div className="flex min-w-0 items-center gap-2">
+                                    <span className="shrink-0 rounded-lg bg-purple-50 px-2 py-0.5 text-[11px] font-bold text-purple-700 dark:bg-purple-950/70 dark:text-purple-300">
+                                      Chương {secIdx + 1}
+                                    </span>
+                                    <h4 className="truncate text-sm font-bold text-slate-900 dark:text-white">{sec.title}</h4>
+                                    <span className="shrink-0 text-xs text-slate-400">({(sec.lessons || []).length} bài)</span>
+                                  </div>
+
+                                  {sec.id !== "unsectioned" && (
+                                    <div className="flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        onClick={() => handleMoveSection(secIdx, -1)}
+                                        className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-200/70 dark:hover:bg-slate-700"
+                                        title="Đẩy chương lên"
                                       >
                                         <FiArrowUp className="h-3.5 w-3.5" />
                                       </button>
                                       <button
                                         type="button"
-                                        onClick={() => handleMoveLesson(sec, lIdx, 1)}
-                                        className="rounded-xl border border-slate-200 p-1.5 text-slate-500 hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
-                                        title="Đẩy xuống"
+                                        onClick={() => handleMoveSection(secIdx, 1)}
+                                        className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-200/70 dark:hover:bg-slate-700"
+                                        title="Đẩy chương xuống"
                                       >
                                         <FiArrowDown className="h-3.5 w-3.5" />
                                       </button>
-
                                       <button
                                         type="button"
-                                        onClick={() => openContentEditor(lesson, "lesson")}
-                                        className="inline-flex items-center gap-1.5 rounded-xl border border-purple-200 bg-purple-50 px-2.5 py-1.5 text-xs font-bold text-purple-700 hover:bg-purple-100 dark:border-purple-900/40 dark:bg-purple-950/40 dark:text-purple-300"
-                                        title="Biên soạn lý thuyết, tài liệu, bài tập, trắc nghiệm, từ vựng và công thức"
-                                      >
-                                        <FiEdit3 className="h-3.5 w-3.5" />
-                                        <span>Học liệu & bài tập</span>
-                                      </button>
-
-                                      {!primaryVideo ? (
-                                        <button
-                                          type="button"
-                                          onClick={() => openUploadModal(lesson, "lesson")}
-                                          className="inline-flex items-center gap-1 rounded-xl bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700"
-                                        >
-                                          <FiUploadCloud className="h-3.5 w-3.5" />
-                                          <span>Tải video lên</span>
-                                        </button>
-                                      ) : (
-                                        <>
-                                          <button
-                                            type="button"
-                                            onClick={() => openUploadModal(lesson, "lesson", primaryVideo.assetId)}
-                                            className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-                                          >
-                                            <FiRefreshCw className="h-3.5 w-3.5" />
-                                            <span>Thay video</span>
-                                          </button>
-                                          <button
-                                            type="button"
-                                            onClick={() => handleToggleVideoPublish(primaryVideo)}
-                                            className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-bold text-white ${
-                                              primaryVideo.isPublished
-                                                ? "bg-amber-600 hover:bg-amber-700"
-                                                : "bg-emerald-600 hover:bg-emerald-700"
-                                            }`}
-                                          >
-                                            <FiPlay className="h-3.5 w-3.5" />
-                                            <span>{primaryVideo.isPublished ? "Ẩn video" : "Xuất bản"}</span>
-                                          </button>
-                                        </>
-                                      )}
-
-                                      <button
-                                        type="button"
-                                        onClick={() => handleDeleteLesson(lesson.id)}
-                                        className="rounded-xl border border-rose-200 bg-rose-50 p-1.5 text-rose-600 hover:bg-rose-100 dark:border-rose-900/40 dark:bg-rose-950/40 dark:text-rose-400"
-                                        title="Xóa bài học"
+                                        onClick={() => handleDeleteSection(sec.id)}
+                                        className="rounded-lg p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                                        title="Xóa chương"
                                       >
                                         <FiTrash2 className="h-3.5 w-3.5" />
                                       </button>
                                     </div>
-                                  </div>
-                                );
-                              })}
+                                  )}
+                                </div>
 
-                              {/* Add Lesson Inline Row */}
-                              <div className="flex flex-wrap items-center gap-2 pt-2">
-                                <input
-                                  type="text"
-                                  placeholder="Tên bài học mới (VD: Bài 1: Phát âm chuẩn)..."
-                                  value={draftLesson.title || ""}
-                                  onChange={(e) =>
-                                    setNewLessonBySection((prev) => ({
-                                      ...prev,
-                                      [sec.id]: { ...draftLesson, title: e.target.value },
-                                    }))
-                                  }
-                                  className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-800 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-                                />
-                                <input
-                                  type="number"
-                                  min={1}
-                                  max={300}
-                                  placeholder="Phút"
-                                  value={draftLesson.durationMinutes ?? 15}
-                                  onChange={(e) =>
-                                    setNewLessonBySection((prev) => ({
-                                      ...prev,
-                                      [sec.id]: { ...draftLesson, durationMinutes: e.target.value },
-                                    }))
-                                  }
-                                  className="w-20 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-slate-800 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-                                />
-                                <button
-                                  type="button"
-                                  disabled={addingLessonSectionId === sec.id}
-                                  onClick={() => handleAddLesson(sec.id)}
-                                  className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-blue-600 px-3 py-2 text-xs font-bold text-white shadow-sm hover:bg-blue-700 disabled:opacity-50 transition"
-                                >
-                                  <FiPlus className="h-3.5 w-3.5" />
-                                  <span>Thêm bài học</span>
-                                </button>
+                                {/* Lessons in Section */}
+                                <div className="mt-3 space-y-2.5">
+                                  {(sec.lessons || []).map((lesson, lIdx) => {
+                                    const statusMeta = VIDEO_STATUS_META[lesson.videoStatus] || VIDEO_STATUS_META.missing;
+                                    const primaryVideo = lesson.videos?.[0] || null;
+                                    return (
+                                      <div
+                                        key={lesson.id}
+                                        className="flex flex-col justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white p-3.5 sm:flex-row sm:items-center dark:border-slate-700 dark:bg-slate-900"
+                                      >
+                                        <div className="min-w-0 space-y-1">
+                                          <div className="flex flex-wrap items-center gap-2">
+                                            <span className="font-mono text-xs font-bold text-slate-400">
+                                              #{lIdx + 1}
+                                            </span>
+                                            <span className="text-sm font-bold text-slate-900 dark:text-white">
+                                              {lesson.title}
+                                            </span>
+                                            <span
+                                              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${statusMeta.badgeClass}`}
+                                            >
+                                              <span className={`h-1.5 w-1.5 rounded-full ${statusMeta.dotClass}`} />
+                                              {statusMeta.label}
+                                            </span>
+                                          </div>
+
+                                          <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[11px] text-slate-500">
+                                            <span className="font-medium text-slate-600 dark:text-slate-400">
+                                              {Math.round((lesson.durationSeconds || 600) / 60)} phút
+                                            </span>
+                                            <span className="text-slate-300 dark:text-slate-600">·</span>
+                                            <span
+                                              className={`inline-flex items-center rounded-md px-1.5 py-0.5 font-medium ${
+                                                lesson.counts?.theory
+                                                  ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
+                                                  : "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400"
+                                              }`}
+                                            >
+                                              Lý thuyết: {lesson.counts?.theory ? "Đã có" : "0"}
+                                            </span>
+                                            <span
+                                              className={`inline-flex items-center rounded-md px-1.5 py-0.5 font-medium ${
+                                                (lesson.counts?.files || 0) > 0
+                                                  ? "bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-sky-300"
+                                                  : "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400"
+                                              }`}
+                                            >
+                                              Tài liệu: {lesson.counts?.files || 0}
+                                            </span>
+                                            <span
+                                              className={`inline-flex items-center rounded-md px-1.5 py-0.5 font-medium ${
+                                                (lesson.counts?.assignments || 0) > 0
+                                                  ? "bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300"
+                                                  : "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400"
+                                              }`}
+                                            >
+                                              Bài tập: {lesson.counts?.assignments || 0}
+                                            </span>
+                                            <span
+                                              className={`inline-flex items-center rounded-md px-1.5 py-0.5 font-medium ${
+                                                (lesson.counts?.quizzes || 0) > 0
+                                                  ? "bg-indigo-50 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300"
+                                                  : "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400"
+                                              }`}
+                                            >
+                                              Trắc nghiệm: {lesson.counts?.quizzes || 0}
+                                            </span>
+                                            <span
+                                              className={`inline-flex items-center rounded-md px-1.5 py-0.5 font-medium ${
+                                                (lesson.counts?.vocabulary || 0) > 0
+                                                  ? "bg-purple-50 text-purple-700 dark:bg-purple-950/40 dark:text-purple-300"
+                                                  : "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400"
+                                              }`}
+                                            >
+                                              Từ vựng: {lesson.counts?.vocabulary || 0}
+                                            </span>
+                                            <span
+                                              className={`inline-flex items-center rounded-md px-1.5 py-0.5 font-medium ${
+                                                (lesson.counts?.formulas || 0) > 0
+                                                  ? "bg-sky-50 text-sky-700 dark:bg-sky-950/40 dark:text-sky-300"
+                                                  : "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400"
+                                              }`}
+                                            >
+                                              Công thức: {lesson.counts?.formulas || 0}
+                                            </span>
+                                          </div>
+                                        </div>
+
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                          <button
+                                            type="button"
+                                            onClick={() => handleTogglePublicPreview(lesson, "lesson")}
+                                            className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-bold transition ${
+                                              lesson.isPublicPreview
+                                                ? "bg-amber-100 text-amber-800 hover:bg-amber-200 dark:bg-amber-950/60 dark:text-amber-200"
+                                                : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                                            }`}
+                                            title="Cho mọi tài khoản xem bài này như bài học thử"
+                                          >
+                                            {lesson.isPublicPreview ? <FiEyeOff className="h-3.5 w-3.5" /> : <FiEye className="h-3.5 w-3.5" />}
+                                            <span>{lesson.isPublicPreview ? "Tắt xem thử" : "Mở xem thử"}</span>
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleMoveLesson(sec, lIdx, -1)}
+                                            className="rounded-xl border border-slate-200 p-1.5 text-slate-500 hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                                            title="Đẩy lên"
+                                          >
+                                            <FiArrowUp className="h-3.5 w-3.5" />
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleMoveLesson(sec, lIdx, 1)}
+                                            className="rounded-xl border border-slate-200 p-1.5 text-slate-500 hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                                            title="Đẩy xuống"
+                                          >
+                                            <FiArrowDown className="h-3.5 w-3.5" />
+                                          </button>
+
+                                          <button
+                                            type="button"
+                                            onClick={() => openContentEditor(lesson, "lesson")}
+                                            className="inline-flex items-center gap-1.5 rounded-xl border border-purple-200 bg-purple-50 px-2.5 py-1.5 text-xs font-bold text-purple-700 hover:bg-purple-100 dark:border-purple-900/40 dark:bg-purple-950/40 dark:text-purple-300"
+                                            title="Biên soạn lý thuyết, tài liệu, bài tập, trắc nghiệm, từ vựng và công thức"
+                                          >
+                                            <FiEdit3 className="h-3.5 w-3.5" />
+                                            <span>Học liệu & bài tập</span>
+                                          </button>
+
+                                          {!primaryVideo ? (
+                                            <button
+                                              type="button"
+                                              onClick={() => openUploadModal(lesson, "lesson")}
+                                              className="inline-flex items-center gap-1 rounded-xl bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700"
+                                            >
+                                              <FiUploadCloud className="h-3.5 w-3.5" />
+                                              <span>Tải video lên</span>
+                                            </button>
+                                          ) : (
+                                            <>
+                                              <button
+                                                type="button"
+                                                onClick={() => openUploadModal(lesson, "lesson", primaryVideo.assetId)}
+                                                className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                                              >
+                                                <FiRefreshCw className="h-3.5 w-3.5" />
+                                                <span>Thay video</span>
+                                              </button>
+                                              <button
+                                                type="button"
+                                                onClick={() => handleToggleVideoPublish(primaryVideo)}
+                                                className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-bold text-white ${
+                                                  primaryVideo.isPublished
+                                                    ? "bg-amber-600 hover:bg-amber-700"
+                                                    : "bg-emerald-600 hover:bg-emerald-700"
+                                                }`}
+                                              >
+                                                <FiPlay className="h-3.5 w-3.5" />
+                                                <span>{primaryVideo.isPublished ? "Ẩn video" : "Xuất bản"}</span>
+                                              </button>
+                                            </>
+                                          )}
+
+                                          <button
+                                            type="button"
+                                            onClick={() => handleDeleteLesson(lesson.id)}
+                                            className="rounded-xl border border-rose-200 bg-rose-50 p-1.5 text-rose-600 hover:bg-rose-100 dark:border-rose-900/40 dark:bg-rose-950/40 dark:text-rose-400"
+                                            title="Xóa bài học"
+                                          >
+                                            <FiTrash2 className="h-3.5 w-3.5" />
+                                          </button>
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+
+                                  {/* Add Lesson Inline Row */}
+                                  <div className="flex flex-wrap items-center gap-2 pt-2">
+                                    <input
+                                      type="text"
+                                      placeholder="Tên bài học mới (VD: Bài 1: Phát âm chuẩn)..."
+                                      value={draftLesson.title || ""}
+                                      onChange={(e) =>
+                                        setNewLessonBySection((prev) => ({
+                                          ...prev,
+                                          [sec.id]: { ...draftLesson, title: e.target.value },
+                                        }))
+                                      }
+                                      className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-800 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                                    />
+                                    <input
+                                      type="number"
+                                      min={1}
+                                      max={300}
+                                      placeholder="Phút"
+                                      value={draftLesson.durationMinutes ?? 15}
+                                      onChange={(e) =>
+                                        setNewLessonBySection((prev) => ({
+                                          ...prev,
+                                          [sec.id]: { ...draftLesson, durationMinutes: e.target.value },
+                                        }))
+                                      }
+                                      className="w-20 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-slate-800 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                                    />
+                                    <button
+                                      type="button"
+                                      disabled={addingLessonSectionId === sec.id}
+                                      onClick={() => handleAddLesson(sec.id)}
+                                      className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-blue-600 px-3 py-2 text-xs font-bold text-white shadow-sm hover:bg-blue-700 disabled:opacity-50 transition"
+                                    >
+                                      <FiPlus className="h-3.5 w-3.5" />
+                                      <span>Thêm bài học</span>
+                                    </button>
+                                  </div>
+                                </div>
                               </div>
-                            </div>
-                          </div>
-                        );
-                      })}
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>

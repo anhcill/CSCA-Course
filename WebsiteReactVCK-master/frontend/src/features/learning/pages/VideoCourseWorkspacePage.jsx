@@ -1,3 +1,4 @@
+import { RecordReports } from "../components/RecordReports";
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useParams, Link, useLocation, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
@@ -959,7 +960,18 @@ export default function VideoCourseWorkspacePage() {
                         />
                       )}
 
-                      {activeTab === "notes" && (
+                      {activeTab === "reports" && (
+                <RecordReports
+                  key={offeringId + ":" + activeUnit.id}
+                  profileId={workspaceData.videoCourseProfileId}
+                  context={{
+                    offeringId,
+                    unitId: activeUnitMeta?.sourceClassSessionId || activeUnit.id,
+                    unitType: activeUnitMeta?.type || activeUnit.type,
+                  }}
+                />
+              )}
+              {activeTab === "notes" && (
                         <NotesTabPanel
                           notes={notes}
                           newNoteText={newNoteText}

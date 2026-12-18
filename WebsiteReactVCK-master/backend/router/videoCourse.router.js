@@ -1,5 +1,6 @@
 import express from "express";
 import { getClient, query } from "../db/connect.js";
+import { registerRecordReports } from "./recordReports.js";
 import protectRoute from "../middleware/protectRoute.js";
 import requireAdmin from "../middleware/requireAdmin.js";
 import { hasActiveStudentLmsAccess } from "../middleware/requireActiveStudentLmsAccess.js";
@@ -1903,7 +1904,7 @@ const assertNativeActorCourseAccess = async ({
   }
 };
 
-const resolveNativeAuthorizedUnit = async ({ req, offeringId, unitId, requestedUnitType = null }) => {
+const resolveNativeAuthorizedUnit = async ({ req, offeringId, unitId, requestedUnitType = null, forReport = false }) => {
   const directOffering = await resolveProfileOffering(offeringId);
   const resolved = directOffering || await resolveOffering(offeringId);
   let course = resolved?.course || null;
@@ -1926,7 +1927,7 @@ const resolveNativeAuthorizedUnit = async ({ req, offeringId, unitId, requestedU
     ? null
     : (resolved?.liveClass?.id || profile?.source_live_class_id || null);
 
-  const parsedUnitId = parsePositiveId(unitId);
+  let parsedUnitId = parsePositiveId(unitId);
   if (!parsedUnitId) {
     throw new ExternalIntegrationError(422, "VALIDATION_ERROR", "unitId không hợp lệ");
   }
@@ -1955,6 +1956,16 @@ const resolveNativeAuthorizedUnit = async ({ req, offeringId, unitId, requestedU
       if (profileMode !== "INDEPENDENT") {
         resolvedLiveClassId = resolvedLiveClassId || csRes.rows[0].live_class_id;
       }
+    } else if (forReport && profileMode === "INDEPENDENT" && activeProfileId) {
+      // Match only published units of this destination, including split lessons.
+      const { units } = await loadReferencedRecordingCurriculum(
+        { query },
+        { course, profile: { ...profile, id: activeProfileId }, includeTombstoned: false },
+      );
+      const match = units.find(unit => String(unit.unitId) === String(parsedUnitId));
+      if (!match) throw new ExternalIntegrationError(404, "UNIT_NOT_FOUND", "Không tìm thấy buổi học trong khóa học này");
+      parsedUnitId = match.sourceClassSessionId;
+      resolvedType = "class_session";
     } else {
       throw new ExternalIntegrationError(404, "UNIT_NOT_FOUND", "Không tìm thấy buổi học trong khóa học này");
     }
@@ -4178,5 +4189,7 @@ router.delete("/admin/users/:userId/trusted-devices/:deviceId", protectRoute, re
     return res.status(500).json({ success: false, message: "Lỗi máy chủ", errorCode: "INTERNAL_ERROR" });
   }
 });
+
+registerRecordReports(router, { query, resolveNativeAuthorizedUnit, sendNativeNotesQaError });
 
 export default router;

@@ -2415,3 +2415,6 @@ export const syncAdminEmailReportsFromBrevo = async ({ days = 90 } = {}) => (
 
 
 
+
+export const recordReportRequest = (suffix, options = {}) =>
+  request(`/video-courses${suffix}`, { cache: "no-store", ...options });
