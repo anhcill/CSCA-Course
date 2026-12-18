@@ -902,7 +902,7 @@ router.get("/teacher-salaries/export", ...adminOnly, async (req, res) => {
         statusLabels[t.paymentStatus] || t.paymentStatus,
         t.teacherRole === "admin" ? "Admin" : (t.salaryVisibleToTeacher ? "Đang mở" : "Đang khóa"),
         t.paymentNotes || "",
-        t.paidAt ? new Date(t.paidAt).toLocaleDateString("vi-VN") : "",
+        t.paidAt ? new Date(t.paidAt).toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" }) : "",
         t.proofUrl || "",
       ]),
       [
@@ -1073,7 +1073,7 @@ router.get("/teacher-salaries/export", ...adminOnly, async (req, res) => {
         c.remainingAmount || 0,
         statusLabels[c.paymentStatus] || c.paymentStatus,
         c.paymentNotes || "",
-        c.paidAt ? new Date(c.paidAt).toLocaleDateString("vi-VN") : "",
+        c.paidAt ? new Date(c.paidAt).toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" }) : "",
         c.proofUrl || "",
       ]),
       [
@@ -1102,7 +1102,12 @@ router.get("/teacher-salaries/export", ...adminOnly, async (req, res) => {
       ],
     ];
 
-    const dateTag = new Date().toISOString().slice(0, 10);
+    const dateTag = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Ho_Chi_Minh",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date());
     const teacherTag = teacherId && report.teacherSummaries[0]
       ? `-${String(report.teacherSummaries[0].teacherUsername || teacherId).replace(/[^a-zA-Z0-9_-]/g, "")}`
       : "";

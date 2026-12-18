@@ -350,21 +350,24 @@ export const completeTeacherBiometricRegistration = async ({
      VALUES ($1, $2, $3, $4, 0, $5, $6, NOW(), NULL)
      ON CONFLICT (credential_id)
      DO UPDATE SET
-       teacher_id = EXCLUDED.teacher_id,
        public_key_spki = EXCLUDED.public_key_spki,
        public_key_alg = EXCLUDED.public_key_alg,
        device_label = EXCLUDED.device_label,
        transports = EXCLUDED.transports,
        revoked_at = NULL
+     WHERE teacher_biometric_credentials.teacher_id = EXCLUDED.teacher_id
      RETURNING id, credential_id, device_label, public_key_alg, transports, last_used_at, created_at`,
     [teacherId, cleanCredId, spkiBuf.toString("base64"), alg, label, cleanTransports],
   );
+  if (!upsertRes.rows[0]) {
+    throw makeError(409, "Thiết bị sinh trắc học này đã gắn với tài khoản khác.", "BIOMETRIC_CREDENTIAL_CONFLICT");
+  }
 
   await recordAuditEvent({
     actorId: teacherId,
     action: "teacher.device_biometric.registered",
-    targetType: "teacher_biometric_credential",
-    targetId: String(upsertRes.rows[0].id),
+    entityType: "teacher_biometric_credential",
+    entityId: String(upsertRes.rows[0].id),
     metadata: { deviceLabel: label, alg },
   }).catch(() => {});
 

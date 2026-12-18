@@ -25,11 +25,17 @@ import {
   listTeacherBiometricCredentials,
   verifyTeacherBiometricAssertion,
 } from "./teacherDeviceBiometrics.service.js";
+import { enqueueTeacherFaceAttendanceDelivery } from "./managementTeacherAttendanceDelivery.service.js";
 
 export const CHECK_IN_EARLY_WINDOW_MINUTES = 30;
 export const CHECK_IN_LATE_GRACE_MINUTES = 10;
 export const CHECK_OUT_EARLY_GRACE_MINUTES = 10;
 export const CHECK_OUT_POST_SESSION_WINDOW_MINUTES = 90;
+export const CHECK_OUT_MIN_ELAPSED_MINUTES = Math.min(
+  60,
+  Math.max(1, Number.parseInt(process.env.TEACHER_FACE_MIN_CHECKOUT_MINUTES || "10", 10) || 10),
+);
+export const CHECK_OUT_MIN_ATTENDANCE_RATIO = 0.5;
 
 const VALID_CHECK_IN_STATUSES = new Set(["on_time", "late", "approved_manual"]);
 const VALID_CHECK_OUT_STATUSES = new Set(["on_time", "early_leave", "approved_manual"]);
@@ -251,14 +257,48 @@ export const evaluateTeacherCheckOutPolicy = ({
     };
   }
 
+  // Prevent checking out before class has even started
+  if (current < start) {
+    return {
+      canCheckOut: false,
+      isEarlyLeave: false,
+      earlyLeaveMinutes: 0,
+      reason: "Chưa đến giờ bắt đầu buổi học — không thể chấm công Ra trước khi buổi học diễn ra.",
+    };
+  }
+
+  // Prevent 2-second check-in + immediate check-out exploit
+  const checkInMs = new Date(existingAttendance.check_in_at).getTime();
+  const elapsedMinutes = Number.isFinite(checkInMs)
+    ? Math.max(0, Math.floor((current - checkInMs) / 60000))
+    : CHECK_OUT_MIN_ELAPSED_MINUTES;
+  const plannedMinutes = Math.max(15, Math.round((end - start) / 60000));
+
+  if (current < end && elapsedMinutes < CHECK_OUT_MIN_ELAPSED_MINUTES) {
+    return {
+      canCheckOut: false,
+      isEarlyLeave: false,
+      earlyLeaveMinutes: 0,
+      reason: `Cần tối thiểu ${CHECK_OUT_MIN_ELAPSED_MINUTES} phút sau khi chấm công Vào mới được chấm công Ra.`,
+    };
+  }
+
   const minutesBeforeEnd = Math.floor((end - current) / 60000);
   const isEarlyLeave = minutesBeforeEnd > CHECK_OUT_EARLY_GRACE_MINUTES;
   const earlyLeaveMinutes = isEarlyLeave ? minutesBeforeEnd : 0;
+  const effectiveElapsedMinutes = Number.isFinite(checkInMs)
+    ? Math.max(0, Math.round((current - Math.max(checkInMs, start)) / 60000))
+    : plannedMinutes;
+  const minPayableMinutes = Math.max(15, Math.round(plannedMinutes * CHECK_OUT_MIN_ATTENDANCE_RATIO));
+  const requiresManualReview = effectiveElapsedMinutes < minPayableMinutes;
 
   return {
     canCheckOut: true,
     isEarlyLeave,
     earlyLeaveMinutes,
+    actualMinutes: elapsedMinutes,
+    plannedMinutes,
+    requiresManualReview,
     closesAt: new Date(closeAt).toISOString(),
     reason: null,
   };
@@ -498,8 +538,8 @@ export const submitTeacherFaceEnrollment = async ({
   await recordAuditEvent({
     actorId: teacherId,
     action: "teacher.face_enrollment.submitted",
-    targetType: "teacher_face_enrollment",
-    targetId: String(upsertRes.rows[0].id),
+    entityType: "teacher_face_enrollment",
+    entityId: String(upsertRes.rows[0].id),
     metadata: { validatedByAws: detection.validatedByAws, confidence: detection.confidence },
   }).catch(() => {});
 
@@ -526,7 +566,7 @@ export const listTeacherFaceEnrollmentsForAdmin = async (db = { query: defaultQu
             u.username,
             u.email,
             u.avatar_url,
-            COALESCE(sp.full_name, u.username) AS full_name,
+            COALESCE(u.management_display_name, sp.full_name, u.username) AS full_name,
             tfe.id AS enrollment_id,
             tfe.status AS enrollment_status,
             tfe.r2_key,
@@ -589,17 +629,37 @@ export const reviewTeacherFaceEnrollment = async ({
     throw makeError(422, "Thao tác duyệt không hợp lệ (chỉ nhận approve, reject hoặc unlock).", "INVALID_ACTION");
   }
 
-  const updateRes = await db.query(
-    `UPDATE teacher_face_enrollments
-     SET status = $1,
-         reviewed_by = $2,
-         reviewed_at = NOW(),
-         review_note = $3,
-         updated_at = NOW()
-     WHERE teacher_id = $4
-     RETURNING *`,
-    [nextStatus, adminId, String(reviewNote || "").trim() || null, teacherId],
-  );
+  let updateRes;
+  try {
+    updateRes = await db.query(
+      `UPDATE teacher_face_enrollments
+       SET status = $1,
+           reviewed_by = $2,
+           reviewed_at = NOW(),
+           first_approved_at = CASE WHEN $1 = 'approved' THEN COALESCE(first_approved_at, NOW()) ELSE first_approved_at END,
+           review_note = $3,
+           updated_at = NOW()
+       WHERE teacher_id = $4
+       RETURNING *`,
+      [nextStatus, adminId, String(reviewNote || "").trim() || null, teacherId],
+    );
+  } catch (err) {
+    if (err?.code === "42703" || String(err?.message || "").includes("first_approved_at")) {
+      updateRes = await db.query(
+        `UPDATE teacher_face_enrollments
+         SET status = $1,
+             reviewed_by = $2,
+             reviewed_at = NOW(),
+             review_note = $3,
+             updated_at = NOW()
+         WHERE teacher_id = $4
+         RETURNING *`,
+        [nextStatus, adminId, String(reviewNote || "").trim() || null, teacherId],
+      );
+    } else {
+      throw err;
+    }
+  }
 
   if (!updateRes.rows[0]) {
     throw makeError(404, "Giảng viên này chưa gửi ảnh đăng ký khuôn mặt.", "ENROLLMENT_NOT_FOUND");
@@ -608,8 +668,8 @@ export const reviewTeacherFaceEnrollment = async ({
   await recordAuditEvent({
     actorId: adminId,
     action: `admin.teacher_face_enrollment.${action}`,
-    targetType: "teacher_face_enrollment",
-    targetId: String(updateRes.rows[0].id),
+    entityType: "teacher_face_enrollment",
+    entityId: String(updateRes.rows[0].id),
     metadata: { teacherId, nextStatus, reviewNote: String(reviewNote || "").trim() },
   }).catch(() => {});
 
@@ -764,7 +824,9 @@ export const getTeacherTodaySmartAttendance = async ({
 
   // Vietnam is UTC+7 year-round (no DST)
   const dayStartIso = `${vnToday}T00:00:00+07:00`;
-  const dayEndIso = `${vnToday}T23:59:59.999+07:00`;
+  const dayEndExtendedIso = new Date(
+    new Date(`${vnToday}T23:59:59.999+07:00`).getTime() + CHECK_IN_EARLY_WINDOW_MINUTES * 60 * 1000,
+  ).toISOString();
   const checkoutLookbackIso = new Date(
     nowDate.getTime() - CHECK_OUT_POST_SESSION_WINDOW_MINUTES * 60 * 1000,
   ).toISOString();
@@ -821,10 +883,11 @@ export const getTeacherTodaySmartAttendance = async ({
          )
          AND (
            (cs.start_time >= $2::timestamptz AND cs.start_time <= $3::timestamptz)
+           OR (cs.start_time <= $5::timestamptz AND cs.end_time >= $5::timestamptz)
            OR (tsa.check_in_at IS NOT NULL AND tsa.check_out_at IS NULL AND cs.end_time >= $4::timestamptz)
          )
        ORDER BY cs.start_time ASC, cs.id ASC`,
-      [teacherId, dayStartIso, dayEndIso, checkoutLookbackIso],
+      [teacherId, dayStartIso, dayEndExtendedIso, checkoutLookbackIso, nowIso],
     ),
   ]);
 
@@ -1039,7 +1102,9 @@ export const completeTeacherSessionFaceVerification = async ({
     if (!policy.canCheckOut) {
       throw makeError(422, policy.reason || "Không thể chấm công Ra.", "CHECK_OUT_NOT_ALLOWED");
     }
-    timeStatus = policy.isEarlyLeave ? "early_leave" : "on_time";
+    timeStatus = policy.requiresManualReview
+      ? "manual_review"
+      : (policy.isEarlyLeave ? "early_leave" : "on_time");
     earlyLeaveMinutes = policy.earlyLeaveMinutes;
   }
 
@@ -1249,9 +1314,17 @@ export const completeTeacherSessionFaceVerification = async ({
     });
   }
 
+  // Re-read the latest attendance row right before computing payroll_eligible so an
+  // Admin override (approved/rejected) committed during AWS verification is never overwritten.
+  const latestExistingRes = await db.query(
+    "SELECT * FROM teacher_session_attendance WHERE session_id = $1 AND teacher_id = $2",
+    [sessionId, teacherId],
+  );
+  const latestExisting = latestExistingRes.rows[0] || existing || null;
+
   const nowIso = new Date(now).toISOString();
   const merged = {
-    ...(existing || {}),
+    ...(latestExisting || {}),
     ...(type === "check_in"
       ? {
           check_in_at: nowIso,
@@ -1353,8 +1426,8 @@ export const completeTeacherSessionFaceVerification = async ({
   await recordAuditEvent({
     actorId: teacherId,
     action: `teacher.session_face.${type}`,
-    targetType: "class_session",
-    targetId: String(sessionId),
+    entityType: "class_session",
+    entityId: String(sessionId),
     metadata: {
       finalStatus,
       provider,
@@ -1387,6 +1460,13 @@ export const completeTeacherSessionFaceVerification = async ({
     awsDetectFacesCalls,
     ipAddress: ip,
     userAgent,
+    db,
+  });
+
+  await enqueueTeacherFaceAttendanceDelivery({
+    sessionId,
+    teacherId,
+    trigger: manualFallback ? "manual_review" : type,
     db,
   });
 
@@ -1506,7 +1586,9 @@ export const completeTeacherSessionDeviceBiometricVerification = async ({
     if (!policy.canCheckOut) {
       throw makeError(422, policy.reason || "Không thể chấm công Ra lúc này.", "CHECK_OUT_NOT_ALLOWED");
     }
-    timeStatus = policy.isEarlyLeave ? "early_leave" : "on_time";
+    timeStatus = policy.requiresManualReview
+      ? "manual_review"
+      : (policy.isEarlyLeave ? "early_leave" : "on_time");
     earlyLeaveMinutes = policy.earlyLeaveMinutes;
   }
 
@@ -1627,8 +1709,8 @@ export const completeTeacherSessionDeviceBiometricVerification = async ({
   await recordAuditEvent({
     actorId: teacherId,
     action: `teacher.session_biometric.${type}`,
-    targetType: "class_session",
-    targetId: String(sessionId),
+    entityType: "class_session",
+    entityId: String(sessionId),
     metadata: {
       timeStatus,
       provider: "device_webauthn",
@@ -1658,6 +1740,13 @@ export const completeTeacherSessionDeviceBiometricVerification = async ({
     awsDetectFacesCalls: 0,
     ipAddress: ip,
     userAgent,
+    db,
+  });
+
+  await enqueueTeacherFaceAttendanceDelivery({
+    sessionId,
+    teacherId,
+    trigger: manualFallback ? "manual_review" : type,
     db,
   });
 
@@ -1717,10 +1806,17 @@ export const adminOverrideSessionAttendance = async ({
   await recordAuditEvent({
     actorId: adminId,
     action: `admin.teacher_session_attendance.${decision}`,
-    targetType: "class_session",
-    targetId: String(sessionId),
+    entityType: "class_session",
+    entityId: String(sessionId),
     metadata: { teacherId, decision, payrollEligible, note: String(note || "").trim() },
   }).catch(() => {});
+
+  await enqueueTeacherFaceAttendanceDelivery({
+    sessionId,
+    teacherId,
+    trigger: "admin_override",
+    db,
+  });
 
   return serializeSessionAttendance(upsertRes.rows[0]);
 };
@@ -1900,8 +1996,8 @@ export const verifyAdminFaceSelfTest = async ({
   await recordAuditEvent({
     actorId: adminId,
     action: "admin.teacher_face_self_test",
-    targetType: "user",
-    targetId: String(comparedAgainst?.teacherId || adminId || 0),
+    entityType: "user",
+    entityId: String(comparedAgainst?.teacherId || adminId || 0),
     metadata: {
       loggedEventId: logged.id,
       passed: overallPassed,

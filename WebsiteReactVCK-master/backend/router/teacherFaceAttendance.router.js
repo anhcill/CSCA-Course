@@ -34,6 +34,26 @@ import {
 
 const router = express.Router();
 
+// Protect paid AWS Rekognition Face Liveness / CompareFaces endpoints from accidental rapid retries or abuse
+const faceRateWindowMs = 5 * 60 * 1000;
+const faceRateMaxRequests = 15;
+const faceRateBuckets = new Map();
+const rateLimitFaceVerification = (req, res, next) => {
+  const userId = req.user?.id || req.ip || "anon";
+  const now = Date.now();
+  const history = (faceRateBuckets.get(userId) || []).filter((ts) => now - ts < faceRateWindowMs);
+  if (history.length >= faceRateMaxRequests) {
+    return res.status(429).json({
+      success: false,
+      message: "Bạn thao tác xác thực khuôn mặt quá nhiều lần trong thời gian ngắn. Vui lòng chờ 1–2 phút rồi thử lại.",
+      errorCode: "FACE_RATE_LIMITED",
+    });
+  }
+  history.push(now);
+  faceRateBuckets.set(userId, history);
+  return next();
+};
+
 const faceUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 6 * 1024 * 1024 },
@@ -329,7 +349,7 @@ router.get("/sessions/:sessionId", protectRoute, requireTeacher, async (req, res
 });
 
 // Start AWS Rekognition Face Liveness session & issue 15-min temporary STS credentials
-router.post("/sessions/:sessionId/liveness-session", protectRoute, requireTeacher, async (req, res) => {
+router.post("/sessions/:sessionId/liveness-session", protectRoute, requireTeacher, rateLimitFaceVerification, async (req, res) => {
   try {
     const sessionId = parsePositiveId(req.params.sessionId);
     if (!sessionId) {
@@ -353,6 +373,7 @@ router.post(
   "/sessions/:sessionId/verify",
   protectRoute,
   requireTeacher,
+  rateLimitFaceVerification,
   faceUpload.fields([
     { name: "snapshot", maxCount: 1 },
     { name: "challengeSnapshot", maxCount: 1 },

@@ -596,3 +596,66 @@ test("Admin Test scans and real Face ID / WebAuthn events are logged and metered
   assert.equal(costReport.summary.adminTestCostUsd, 0.0208);
   assert.ok(costReport.summary.savedByWebAuthnUsd > 0);
 });
+
+test("evaluateTeacherCheckOutPolicy blocks pre-start and rapid check-out exploit and flags <50% duration for manual review", () => {
+  const startTime = "2026-11-22T10:00:00.000Z";
+  const endTime = "2026-11-22T12:00:00.000Z";
+
+  // Check-in 25 min early, try to check out before start_time -> BLOCKED
+  const preStart = evaluateTeacherCheckOutPolicy({
+    startTime,
+    endTime,
+    status: "scheduled",
+    now: "2026-11-22T09:50:00.000Z",
+    existingAttendance: { check_in_at: "2026-11-22T09:35:00.000Z", check_in_status: "on_time" },
+  });
+  assert.equal(preStart.canCheckOut, false);
+
+  // Check-in at 10:00, try to check out 3 minutes later -> BLOCKED (< 10 min elapsed)
+  const rapidOut = evaluateTeacherCheckOutPolicy({
+    startTime,
+    endTime,
+    status: "live",
+    now: "2026-11-22T10:03:00.000Z",
+    existingAttendance: { check_in_at: "2026-11-22T10:00:00.000Z", check_in_status: "on_time" },
+  });
+  assert.equal(rapidOut.canCheckOut, false);
+
+  // Check-in 50 min late, check-out 50 min early (20 min actual of 120 min planned) -> allowed, requiresManualReview = true
+  const shortStay = evaluateTeacherCheckOutPolicy({
+    startTime,
+    endTime,
+    status: "live",
+    now: "2026-11-22T11:10:00.000Z",
+    existingAttendance: { check_in_at: "2026-11-22T10:50:00.000Z", check_in_status: "late" },
+  });
+  assert.equal(shortStay.canCheckOut, true);
+  assert.equal(shortStay.requiresManualReview, true);
+});
+
+test("isFaceAttendanceRequiredForSession preserves first_approved_at even after unlock or re-approval", () => {
+  // Unlocked for re-capture after earlier approval -> still enforced for sessions after first_approved_at
+  assert.equal(
+    isFaceAttendanceRequiredForSession({
+      sessionStartTime: "2026-11-20T10:00:00.000Z",
+      enrollment: {
+        status: "unlocked",
+        first_approved_at: "2026-11-10T00:00:00.000Z",
+        reviewed_at: "2026-11-25T00:00:00.000Z",
+      },
+    }),
+    true,
+  );
+  // Re-approved later -> sessions between first_approved_at and new reviewed_at STILL require face attendance
+  assert.equal(
+    isFaceAttendanceRequiredForSession({
+      sessionStartTime: "2026-11-20T10:00:00.000Z",
+      enrollment: {
+        status: "approved",
+        first_approved_at: "2026-11-10T00:00:00.000Z",
+        reviewed_at: "2026-11-25T00:00:00.000Z",
+      },
+    }),
+    true,
+  );
+});

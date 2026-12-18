@@ -8,6 +8,7 @@ import { processAvailableMolyInboxJobs } from "./services/molyIntegration.servic
 import { processAvailableCourseCatalogOutbox } from "./services/courseCatalogSync.service.js";
 import { createCourseToMolyClient } from "./services/courseToMolyClient.js";
 import { processAvailableManagementAttendanceDeliveries } from "./services/managementAttendanceDelivery.service.js";
+import { processAvailableManagementTeacherAttendanceDeliveries } from "./services/managementTeacherAttendanceDelivery.service.js";
 import { processAvailableManagementCalendarDeliveries } from "./services/managementCalendarDelivery.service.js";
 import { processAssignmentDeadlineReminders } from "./services/assignmentDeadlineNotification.service.js";
 import { processScheduledClassAnnouncements } from "./services/classAnnouncement.service.js";
@@ -51,9 +52,10 @@ const main = async () => {
       if (shouldProcessDeadlines) nextDeadlineReminderAt = Date.now() + deadlineReminderPollMs;
       const shouldProcessQuizCloseReports = quizCloseReportEmailEnabled && Date.now() >= nextQuizCloseReportAt;
       if (shouldProcessQuizCloseReports) nextQuizCloseReportAt = Date.now() + quizCloseReportPollMs;
-      const [incomingResults, attendanceResults, calendarResults, announcementResults, molyInboxResults, catalogOutboxResult] = await Promise.all([
+      const [incomingResults, attendanceResults, teacherAttendanceResults, calendarResults, announcementResults, molyInboxResults, catalogOutboxResult] = await Promise.all([
         processAvailableManagementSyncJobs({ workerId, limit: batchSize }),
         processAvailableManagementAttendanceDeliveries({ workerId, limit: batchSize }),
+        processAvailableManagementTeacherAttendanceDeliveries({ workerId, limit: batchSize }),
         processAvailableManagementCalendarDeliveries({ workerId, limit: batchSize }),
         processScheduledClassAnnouncements({ limit: batchSize }),
         processAvailableMolyInboxJobs({ workerId, limit: batchSize }),
@@ -71,6 +73,7 @@ const main = async () => {
         ...molyInboxResults.map((entry) => ({ status: `moly_${entry.status}` })),
         ...(catalogOutboxResult?.results || []).map((entry) => ({ status: `catalog_outbox_${entry.status}` })),
         ...attendanceResults,
+        ...teacherAttendanceResults.map((entry) => ({ status: `teacher_attendance_${entry.status}` })),
         ...calendarResults,
         ...announcementResults.filter((result) => result.delivered).map(() => ({ status: "announcements", count: 1 })),
         ...(deadlineResult?.notifications ? [{ status: "assignment_reminders", count: deadlineResult.notifications }] : []),

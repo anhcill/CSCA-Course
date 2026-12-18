@@ -7,11 +7,16 @@ import { getPrivateFacePreviewUrl } from "./teacherFaceAttendance.service.js";
  * Historical sessions before the teacher's face enrollment was approved retain legacy behavior.
  */
 export const isFaceAttendanceRequiredForSession = ({ sessionStartTime, enrollment }) => {
-  if (!enrollment || enrollment.status !== "approved" || !enrollment.reviewed_at) {
+  if (!enrollment) return false;
+  const effectiveApprovedAt = enrollment.first_approved_at || enrollment.reviewed_at;
+  const isEnforcedStatus =
+    enrollment.status === "approved" ||
+    (enrollment.status === "unlocked" && Boolean(enrollment.first_approved_at));
+  if (!isEnforcedStatus || !effectiveApprovedAt) {
     return false;
   }
   const startMs = new Date(sessionStartTime).getTime();
-  const approvedMs = new Date(enrollment.reviewed_at).getTime();
+  const approvedMs = new Date(effectiveApprovedAt).getTime();
   if (!Number.isFinite(startMs) || !Number.isFinite(approvedMs)) return false;
   return startMs >= approvedMs;
 };
@@ -1706,12 +1711,29 @@ export const getManagementPayrollReport = async (
 
   const hasVisibilityCols = await hasSalaryVisibilityColumns(db);
   let hasSessionOverridesTable = false;
+  const colSet = new Set();
   try {
-    const ovTbl = await db.query("SELECT to_regclass('public.teacher_session_salary_overrides') AS tbl");
+    const [ovTbl, colRes] = await Promise.all([
+      db.query("SELECT to_regclass('public.teacher_session_salary_overrides') AS tbl"),
+      db.query(
+        `SELECT table_name, column_name
+         FROM information_schema.columns
+         WHERE table_schema = 'public'
+           AND table_name IN ('users', 'teacher_face_enrollments', 'teacher_session_attendance')`,
+      ),
+    ]);
     hasSessionOverridesTable = Boolean(ovTbl.rows[0]?.tbl);
+    for (const r of colRes.rows) colSet.add(`${r.table_name}.${r.column_name}`);
   } catch {
     hasSessionOverridesTable = false;
   }
+  const hasCol = (tbl, col) => colSet.has(`${tbl}.${col}`);
+  const hasFirstApprovedAtCol = hasCol("teacher_face_enrollments", "first_approved_at");
+  const hasTeacherCodeCol = hasCol("users", "teacher_code");
+  const hasTfeUpdatedAt = hasCol("teacher_face_enrollments", "updated_at");
+  const hasTsaUpdatedAt = hasCol("teacher_session_attendance", "updated_at");
+  const hasTsaProviders = hasCol("teacher_session_attendance", "check_in_provider")
+    && hasCol("teacher_session_attendance", "check_out_provider");
 
   const buildManagementPayrollQuery = (withExtendedSettlementCols) => `
     WITH teacher_assignments AS (
@@ -1733,7 +1755,9 @@ export const getManagementPayrollReport = async (
       u.id AS teacher_id,
       u.management_staff_source_id,
       ta.management_teacher_source_id,
-      COALESCE(sp.full_name, u.management_display_name, u.username) AS teacher_name,
+      ${hasTeacherCodeCol ? "u.teacher_code," : "NULL::text AS teacher_code,"}
+      u.email AS teacher_email,
+      COALESCE(u.management_display_name, sp.full_name, u.username) AS teacher_name,
       u.username AS teacher_username,
       u.hourly_rate AS teacher_hourly_rate,
       ${hasVisibilityCols ? "COALESCE(u.salary_visible_to_teacher, FALSE)" : "FALSE"} AS salary_visible_to_teacher,
@@ -1773,12 +1797,16 @@ export const getManagementPayrollReport = async (
       tss.updated_at AS settlement_updated_at,
       tfe.status AS face_enrollment_status,
       tfe.reviewed_at AS face_enrollment_reviewed_at,
+      ${hasFirstApprovedAtCol ? "tfe.first_approved_at AS face_enrollment_first_approved_at," : "NULL::timestamptz AS face_enrollment_first_approved_at,"}
+      ${hasTfeUpdatedAt ? "tfe.updated_at AS face_enrollment_updated_at," : "NULL::timestamptz AS face_enrollment_updated_at,"}
       tsa.check_in_at,
       tsa.check_in_status,
       COALESCE(tsa.late_minutes, 0) AS late_minutes,
+      ${hasTsaProviders ? "tsa.check_in_provider," : "NULL::text AS check_in_provider,"}
       tsa.check_out_at,
       tsa.check_out_status,
       COALESCE(tsa.early_leave_minutes, 0) AS early_leave_minutes,
+      ${hasTsaProviders ? "tsa.check_out_provider," : "NULL::text AS check_out_provider,"}
       tsa.check_in_liveness_score,
       tsa.check_in_face_similarity,
       tsa.check_out_liveness_score,
@@ -1786,6 +1814,7 @@ export const getManagementPayrollReport = async (
       tsa.payroll_eligible,
       tsa.admin_override_status,
       tsa.admin_override_note,
+      ${hasTsaUpdatedAt ? "tsa.updated_at AS attendance_updated_at," : "NULL::timestamptz AS attendance_updated_at,"}
       ${hasSessionOverridesTable ? "tso.duration_hours AS override_duration_hours," : "NULL::numeric AS override_duration_hours,"}
       ${hasSessionOverridesTable ? "tso.hourly_rate_override AS override_hourly_rate," : "NULL::numeric AS override_hourly_rate,"}
       ${hasSessionOverridesTable ? "tso.custom_amount AS override_custom_amount," : "NULL::numeric AS override_custom_amount,"}
@@ -1825,7 +1854,11 @@ export const getManagementPayrollReport = async (
     const faceRequired = isFaceAttendanceRequiredForSession({
       sessionStartTime: row.start_time,
       enrollment: row.face_enrollment_status
-        ? { status: row.face_enrollment_status, reviewed_at: row.face_enrollment_reviewed_at }
+        ? {
+            status: row.face_enrollment_status,
+            reviewed_at: row.face_enrollment_reviewed_at,
+            first_approved_at: row.face_enrollment_first_approved_at,
+          }
         : null,
     });
     let baseCompleted = timeCompleted;
@@ -1875,6 +1908,8 @@ export const getManagementPayrollReport = async (
       row.session_source_updated_at,
       row.settlement_updated_at,
       row.override_updated_at,
+      row.attendance_updated_at,
+      row.face_enrollment_updated_at,
     ].filter(Boolean).map((value) => new Date(value).getTime()).filter(Number.isFinite);
     const sourceUpdatedAt = sourceUpdatedCandidates.length
       ? new Date(Math.max(...sourceUpdatedCandidates)).toISOString()
@@ -1884,6 +1919,8 @@ export const getManagementPayrollReport = async (
       teacherSourceId: row.management_staff_source_id || null,
       teacherAssignmentSourceId: row.management_teacher_source_id || null,
       teacherLmsId: row.teacher_id,
+      teacherCode: row.teacher_code || null,
+      teacherEmail: row.teacher_email || null,
       teacherName: row.teacher_name,
       teacherUsername: row.teacher_username,
       salaryVisibleToTeacher: Boolean(row.salary_visible_to_teacher),
@@ -1915,15 +1952,23 @@ export const getManagementPayrollReport = async (
       projectedAmount: includeProjected ? resolved.projectedAmount : null,
       attendance: {
         required: faceRequired,
+        faceEnrollmentStatus: row.face_enrollment_status || "not_enrolled",
         checkInAt: row.check_in_at || null,
         checkInStatus: row.check_in_status || null,
         lateMinutes: Number(row.late_minutes || 0),
+        checkInLivenessScore: row.check_in_liveness_score !== null && row.check_in_liveness_score !== undefined ? Number(row.check_in_liveness_score) : null,
+        checkInFaceSimilarity: row.check_in_face_similarity !== null && row.check_in_face_similarity !== undefined ? Number(row.check_in_face_similarity) : null,
+        checkInProvider: row.check_in_provider || null,
         checkOutAt: row.check_out_at || null,
         checkOutStatus: row.check_out_status || null,
         earlyLeaveMinutes: Number(row.early_leave_minutes || 0),
+        checkOutLivenessScore: row.check_out_liveness_score !== null && row.check_out_liveness_score !== undefined ? Number(row.check_out_liveness_score) : null,
+        checkOutFaceSimilarity: row.check_out_face_similarity !== null && row.check_out_face_similarity !== undefined ? Number(row.check_out_face_similarity) : null,
+        checkOutProvider: row.check_out_provider || null,
         payrollEligible: Boolean(row.payroll_eligible),
         adminOverrideStatus: row.admin_override_status || null,
         adminOverrideNote: row.admin_override_note || "",
+        updatedAt: row.attendance_updated_at || null,
       },
       bonusAmount: Number(row.bonus_amount || 0),
       deductionAmount: Number(row.deduction_amount || 0),
