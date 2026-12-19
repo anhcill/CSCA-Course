@@ -8,6 +8,7 @@ import {
 import { exportCatalogCourses } from "../services/courseCatalogSync.service.js";
 import { exportCourseCurriculum } from "../services/courseCurriculumSync.service.js";
 import {
+  completeDelegatedActivity,
   getDelegatedUnitDetail,
   getDelegatedWorkspace,
   getPublicPreviewUnit,
@@ -264,6 +265,18 @@ export const createMolyIntegrationV2Router = ({
       return res.json({ success: true, data });
     } catch (error) {
       return sendV2Error(res, error, correlationId);
+    }
+  });
+
+  router.post("/learning/offerings/:profileId/units/:unitId/activity", verifyWrite, async (req, res) => {
+    try {
+      const data = await completeDelegatedActivity({
+        db, env, sessionToken: req.get("X-Delegated-Session"),
+        profileId: req.params.profileId, unitId: req.params.unitId, body: req.body || {},
+      });
+      return res.json({ success: true, data });
+    } catch (error) {
+      return sendV2Error(res, error, req.get("X-Correlation-ID"));
     }
   });
 

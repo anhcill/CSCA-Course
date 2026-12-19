@@ -443,7 +443,7 @@ async function loadReferencedProfileUnitsWithProgress(db, { profileRow, userId =
     });
 }
 
-import { withActivities, surveyDetail } from "./recordActivities.service.js";
+import { withActivities, surveyDetail, submitSurvey } from "./recordActivities.service.js";
 
 export async function loadProfileUnitsWithProgress(db, { profileRow, userId = null }) {
   const units = await loadBaseUnits(db, { profileRow, userId });
@@ -1774,8 +1774,9 @@ export async function assertUnitNotCrossProfile(db, { profileRow, unitId }) {
  * Returns full detail for a specific unit under a delegated learning session.
  * Strictly blocks locked units with `403 UNIT_LOCKED` (metadata only, zero leaked content).
  */
-export async function getDelegatedUnitDetail({
+async function resolveDelegatedUnit({
   db = defaultDb,
+  requiredScope,
   sessionToken,
   profileId,
   unitId,
@@ -1785,7 +1786,7 @@ export async function getDelegatedUnitDetail({
   const { session, profileRow } = await verifyAndResolveDelegatedSession({
     db,
     sessionToken,
-    requiredScope: "workspace:read",
+    requiredScope,
     expectedProfileId: profileId,
     now,
     env,
@@ -1825,6 +1826,36 @@ export async function getDelegatedUnitDetail({
     );
   }
 
+  return { targetUnit, profileRow, session, bypassSequentialLock };
+}
+
+export async function completeDelegatedActivity({ db = defaultDb, body = {}, ...context }) {
+  const { targetUnit, profileRow, session } = await resolveDelegatedUnit({
+    ...context, db, requiredScope: "progress:write",
+  });
+  const profileId = profileRow.profile_id;
+  const userId = session.user_id;
+  if (body.kind === "read" && targetUnit.readingOnly) {
+    await db.query(`INSERT INTO record_read_confirmations(profile_id,user_id,unit_type,unit_id)
+      VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING`,
+      [profileId, userId, targetUnit.type, targetUnit.sourceClassSessionId || targetUnit.id]);
+    return { confirmed: true };
+  }
+  if (body.kind === "survey" && targetUnit.hasSurvey) {
+    const survey = await surveyDetail(db, targetUnit, userId, profileId);
+    if (survey && String(survey.id) === String(body.surveyId) && survey.prompt === body.prompt) {
+      if (survey.rating || await submitSurvey(db, survey.id, userId, profileId, body)) {
+        return { confirmed: true };
+      }
+    }
+  }
+  throw new ExternalIntegrationError(422, "INVALID_ACTIVITY", "Hoạt động không hợp lệ hoặc đã thay đổi.");
+}
+
+export async function getDelegatedUnitDetail({ db = defaultDb, ...context } = {}) {
+  const { profileRow, targetUnit, session, bypassSequentialLock } = await resolveDelegatedUnit({
+    ...context, db, requiredScope: "workspace:read",
+  });
   const detail = await loadUnlockedUnitDetail(db, {
     profileRow,
     unitMeta: targetUnit,

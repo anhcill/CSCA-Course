@@ -477,7 +477,7 @@ test("Day 3 CSCA-Course delegated learning enforces opaque TTL <=300s, sequentia
     externalUserId: "moly-user-301",
     courseId: String(fix.course.id),
     profileId: String(fix.mirrorProfile.id),
-    scopes: ["workspace:read", "video:play"],
+    scopes: ["workspace:read", "video:play", "progress:write"],
     ttlSeconds: 999,
   });
   const mintRes = await fetch(`${baseUrl}/api/integrations/v2/learning/sessions`, {
@@ -515,6 +515,15 @@ test("Day 3 CSCA-Course delegated learning enforces opaque TTL <=300s, sequentia
     headers: signedGetHeaders(lockedUrl, { "X-Delegated-Session": token }),
   });
   assert.equal(lockedRes.status, 403);
+  const postActivity = async (url, input) => {
+    const body = JSON.stringify(input);
+    return fetch(baseUrl + url + "/activity", {
+      method: "POST",
+      headers: { ...signedPostHeaders(body), "X-Delegated-Session": token },
+      body,
+    });
+  };
+  assert.equal((await postActivity(lockedUrl, { kind: "read" })).status, 403);
   const lockedJson = await lockedRes.json();
   assert.equal(lockedJson.errorCode, "UNIT_LOCKED");
   assert.equal(JSON.stringify(lockedJson).includes("Secret theory B2"), false);
@@ -544,6 +553,10 @@ test("Day 3 CSCA-Course delegated learning enforces opaque TTL <=300s, sequentia
   const unlockedJson = await unlockedRes.json();
   assert.equal(unlockedJson.data.theory.summary, "Tom tat B2");
   assert.equal(unlockedJson.data.vocabulary[0].term, "SECRET_VOCAB_B2");
+  // A survey can only be answered in the unit it belongs to.
+  assert.equal((await postActivity(lockedUrl, { kind: "survey", surveyId: "404" })).status, 422);
+  const currentUrl = lockedUrl.slice(0, lockedUrl.lastIndexOf("/") + 1) + fix.session1.id;
+  assert.equal((await postActivity(currentUrl, { kind: "read" })).status, 422);
 
   // 6. Explicit public preview route allows preview unit without session, blocks non-preview unit
   const pubOkUrl = `/api/integrations/v2/learning/preview/offerings/${fix.mirrorProfile.id}/units/${fix.session1.id}`;
