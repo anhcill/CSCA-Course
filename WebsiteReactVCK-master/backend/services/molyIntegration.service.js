@@ -2827,10 +2827,14 @@ export const exportContentStateForReconciliation = async (
     effectiveCourseIds = profRes.rows.map((r) => Number(r.course_id));
   }
 
-  const [hasCourseSyncRev, hasFileSyncRev, hasPlacementDeleted] = await Promise.all([
+  const [hasCourseSyncRev, hasFileSyncRev, hasPlacementDeleted, hasRefTables] = await Promise.all([
     hasColumn(db, "courses", "sync_revision"),
     hasColumn(db, "lms_learning_files", "sync_revision"),
     hasColumn(db, "lms_learning_file_placements", "deleted_at"),
+    Promise.all([
+      hasTable(db, "recording_curriculum_references"),
+      hasTable(db, "recording_curriculum_unit_overrides"),
+    ]).then(([r, o]) => Boolean(r && o)),
   ]);
 
   const courseSyncCol = hasCourseSyncRev ? "c.sync_revision" : "1::bigint";
@@ -2881,11 +2885,35 @@ export const exportContentStateForReconciliation = async (
               CASE
                 WHEN UPPER(vcp.mode) = 'MIRROR' AND vcp.source_live_class_id IS NOT NULL
                   THEN (SELECT COUNT(*)::int FROM class_sessions cs WHERE cs.live_class_id = vcp.source_live_class_id AND cs.status <> 'cancelled')
+                ${hasRefTables ? `WHEN UPPER(vcp.mode) = 'INDEPENDENT' AND EXISTS (SELECT 1 FROM recording_curriculum_references r WHERE r.video_course_profile_id = vcp.id)
+                  THEN (
+                    SELECT COUNT(*)::int
+                    FROM recording_curriculum_references r
+                    JOIN class_sessions cs ON cs.live_class_id = r.source_live_class_id AND cs.status <> 'cancelled'
+                    LEFT JOIN recording_curriculum_unit_overrides o
+                      ON o.curriculum_reference_id = r.id AND o.source_class_session_id = cs.id
+                    WHERE r.video_course_profile_id = vcp.id
+                      AND (cs.management_session_source_id IS NULL OR NOT EXISTS (
+                        SELECT 1 FROM jsonb_array_elements_text(r.excluded_session_source_ids) ex(id)
+                        WHERE LOWER(ex.id) = LOWER(cs.management_session_source_id)
+                      ))
+                      AND COALESCE(o.is_published_override, TRUE) = TRUE
+                  )` : ""}
                 ELSE (SELECT COUNT(*)::int FROM lessons l WHERE l.course_id = vcp.course_id AND l.is_published = TRUE)
               END AS active_unit_count,
               CASE
                 WHEN UPPER(vcp.mode) = 'MIRROR' AND vcp.source_live_class_id IS NOT NULL
                   THEN (SELECT COUNT(*)::int FROM class_sessions cs WHERE cs.live_class_id = vcp.source_live_class_id AND cs.status = 'cancelled')
+                ${hasRefTables ? `WHEN UPPER(vcp.mode) = 'INDEPENDENT' AND EXISTS (SELECT 1 FROM recording_curriculum_references r WHERE r.video_course_profile_id = vcp.id)
+                  THEN (
+                    SELECT COUNT(*)::int
+                    FROM recording_curriculum_references r
+                    JOIN class_sessions cs ON cs.live_class_id = r.source_live_class_id
+                    LEFT JOIN recording_curriculum_unit_overrides o
+                      ON o.curriculum_reference_id = r.id AND o.source_class_session_id = cs.id
+                    WHERE r.video_course_profile_id = vcp.id
+                      AND (cs.status = 'cancelled' OR o.is_published_override = FALSE)
+                  )` : ""}
                 ELSE (SELECT COUNT(*)::int FROM lessons l WHERE l.course_id = vcp.course_id AND l.is_published = FALSE)
               END AS tombstoned_unit_count,
               CASE
@@ -2910,6 +2938,33 @@ export const exportContentStateForReconciliation = async (
                         AND ${fileActiveCond.replace(/\bf\./g, "lf.")}
                     ) AS mirror_active_files
                   )
+                ${hasRefTables ? `WHEN UPPER(vcp.mode) = 'INDEPENDENT' AND EXISTS (SELECT 1 FROM recording_curriculum_references r WHERE r.video_course_profile_id = vcp.id)
+                  THEN (
+                    SELECT COUNT(*)::int
+                    FROM (
+                      SELECT cs.id AS unit_id, COALESCE(o.id, 0) AS override_id, lf.id AS file_id
+                      FROM recording_curriculum_references r
+                      JOIN class_sessions cs ON cs.live_class_id = r.source_live_class_id AND cs.status <> 'cancelled'
+                      LEFT JOIN recording_curriculum_unit_overrides o
+                        ON o.curriculum_reference_id = r.id AND o.source_class_session_id = cs.id
+                      JOIN lms_learning_files lf ON lf.class_session_id = cs.id
+                      WHERE r.video_course_profile_id = vcp.id
+                        AND COALESCE(o.is_published_override, TRUE) = TRUE
+                        AND ${fileActiveCond.replace(/\bf\./g, "lf.")}
+                      UNION
+                      SELECT cs.id AS unit_id, COALESCE(o.id, 0) AS override_id, lf.id AS file_id
+                      FROM recording_curriculum_references r
+                      JOIN class_sessions cs ON cs.live_class_id = r.source_live_class_id AND cs.status <> 'cancelled'
+                      LEFT JOIN recording_curriculum_unit_overrides o
+                        ON o.curriculum_reference_id = r.id AND o.source_class_session_id = cs.id
+                      JOIN lms_learning_file_placements p ON p.class_session_id = cs.id
+                      JOIN lms_learning_files lf ON lf.id = p.file_id
+                      WHERE r.video_course_profile_id = vcp.id
+                        AND COALESCE(o.is_published_override, TRUE) = TRUE
+                        AND ${mirrorPlacementActiveCond}
+                        AND ${fileActiveCond.replace(/\bf\./g, "lf.")}
+                    ) AS ref_active_files
+                  )` : ""}
                 ELSE (SELECT COUNT(*)::int FROM lesson_learning_file_placements lp JOIN lessons l ON l.id = lp.lesson_id WHERE l.course_id = vcp.course_id AND l.is_published = TRUE)
               END AS active_file_placement_count,
               CASE
@@ -3120,9 +3175,14 @@ export const exportLearningStateForReconciliation = async (
   }
 
   const filterUserParam = userScope.hasUserFilter ? userScope.targetUserIds : [0];
-  const [hasBookmarksTable, hasQaThreadsTable] = await Promise.all([
+  const [hasBookmarksTable, hasQaThreadsTable, hasRefVideoTables] = await Promise.all([
     hasTable(db, "video_course_unit_bookmarks"),
     hasTable(db, "learning_unit_qa_threads"),
+    Promise.all([
+      hasTable(db, "recording_curriculum_references"),
+      hasTable(db, "recording_curriculum_unit_overrides"),
+      hasTable(db, "recording_curriculum_unit_videos"),
+    ]).then(([r, o, v]) => Boolean(r && o && v)),
   ]);
 
   let vwpProfileClause = "";
@@ -3130,13 +3190,24 @@ export const exportLearningStateForReconciliation = async (
     const mirrorLiveIds = profileConstraints
       .filter((p) => String(p.mode || "").toUpperCase() === "MIRROR" && p.source_live_class_id)
       .map((p) => Number(p.source_live_class_id));
-    const hasIndep = profileConstraints.some((p) => String(p.mode || "").toUpperCase() !== "MIRROR");
-    if (mirrorLiveIds.length > 0 && hasIndep) {
-      vwpProfileClause = ` AND (vwp.lesson_id IS NOT NULL OR vwp.live_class_id IN (${mirrorLiveIds.join(",")}))`;
-    } else if (mirrorLiveIds.length > 0) {
-      vwpProfileClause = ` AND vwp.live_class_id IN (${mirrorLiveIds.join(",")})`;
-    } else {
-      vwpProfileClause = ` AND vwp.lesson_id IS NOT NULL`;
+    const indepProfileIds = profileConstraints
+      .filter((p) => String(p.mode || "").toUpperCase() !== "MIRROR")
+      .map((p) => Number(p.profile_id))
+      .filter((id) => Number.isSafeInteger(id) && id > 0);
+    const clauses = [];
+    if (mirrorLiveIds.length > 0) {
+      clauses.push(`vwp.live_class_id IN (${mirrorLiveIds.join(",")})`);
+    }
+    if (indepProfileIds.length > 0) {
+      clauses.push(`vwp.lesson_id IS NOT NULL`);
+      if (hasRefVideoTables) {
+        clauses.push(
+          `vwp.video_asset_id IN (SELECT rv.video_asset_id FROM recording_curriculum_references r JOIN recording_curriculum_unit_overrides o ON o.curriculum_reference_id = r.id JOIN recording_curriculum_unit_videos rv ON rv.unit_override_id = o.id WHERE r.video_course_profile_id IN (${indepProfileIds.join(",")}))`,
+        );
+      }
+    }
+    if (clauses.length > 0) {
+      vwpProfileClause = ` AND (${clauses.join(" OR ")})`;
     }
   }
 

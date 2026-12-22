@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
-import { AlertTriangle, ExternalLink } from "lucide-react";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { AlertTriangle, ExternalLink, LogIn } from "lucide-react";
 import Loading from "../../../components/Loading";
 import { authorizeMolySso, isSafeRelativeRedirectPath } from "../../api/ssoClient";
 
@@ -8,7 +8,10 @@ const pendingAuthorizeMap = new Map();
 
 export default function SsoAuthorizePage() {
   const [searchParams] = useSearchParams();
+  const location = useLocation();
+  const navigate = useNavigate();
   const [errorMsg, setErrorMsg] = useState("");
+  const [requiresLogin, setRequiresLogin] = useState(false);
 
   useEffect(() => {
     const state = (searchParams.get("state") || "").trim();
@@ -16,13 +19,19 @@ export default function SsoAuthorizePage() {
     const codeChallengeMethod = (searchParams.get("code_challenge_method") || "S256").trim();
     const rawTarget = searchParams.get("target_path");
     const targetPath = isSafeRelativeRedirectPath(rawTarget) ? rawTarget : "/khoa-hoc";
+    const rawScopeType = (searchParams.get("scope_type") || "").trim();
+    const rawCourseId = (searchParams.get("course_id") || "").trim();
+    const rawOfferingId = (searchParams.get("offering_id") || "").trim();
+    const scopeType = rawScopeType === "course" || rawCourseId || rawOfferingId ? "course" : "account";
+    const scopedLocalCourseId = /^\d+$/.test(rawCourseId) ? Number(rawCourseId) : null;
+    const scopedExternalCourseId = rawOfferingId || null;
 
     if (!state || !codeChallenge) {
       setErrorMsg("Thiếu tham số bảo mật PKCE hoặc state để kết nối với Moly CSCA.");
       return;
     }
 
-    const dedupeKey = `${state}:${codeChallenge}`;
+    const dedupeKey = `${state}:${codeChallenge}:${scopeType}:${scopedLocalCourseId || ""}:${scopedExternalCourseId || ""}`;
     let promise = pendingAuthorizeMap.get(dedupeKey);
     if (!promise) {
       promise = authorizeMolySso({
@@ -30,6 +39,9 @@ export default function SsoAuthorizePage() {
         codeChallenge,
         codeChallengeMethod,
         targetPath,
+        scopeType,
+        scopedLocalCourseId,
+        scopedExternalCourseId,
       });
       pendingAuthorizeMap.set(dedupeKey, promise);
     }
@@ -47,6 +59,15 @@ export default function SsoAuthorizePage() {
       })
       .catch((err) => {
         if (cancelled) return;
+        if (err?.status === 401) {
+          setRequiresLogin(true);
+          const returnTo = `${location.pathname}${location.search}`;
+          navigate("/", {
+            replace: true,
+            state: { openAuthModal: "login", redirectTo: returnTo },
+          });
+          return;
+        }
         setErrorMsg(err?.message || "Không thể xác nhận chuyển hướng sang Moly CSCA.");
       })
       .finally(() => {
@@ -56,7 +77,7 @@ export default function SsoAuthorizePage() {
     return () => {
       cancelled = true;
     };
-  }, [searchParams]);
+  }, [searchParams, location.pathname, location.search, navigate]);
 
   return (
     <div className="mx-auto flex min-h-[70vh] max-w-lg items-center justify-center px-4 py-12">
@@ -78,7 +99,16 @@ export default function SsoAuthorizePage() {
               Không thể mở Moly CSCA
             </h1>
             <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">{errorMsg}</p>
-            <div className="mt-6 flex justify-center gap-3">
+            <div className="mt-6 flex flex-wrap justify-center gap-3">
+              {requiresLogin ? (
+                <button
+                  type="button"
+                  onClick={() => navigate("/", { replace: true, state: { openAuthModal: "login", redirectTo: `${location.pathname}${location.search}` } })}
+                  className="inline-flex items-center gap-2 rounded-xl bg-teal-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-teal-500"
+                >
+                  <LogIn className="h-4 w-4" /> Đăng nhập lại
+                </button>
+              ) : null}
               <Link
                 to="/lms/my-learning"
                 className="inline-flex items-center gap-2 rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200"

@@ -1574,6 +1574,12 @@ test("Day 6+ admin role bypasses sequential lock & attempt limits while fill_bla
 });
 
 test("Day 10 Live vs Record flow separation: live MIRROR learner bypasses locks, previews answers, and retries past attempt_limit while recording stays gated", async (t) => {
+  const prevWaiverDisabled = process.env.RECORD_WATCH_WAIVER_DISABLED;
+  process.env.RECORD_WATCH_WAIVER_DISABLED = "true";
+  t.after(() => {
+    if (prevWaiverDisabled === undefined) delete process.env.RECORD_WATCH_WAIVER_DISABLED;
+    else process.env.RECORD_WATCH_WAIVER_DISABLED = prevWaiverDisabled;
+  });
   await withTempR2Env(t);
   const pg = new PGlite();
   t.after(() => pg.close());

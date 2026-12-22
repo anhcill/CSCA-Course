@@ -48,8 +48,11 @@ import {
 } from "../services/videoCourseLessonMetadata.service.js";
 import { loadReferencedRecordingCurriculum } from "../services/recordingCurriculumReference.service.js";
 import {
+  applySequentialLocks,
+  emitProgressOutboxEventsForProfile,
   loadProfileUnitsWithProgress,
   loadUnlockedUnitDetail,
+  resolveProfileAndCourse,
 } from "../services/delegatedLearning.service.js";
 
 const router = express.Router();
@@ -1731,12 +1734,37 @@ async function serveWorkspace(req, res, action) {
     if (selected && !selected.isLocked && selected.hasSurvey && !isPublicPreviewAccess) {
       activeUnitData.survey = await surveyDetail({ query }, selected, req.user.id, activeProfileId);
     }
+    const syncNativeActivityOutbox = async (wasCompletedBefore) => {
+      try {
+        const profileRow = await resolveProfileAndCourse({ query }, activeProfileId);
+        const unitsAfter = applySequentialLocks(
+          await loadProfileUnitsWithProgress({ query }, { profileRow, userId: req.user.id }),
+          { isPublicPreviewAccess: false, bypassSequentialLock: !isLearner || Boolean(canReviewFreely) },
+        );
+        const targetUnitAfter = unitsAfter.find((u) => String(u.id) === String(selected.id));
+        if (!targetUnitAfter) return;
+        await emitProgressOutboxEventsForProfile({
+          db: { query },
+          userId: req.user.id,
+          profileRow,
+          unitsAfter,
+          targetUnitAfter,
+          wasCompletedBefore: Boolean(wasCompletedBefore),
+          correlationId: `native-activity-${activeProfileId}-${selected.id}-${req.user.id}`,
+        });
+      } catch (err) {
+        console.warn("[videoCourse] Failed to emit activity progress outbox:", err?.message || err);
+      }
+    };
+
     if (action === "read") {
       if (!isLearner || isPublicPreviewAccess || !selected?.readingOnly || selected.isLocked || String(selected.id) !== String(unitId))
         return res.status(403).json({ success: false, message: "Không thể xác nhận bài đọc này." });
+      const wasCompletedBefore = Boolean(selected.isCompleted);
       await query(`INSERT INTO record_read_confirmations(profile_id,user_id,unit_type,unit_id)
         VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING`,
-        [activeProfileId,req.user.id,selected.type,selected.sourceClassSessionId || selected.id]);
+        [activeProfileId, req.user.id, selected.type, Number(selected.id)]);
+      await syncNativeActivityOutbox(wasCompletedBefore);
       return res.json({ success: true });
     }
     if (action === "survey") {
@@ -1745,8 +1773,10 @@ async function serveWorkspace(req, res, action) {
           || String(survey.id) !== String(req.body?.surveyId)) {
         return res.status(403).json({ success: false, message: "Bạn chưa được phép gửi khảo sát này." });
       }
+      const wasCompletedBefore = Boolean(selected.isCompleted);
       const saved = await submitSurvey({ query }, survey.id, req.user.id, activeProfileId, req.body);
       if (!saved) return res.status(409).json({ success: false, message: "Khảo sát đã thay đổi, đã gửi hoặc dữ liệu chưa hợp lệ. Hãy tải lại bài." });
+      await syncNativeActivityOutbox(wasCompletedBefore);
       return res.json({ success: true });
     }
     if (selected && !selected.isLocked && isLearner && selected.videoRequirements.length) {

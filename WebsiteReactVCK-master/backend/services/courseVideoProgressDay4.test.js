@@ -546,6 +546,12 @@ test("Day 4 cross-app 2-device slot sharing, 3rd browser block, 3rd-strike lock 
 });
 
 test("Day 4 proof tampering, admin trusted device revocation, sequential lock, anti-cheat progress, monotonic sequences, and native outbox", async (t) => {
+  const prevWaiverDisabled = process.env.RECORD_WATCH_WAIVER_DISABLED;
+  process.env.RECORD_WATCH_WAIVER_DISABLED = "true";
+  t.after(() => {
+    if (prevWaiverDisabled === undefined) delete process.env.RECORD_WATCH_WAIVER_DISABLED;
+    else process.env.RECORD_WATCH_WAIVER_DISABLED = prevWaiverDisabled;
+  });
   const ctx = await setupDay4CourseEnv(t);
   const extUserId = "moly:402";
 

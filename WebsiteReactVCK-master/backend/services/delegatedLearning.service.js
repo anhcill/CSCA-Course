@@ -1829,27 +1829,79 @@ async function resolveDelegatedUnit({
   return { targetUnit, profileRow, session, bypassSequentialLock };
 }
 
-export async function completeDelegatedActivity({ db = defaultDb, body = {}, ...context }) {
-  const { targetUnit, profileRow, session } = await resolveDelegatedUnit({
+export async function completeDelegatedActivity({ db = defaultDb, body = {}, correlationId = null, ...context }) {
+  const { targetUnit, profileRow, session, bypassSequentialLock } = await resolveDelegatedUnit({
     ...context, db, requiredScope: "progress:write",
   });
   const profileId = profileRow.profile_id;
   const userId = session.user_id;
+  const wasCompletedBefore = Boolean(targetUnit.isCompleted);
+  let confirmed = false;
   if (body.kind === "read" && targetUnit.readingOnly) {
     await db.query(`INSERT INTO record_read_confirmations(profile_id,user_id,unit_type,unit_id)
       VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING`,
-      [profileId, userId, targetUnit.type, targetUnit.sourceClassSessionId || targetUnit.id]);
-    return { confirmed: true };
-  }
-  if (body.kind === "survey" && targetUnit.hasSurvey) {
+      [profileId, userId, targetUnit.type, Number(targetUnit.id)]);
+    confirmed = true;
+  } else if (body.kind === "survey" && targetUnit.hasSurvey) {
     const survey = await surveyDetail(db, targetUnit, userId, profileId);
     if (survey && String(survey.id) === String(body.surveyId) && survey.prompt === body.prompt) {
       if (survey.rating || await submitSurvey(db, survey.id, userId, profileId, body)) {
-        return { confirmed: true };
+        confirmed = true;
       }
     }
   }
-  throw new ExternalIntegrationError(422, "INVALID_ACTIVITY", "Hoạt động không hợp lệ hoặc đã thay đổi.");
+  if (!confirmed) {
+    throw new ExternalIntegrationError(422, "INVALID_ACTIVITY", "Hoạt động không hợp lệ hoặc đã thay đổi.");
+  }
+
+  const occurredAt = (typeof context.now === "function" ? context.now() : new Date()).toISOString();
+  const unitsAfter = applySequentialLocks(
+    await loadProfileUnitsWithProgress(db, { profileRow, userId }),
+    { isPublicPreviewAccess: false, bypassSequentialLock },
+  );
+  const targetUnitAfter = unitsAfter.find((u) => String(u.id) === String(targetUnit.id)) || {
+    ...targetUnit,
+    isCompleted: true,
+  };
+  const completedUnitsCount = unitsAfter.filter((u) => u.isCompleted).length;
+  const courseCompletionPct = unitsAfter.length > 0
+    ? Math.round((completedUnitsCount / unitsAfter.length) * 100)
+    : 0;
+  const targetIdx = unitsAfter.findIndex((u) => String(u.id) === String(targetUnitAfter.id));
+  const nextUnit = targetIdx >= 0 && targetIdx + 1 < unitsAfter.length ? unitsAfter[targetIdx + 1] : null;
+  const unlockedNextUnitId = nextUnit && !nextUnit.isLocked ? String(nextUnit.id) : null;
+
+  const emitted = await emitProgressOutboxEventsForProfile({
+    db,
+    userId,
+    externalUserIds: session.external_user_id ? [session.external_user_id] : null,
+    profileRow,
+    unitsAfter,
+    targetUnitAfter,
+    wasCompletedBefore,
+    delegatedSessionId: session.id,
+    correlationId: correlationId || `delegated-activity-${profileId}-${targetUnit.id}`,
+    occurredAt,
+  });
+
+  return {
+    confirmed: true,
+    unitId: String(targetUnitAfter.id),
+    unitType: targetUnitAfter.unitType || targetUnit.type,
+    profileId: String(profileRow.profile_id),
+    courseId: String(profileRow.course_id),
+    completionPercent: Number(
+      targetUnitAfter.isCompleted ? 100 : (targetUnitAfter.progressPercent || 0),
+    ),
+    isVideoCompleted: Boolean(targetUnitAfter.isVideoCompleted),
+    isQuizCompleted: Boolean(targetUnitAfter.isQuizCompleted),
+    isUnitCompleted: Boolean(targetUnitAfter.isCompleted),
+    courseCompletionPct,
+    unlockedNextUnitId,
+    nextUnitType: nextUnit ? nextUnit.unitType : null,
+    syncRevision: emitted[0]?.revision ?? null,
+    sourceUpdatedAt: occurredAt,
+  };
 }
 
 export async function getDelegatedUnitDetail({ db = defaultDb, ...context } = {}) {
@@ -2115,15 +2167,27 @@ async function resolveTargetUnitAndVideo(
   }
 
   let matchedLockedUnit = null;
+  let matchedPretestUnit = null;
   for (const unit of units) {
     const asset = await findPublishedVideoInUnit(db, { unitMeta: unit, videoId: parsedVideoId });
     if (!asset) continue;
     if (!unit.isLocked && !unit.videoRequirements?.length) {
       return { units, targetUnit: unit, videoAsset: asset };
     }
-    if (!matchedLockedUnit) matchedLockedUnit = unit;
+    if (!unit.isLocked && unit.videoRequirements?.length && !matchedPretestUnit) {
+      matchedPretestUnit = unit;
+    } else if (unit.isLocked && !matchedLockedUnit) {
+      matchedLockedUnit = unit;
+    }
   }
 
+  if (matchedPretestUnit) {
+    throw new ExternalIntegrationError(
+      403,
+      "PRETEST_REQUIRED",
+      "Hoàn thành bài kiểm tra trước khi xem video.",
+    );
+  }
   if (matchedLockedUnit) {
     throw new ExternalIntegrationError(
       403,
@@ -2506,8 +2570,13 @@ export async function mintDelegatedVideoPlaybackToken({
     getUnitVideoProgressAggregate({
       db,
       userId: session.user_id,
-      classSessionId: targetUnit.unitType === "class_session" ? Number(targetUnit.id) : null,
+      classSessionId: targetUnit.unitType === "class_session"
+        ? Number(targetUnit.sourceClassSessionId || targetUnit.id)
+        : null,
       lessonId: targetUnit.unitType === "lesson" ? Number(targetUnit.id) : null,
+      recordingUnitOverrideId: targetUnit.isRecordingReference && targetUnit.unitOverrideId
+        ? Number(targetUnit.unitOverrideId)
+        : null,
     }),
   ]);
   const watchRow = watchRes.rows[0] || null;
@@ -2694,6 +2763,7 @@ export async function recordDelegatedVideoProgress({
         watchedSeconds: Number(existing.watched_seconds || 0),
         completionPercent: Number(existing.completion_percent || 0),
         isVideoCompleted: Boolean(existing.is_completed),
+        isQuizCompleted: Boolean(currentUnit.isQuizCompleted),
         isUnitCompleted: Boolean(currentUnit.isCompleted),
         completedAt: toIso(existing.completed_at),
         lastHeartbeatAt: toIso(existing.last_heartbeat_at),
@@ -2794,6 +2864,7 @@ export async function recordDelegatedVideoProgress({
       watchedSeconds: Number(recorded.watchedSeconds || 0),
       completionPercent: Number(recorded.completionPercent || 0),
       isVideoCompleted: Boolean(recorded.isCompleted),
+      isQuizCompleted: Boolean(targetUnitAfter.isQuizCompleted),
       isUnitCompleted: Boolean(targetUnitAfter.isCompleted),
       completedAt: recorded.completedAt,
       lastHeartbeatAt: recorded.lastHeartbeatAt,

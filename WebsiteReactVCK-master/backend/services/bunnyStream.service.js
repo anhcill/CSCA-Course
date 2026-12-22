@@ -256,10 +256,15 @@ export const createBunnyUploadIntent = async ({
   };
 };
 
-// Verify optional webhook signature if BUNNY_STREAM_WEBHOOK_SECRET is configured
-export const verifyBunnyWebhookSignature = ({ rawBody, signatureHeader, secret }) => {
+// Verify webhook signature. Fails closed in production when BUNNY_STREAM_WEBHOOK_SECRET is unset.
+export const verifyBunnyWebhookSignature = ({
+  rawBody,
+  signatureHeader,
+  secret,
+  requireSecret = process.env.NODE_ENV === "production",
+}) => {
   const expectedSecret = secret !== undefined ? secret : getBunnyConfig().webhookSecret;
-  if (!expectedSecret) return true; // No secret enforced
+  if (!expectedSecret) return !requireSecret;
   if (!signatureHeader || typeof signatureHeader !== "string") return false;
 
   const normalizedHeader = signatureHeader.trim();
@@ -289,12 +294,20 @@ export const processBunnyWebhookEvent = async ({
 
   const config = getBunnyConfig();
   requireBunnyConfig(config, ["libraryId"]);
+  if (!config.webhookSecret && process.env.NODE_ENV === "production") {
+    throw new BunnyStreamError(
+      "WEBHOOK_SECRET_NOT_CONFIGURED",
+      "BUNNY_STREAM_WEBHOOK_SECRET bắt buộc phải được cấu hình trong production",
+      { status: 503 },
+    );
+  }
   if (config.webhookSecret) {
     const bodyBuffer = rawBody || Buffer.from(JSON.stringify(payload));
     const isValidSig = verifyBunnyWebhookSignature({
       rawBody: bodyBuffer,
       signatureHeader,
       secret: config.webhookSecret,
+      requireSecret: true,
     });
     if (!isValidSig) {
       throw new BunnyStreamError("INVALID_WEBHOOK_SIGNATURE", "Chữ ký webhook không hợp lệ", { status: 401 });

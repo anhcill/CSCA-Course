@@ -60,18 +60,21 @@ export async function needsPretest(db, ctx, userId, profileId) {
   return result.rows.length > 0;
 }
 
-// A single batch per curriculum. Reused sessions use the source ID, progress stays profile-specific.
+// A single batch per curriculum. Reused sessions use the source ID for shared
+// materials/surveys/gates while read confirmations stay isolated per slice/unit ID.
 export async function withActivities(db, units, userId, profileId) {
   if (!units.length) return units;
-  const column = unitColumn(units[0].type || units[0].unitType);
-  const ids = units.map(u => u.sourceClassSessionId || u.id);
+  const unitType = units[0].type || units[0].unitType;
+  const column = unitColumn(unitType);
+  const sourceIds = units.map(u => u.sourceClassSessionId || u.id);
+  const readUnitIds = units.map(u => u.id);
   const { rows } = await db.query(`
-    SELECT t.id, s.id AS survey_id, r.rating,
-      ${materialSql(units[0].type || units[0].unitType, "t")} AS has_material,
+    SELECT t.ord, t.id, s.id AS survey_id, r.rating,
+      ${materialSql(unitType, "t")} AS has_material,
       EXISTS(SELECT 1 FROM record_read_confirmations c WHERE c.profile_id=$3 AND c.user_id=$2
-        AND c.unit_id=t.id AND c.unit_type=$4) AS confirmed,
+        AND c.unit_id=t.read_unit_id AND c.unit_type=$4) AS confirmed,
       a.assignment_count, a.pending_count, gates.items AS gates
-    FROM unnest($1::bigint[]) AS t(id)
+    FROM unnest($1::bigint[], $5::bigint[]) WITH ORDINALITY AS t(id, read_unit_id, ord)
     LEFT JOIN record_unit_surveys s ON s.${column}=t.id AND s.enabled
     LEFT JOIN record_survey_responses r ON r.survey_id=s.id AND r.user_id=$2 AND r.profile_id=$3
     LEFT JOIN LATERAL (
@@ -84,9 +87,10 @@ export async function withActivities(db, units, userId, profileId) {
       SELECT jsonb_agg(jsonb_build_object('id',q.id::text,'title',q.title,'mode',q.video_gate,
         'passingScore',COALESCE(q.passing_score,60)) ORDER BY q.id) AS items
       FROM quizzes q WHERE q.${column}=t.id AND ${pendingGateSql}
-    ) gates ON true`, [ids, userId, profileId, units[0].type || units[0].unitType]);
-  const byId = new Map(rows.map(row => [String(row.id), row]));
-  return units.map((unit,i) => activityState(unit, byId.get(String(ids[i]))));
+    ) gates ON true
+    ORDER BY t.ord ASC`, [sourceIds, userId, profileId, unitType, readUnitIds]);
+  const byOrd = new Map(rows.map(row => [Number(row.ord), row]));
+  return units.map((unit, i) => activityState(unit, byOrd.get(i + 1) || rows[i] || {}));
 }
 
 export async function surveyDetail(db, unit, userId, profileId) {
