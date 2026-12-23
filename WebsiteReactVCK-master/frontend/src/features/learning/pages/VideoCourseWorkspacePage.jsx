@@ -25,6 +25,7 @@ import BunnyStreamPlayer from "../components/BunnyStreamPlayer";
 import { formatTimeMMSS } from "../utils/videoTime";
 import DocumentPreviewModal from "../components/DocumentPreviewModal";
 import VideoWorkspaceHeader from "../components/videoWorkspace/VideoWorkspaceHeader";
+import MolyPracticeBanner from "../components/videoWorkspace/MolyPracticeBanner";
 import UnitControlBar from "../components/videoWorkspace/UnitControlBar";
 import VideoWorkspaceTabs from "../components/videoWorkspace/VideoWorkspaceTabs";
 import CurriculumSidebar, {
@@ -713,6 +714,8 @@ export default function VideoCourseWorkspacePage() {
 
       {/* 2. MAIN WORKSPACE LAYOUT */}
       <div className="mx-auto max-w-7xl px-4 py-5 sm:px-6 sm:py-6">
+        <MolyPracticeBanner />
+
         <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12 lg:gap-6">
           {/* LEFT 8/12: Video Player, Compact Control Bar & 6-Tab Content Card */}
           <main
