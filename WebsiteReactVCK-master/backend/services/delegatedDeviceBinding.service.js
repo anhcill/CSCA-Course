@@ -9,7 +9,7 @@ import {
 } from "./courseCatalogSync.service.js";
 import {
   DEVICE_LIMIT_LOCK_THRESHOLD,
-  TRUSTED_DEVICE_LIMIT,
+  RECORD_VIDEO_DEVICE_LIMIT,
   describeDevice,
   listTrustedDevicesForUser,
 } from "./trustedDevice.service.js";
@@ -409,7 +409,7 @@ export const bindMolyDeviceToTrustedSlot = async ({
   deviceName = null,
   userAgent = "",
   ipAddress = null,
-  deviceLimit = TRUSTED_DEVICE_LIMIT,
+  deviceLimit = RECORD_VIDEO_DEVICE_LIMIT,
   enforce = true,
   correlationId = null,
   metadata = {},
@@ -426,7 +426,7 @@ export const bindMolyDeviceToTrustedSlot = async ({
   const parsedLimit = Number(deviceLimit);
   const effectiveLimit = Number.isSafeInteger(parsedLimit) && parsedLimit > 0
     ? parsedLimit
-    : TRUSTED_DEVICE_LIMIT;
+    : RECORD_VIDEO_DEVICE_LIMIT;
   const cleanUa = typeof userAgent === "string" ? userAgent.slice(0, 1000) : "";
   const resolvedName = (typeof deviceName === "string" && deviceName.trim())
     ? deviceName.trim().slice(0, 160)
@@ -619,12 +619,14 @@ export const bindMolyDeviceToTrustedSlot = async ({
       );
     }
 
-    // Need a new slot in trusted_login_devices. Count all active trusted devices across both apps.
+    // Need a new Record video slot in trusted_login_devices. Count active Record slots across both apps.
     const shouldEnforce = Boolean(enforce && isRestrictedLearner);
     const usedRes = await tx.query(
       `SELECT COUNT(*)::int AS count
        FROM trusted_login_devices
-       WHERE user_id = $1 AND revoked_at IS NULL`,
+       WHERE user_id = $1
+         AND revoked_at IS NULL
+         AND record_access_granted_at IS NOT NULL`,
       [userId],
     );
     const usedSlots = Number(usedRes.rows[0]?.count || 0);

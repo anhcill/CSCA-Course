@@ -40,7 +40,7 @@ const isMobileDevice = (device) =>
   /iphone|ipad|android|mobile/i.test(`${device?.deviceName || ""} ${device?.userAgent || ""}`);
 
 const LOCK_REASON_LABELS = {
-  DEVICE_LIMIT_ABUSE: "Cố đăng nhập thiết bị thứ tư quá 3 lần",
+  DEVICE_LIMIT_ABUSE: "Cố đăng nhập vượt giới hạn thiết bị quá 3 lần",
   ADMIN_LOCK: "Quản trị viên khóa thủ công",
 };
 
@@ -86,6 +86,8 @@ export default function AdminUser() {
   const [detailDevices, setDetailDevices] = useState({
     limit: null,
     used: 0,
+    recordLimit: null,
+    recordUsed: 0,
     devices: [],
     security: null,
   });
@@ -122,7 +124,7 @@ export default function AdminUser() {
       setDetailDevicesLoading(true);
       setDetailDevicesError("");
       const response = await fetchAdminTrustedDevices(userId);
-      setDetailDevices(response?.data || { limit: null, used: 0, devices: [], security: null });
+      setDetailDevices(response?.data || { limit: null, used: 0, recordLimit: null, recordUsed: 0, devices: [], security: null });
     } catch (error) {
       setDetailDevicesError(error?.message || "Không thể tải thiết bị tin cậy.");
     } finally {
@@ -297,7 +299,7 @@ export default function AdminUser() {
         message: willLock
           ? `Tài khoản "${user.username}" sẽ bị đăng xuất ngay lập tức và không thể truy cập hệ thống.`
           : user.lockedReason === "DEVICE_LIMIT_ABUSE"
-            ? `Mở khóa tài khoản "${user.username}" và đặt lại số lần vi phạm. Hai vị trí thiết bị vẫn được giữ nguyên; hãy xóa thiết bị cũ nếu người dùng cần đăng nhập máy mới.`
+            ? `Mở khóa tài khoản "${user.username}" và đặt lại số lần vi phạm. Các thiết bị hiện tại vẫn được giữ nguyên; hãy xóa thiết bị cũ nếu người dùng cần đăng nhập máy mới.`
             : `Khôi phục quyền truy cập hệ thống cho tài khoản "${user.username}".`,
         confirmLabel: willLock ? "Khóa tài khoản" : "Mở khóa ngay",
         confirmVariant: willLock ? "danger" : "primary",
@@ -1004,7 +1006,7 @@ export default function AdminUser() {
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">
                     {detailDevices.limit === null
                       ? `${detailDevices.used} thiết bị · giảng viên và quản trị không bị giới hạn`
-                      : `${detailDevices.used}/${detailDevices.limit} vị trí đã dùng · chỉ quản trị viên được phép xóa`}
+                      : `${detailDevices.used}/${detailDevices.limit} thiết bị LMS · ${detailDevices.recordUsed ?? detailDevices.devices.filter((d) => d.isRecordDevice).length}/${detailDevices.recordLimit ?? 2} slot Video · chỉ quản trị viên được phép xóa`}
                   </p>
                 </div>
                 <button
@@ -1079,11 +1081,18 @@ export default function AdminUser() {
                             <p className="truncate text-xs font-black text-slate-900 dark:text-white">
                               {device.deviceName}
                             </p>
-                            {device.isCurrent && (
-                              <span className="inline-flex rounded-full bg-emerald-100 px-2 py-0.5 text-[9px] font-black uppercase text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
-                                Thiết bị hiện tại
-                              </span>
-                            )}
+                            <div className="flex flex-wrap items-center gap-1">
+                              {device.isCurrent && (
+                                <span className="inline-flex rounded-full bg-emerald-100 px-2 py-0.5 text-[9px] font-black uppercase text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
+                                  Thiết bị hiện tại
+                                </span>
+                              )}
+                              {device.isRecordDevice && (
+                                <span className="inline-flex rounded-full bg-indigo-100 px-2 py-0.5 text-[9px] font-black uppercase text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
+                                  Slot Video
+                                </span>
+                              )}
+                            </div>
                             <p className="flex items-center gap-1 text-[10px] text-slate-500 dark:text-slate-400">
                               <FiWifi className="shrink-0" /> IP gần nhất:{" "}
                               {device.lastIp || "Không xác định"}

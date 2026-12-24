@@ -77,7 +77,7 @@ export default function StudentSettingsPage() {
   const [passwordModalOpen, setPasswordModalOpen] = useState(false);
   const [devicesModalOpen, setDevicesModalOpen] = useState(false);
   const [addWallpaperModalOpen, setAddWallpaperModalOpen] = useState(false);
-  const [trustedDevices, setTrustedDevices] = useState({ limit: 2, used: 0, devices: [] });
+  const [trustedDevices, setTrustedDevices] = useState({ limit: 4, used: 0, recordLimit: 2, recordUsed: 0, devices: [] });
   const [devicesLoading, setDevicesLoading] = useState(false);
   const [devicesError, setDevicesError] = useState("");
 
@@ -125,7 +125,7 @@ export default function StudentSettingsPage() {
       setDevicesLoading(true);
       setDevicesError("");
       const response = await fetchMyTrustedDevices();
-      setTrustedDevices(response?.data || { limit: 2, used: 0, devices: [] });
+      setTrustedDevices(response?.data || { limit: 4, used: 0, recordLimit: 2, recordUsed: 0, devices: [] });
     } catch (error) {
       setDevicesError(error?.message || "Không thể tải danh sách thiết bị");
     } finally {
@@ -566,10 +566,13 @@ export default function StudentSettingsPage() {
                   <Laptop className="h-5 w-5" />
                 </div>
                 <div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <h2 className="text-base font-bold text-[#102f63] dark:text-white">Thiết bị đăng nhập</h2>
                     <span className="rounded-full bg-indigo-50 text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 px-2.5 py-0.5 text-[11px] font-black">
-                      {trustedDevices.devices?.length || 0}/{trustedDevices.limit || 2} máy
+                      {trustedDevices.devices?.length || 0}/{trustedDevices.limit || 4} máy LMS
+                    </span>
+                    <span className="rounded-full bg-blue-50 text-blue-700 dark:bg-blue-950/70 dark:text-blue-300 border border-blue-200 dark:border-blue-800 px-2.5 py-0.5 text-[11px] font-black">
+                      {trustedDevices.recordUsed ?? trustedDevices.devices?.filter((d) => d.isRecordDevice).length ?? 0}/{trustedDevices.recordLimit || 2} máy Video
                     </span>
                   </div>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -649,6 +652,11 @@ export default function StudentSettingsPage() {
                                   Máy hiện tại
                                 </span>
                               )}
+                              {device.isRecordDevice && (
+                                <span className="rounded-full bg-indigo-100 text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300 px-2 py-0.5 text-[10px] font-black">
+                                  Slot Video
+                                </span>
+                              )}
                             </div>
                             <span className="text-[10px] font-mono font-bold text-slate-400 bg-slate-200/70 dark:bg-slate-800 px-2 py-0.5 rounded-md">
                               Máy {idx + 1}
@@ -682,7 +690,7 @@ export default function StudentSettingsPage() {
               <div className="space-y-1">
                 <p className="font-bold">Chính sách bảo mật giới hạn thiết bị:</p>
                 <p className="leading-relaxed">
-                  Tài khoản học viên được sử dụng tối đa <strong>{trustedDevices.limit || 2} thiết bị</strong> (máy tính hoặc điện thoại) để bảo mật tài khoản.
+                  Tài khoản học viên được đăng nhập tối đa <strong>{trustedDevices.limit || 4} thiết bị</strong> (máy tính hoặc điện thoại) và xem khóa học Video/Record trên tối đa <strong>{trustedDevices.recordLimit || 2} thiết bị</strong>.
                   Học viên không thể tự xóa thiết bị; khi bạn đổi máy mới, vui lòng nhắn <strong>Admin qua Zalo 0812352005</strong> để được hỗ trợ gỡ thiết bị cũ.
                 </p>
               </div>
@@ -1264,7 +1272,7 @@ export default function StudentSettingsPage() {
                 <div>
                   <h3 className="text-base font-bold text-[#102f63] dark:text-white">Thiết bị tài khoản</h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    {trustedDevices.used}/{trustedDevices.limit} thiết bị đang dùng slot xem Record
+                    {trustedDevices.devices?.length || 0}/{trustedDevices.limit || 4} thiết bị đăng nhập · {trustedDevices.recordUsed ?? trustedDevices.devices?.filter((d) => d.isRecordDevice).length ?? 0}/{trustedDevices.recordLimit || 2} slot xem Record
                   </p>
                 </div>
               </div>
@@ -1355,8 +1363,8 @@ export default function StudentSettingsPage() {
               <div className="flex gap-2.5">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
                 <p className="text-[11px] leading-relaxed text-amber-800 dark:text-amber-300">
-                  Giới hạn 2 thiết bị chỉ áp dụng khi xem khóa Record, không giới hạn số thiết bị đăng nhập thông thường.
-                  Học viên không thể tự giải phóng slot Record; vui lòng liên hệ quản trị viên khi cần đổi thiết bị.
+                  Tài khoản học viên được đăng nhập LMS tối đa {trustedDevices.limit || 4} thiết bị và xem khóa học Video/Record trên tối đa {trustedDevices.recordLimit || 2} thiết bị.
+                  Học viên không thể tự giải phóng thiết bị; vui lòng liên hệ quản trị viên khi cần đổi thiết bị.
                 </p>
               </div>
             </div>

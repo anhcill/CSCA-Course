@@ -22,6 +22,7 @@ import {
   TRUSTED_DEVICE_LIMIT,
   TrustedDeviceAuthError,
   establishLoginSession,
+  getRecordDeviceLimitForRole,
   getTrustedDeviceLimitForRole,
   getRequestLoginContext,
   listTrustedDevicesForUser,
@@ -489,11 +490,14 @@ export const logout = async (req, res) => {
 export const getTrustedDevices = async (req, res) => {
   try {
     const devices = await listTrustedDevicesForUser(req.user.id, req.authSession?.trustedDeviceId);
+    const recordUsed = devices.filter((device) => device.isRecordDevice).length;
     return res.status(200).json({
       success: true,
       data: {
         limit: getTrustedDeviceLimitForRole(req.user.role),
-        used: devices.filter((device) => device.isRecordDevice).length,
+        used: devices.length,
+        recordLimit: getRecordDeviceLimitForRole(req.user.role),
+        recordUsed,
         devices,
         removalPolicy: "ADMIN_ONLY",
       },

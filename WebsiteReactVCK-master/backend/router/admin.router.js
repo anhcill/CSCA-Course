@@ -29,7 +29,11 @@ import {
   resetWelcomeScreenConfig,
   resetUserWelcomeSeen,
 } from "../services/welcomeScreen.service.js";
-import { getTrustedDeviceLimitForRole, listTrustedDevicesForUser } from "../services/trustedDevice.service.js";
+import {
+  getRecordDeviceLimitForRole,
+  getTrustedDeviceLimitForRole,
+  listTrustedDevicesForUser,
+} from "../services/trustedDevice.service.js";
 import { recordCourseCatalogMutation } from "../services/courseCatalogSync.service.js";
 import {
   resolveBeforeDeleteUnitSnapshot,
@@ -1766,11 +1770,14 @@ const getTrustedDevicesHandler = async (req, res) => {
     if (!user) return sendError(res, 404, "Không tìm thấy người dùng", "NOT_FOUND");
     const currentDeviceId = userId === Number(req.user.id) ? req.authSession?.trustedDeviceId : null;
     const devices = await listTrustedDevicesForUser(userId, currentDeviceId);
+    const recordUsed = devices.filter((device) => device.isRecordDevice).length;
     return res.json({
       success: true,
       data: {
         limit: getTrustedDeviceLimitForRole(user.role),
-        used: devices.filter((device) => device.isRecordDevice).length,
+        used: devices.length,
+        recordLimit: getRecordDeviceLimitForRole(user.role),
+        recordUsed,
         devices,
         security: {
           isLocked: Boolean(user.is_locked),

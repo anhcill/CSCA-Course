@@ -83,7 +83,7 @@ export default function TeacherSettingsPage() {
   const [addWallpaperModalOpen, setAddWallpaperModalOpen] = useState(false);
 
   // Security & Trusted devices state
-  const [trustedDevices, setTrustedDevices] = useState({ limit: 2, used: 0, devices: [] });
+  const [trustedDevices, setTrustedDevices] = useState({ limit: null, used: 0, recordLimit: null, recordUsed: 0, devices: [] });
   const [devicesLoading, setDevicesLoading] = useState(false);
   const [devicesError, setDevicesError] = useState("");
 
@@ -178,7 +178,7 @@ export default function TeacherSettingsPage() {
       setDevicesLoading(true);
       setDevicesError("");
       const response = await fetchMyTrustedDevices();
-      setTrustedDevices(response?.data || { limit: 2, used: 0, devices: [] });
+      setTrustedDevices(response?.data || { limit: null, used: 0, recordLimit: null, recordUsed: 0, devices: [] });
     } catch (error) {
       setDevicesError(error?.message || "Không thể tải danh sách thiết bị");
     } finally {
@@ -756,7 +756,9 @@ export default function TeacherSettingsPage() {
                   <div className="flex items-center gap-2">
                     <h2 className="text-base font-bold text-[#102f63] dark:text-white">Thiết bị đăng nhập</h2>
                     <span className="rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 px-2.5 py-0.5 text-[11px] font-black dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-300">
-                      {trustedDevices.devices?.length || 0}/{trustedDevices.limit || 2} máy
+                      {trustedDevices.limit === null
+                        ? `${trustedDevices.devices?.length || 0} máy · Không giới hạn`
+                        : `${trustedDevices.devices?.length || 0}/${trustedDevices.limit} máy`}
                     </span>
                   </div>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -867,8 +869,11 @@ export default function TeacherSettingsPage() {
               <div className="space-y-1">
                 <p className="font-bold">Chính sách bảo mật giới hạn thiết bị:</p>
                 <p className="leading-relaxed">
-                  Tài khoản được sử dụng tối đa <strong>{trustedDevices.limit || 2} thiết bị</strong> đăng nhập đồng thời.
-                  Khi cần đổi máy mới, vui lòng liên hệ <strong>Admin qua Zalo 0812352005</strong> để được hỗ trợ gỡ thiết bị cũ.
+                  {trustedDevices.limit === null ? (
+                    <>Tài khoản giảng viên không bị giới hạn số thiết bị đăng nhập. Khi cần hỗ trợ thu hồi phiên đăng nhập từ máy cũ, vui lòng liên hệ <strong>Admin qua Zalo 0812352005</strong>.</>
+                  ) : (
+                    <>Tài khoản được sử dụng tối đa <strong>{trustedDevices.limit} thiết bị</strong> đăng nhập đồng thời. Khi cần đổi máy mới, vui lòng liên hệ <strong>Admin qua Zalo 0812352005</strong> để được hỗ trợ gỡ thiết bị cũ.</>
+                  )}
                 </p>
               </div>
             </div>
@@ -1451,7 +1456,9 @@ export default function TeacherSettingsPage() {
                 <div>
                   <h3 className="text-base font-bold text-[#102f63] dark:text-white">Thiết bị đăng nhập</h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Giới hạn {trustedDevices.limit} thiết bị đăng nhập đồng thời
+                    {trustedDevices.limit === null
+                      ? "Tài khoản giảng viên không bị giới hạn thiết bị đăng nhập"
+                      : `Giới hạn ${trustedDevices.limit} thiết bị đăng nhập đồng thời`}
                   </p>
                 </div>
               </div>

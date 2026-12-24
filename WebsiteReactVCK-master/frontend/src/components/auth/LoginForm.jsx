@@ -118,7 +118,7 @@ const LoginForm = ({ onSwitchMode, onClose, initialIdentifier = "", returnTo = n
         setDeviceLimitData({
           errorCode: error.errorCode,
           message: error.message,
-          deviceLimit: error.details?.deviceLimit || 2,
+          deviceLimit: error.details?.deviceLimit || 4,
           attemptsRemaining: error.details?.attemptsRemaining,
           devices: error.details?.devices || [],
         });
@@ -155,7 +155,7 @@ const LoginForm = ({ onSwitchMode, onClose, initialIdentifier = "", returnTo = n
           <h2 className="text-xl font-black text-slate-900 dark:text-white">
             {deviceLimitData.errorCode === "ACCOUNT_LOCKED_DEVICE_LIMIT"
               ? "Tài khoản bị khóa do vượt quá thiết bị"
-              : `Đã đạt giới hạn ${deviceLimitData.deviceLimit || 2} thiết bị`}
+              : `Đã đạt giới hạn ${deviceLimitData.deviceLimit || 4} thiết bị`}
           </h2>
           <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
             {deviceLimitData.message}
@@ -167,7 +167,7 @@ const LoginForm = ({ onSwitchMode, onClose, initialIdentifier = "", returnTo = n
           <div className="flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-200 border-b border-slate-200/80 dark:border-slate-700 pb-1.5">
             <span className="flex items-center gap-1.5">
               <Laptop className="h-4 w-4 text-amber-500" />
-              Thiết bị đang đăng nhập ({deviceLimitData.devices?.length || 0}/{deviceLimitData.deviceLimit || 2}):
+              Thiết bị đang đăng nhập ({deviceLimitData.devices?.length || 0}/{deviceLimitData.deviceLimit || 4}):
             </span>
           </div>
 

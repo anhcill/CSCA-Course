@@ -43,7 +43,7 @@ export default function TrustedDevicesModal({
                 Thiết bị tin cậy
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Giới hạn tối đa 2 thiết bị / trình duyệt
+                Giới hạn tối đa 2 thiết bị / trình duyệt xem khóa học Video
               </p>
             </div>
           </div>
@@ -114,8 +114,14 @@ export default function TrustedDevicesModal({
                     </div>
                   </div>
 
-                  <span className="shrink-0 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300">
-                    Đã xác thực
+                  <span
+                    className={`shrink-0 rounded-lg border px-2 py-1 text-[11px] font-semibold ${
+                      dev.isRecordDevice
+                        ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300"
+                        : "border-slate-200 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                    }`}
+                  >
+                    {dev.isRecordDevice ? "Slot Video" : "Đăng nhập LMS"}
                   </span>
                 </div>
               );

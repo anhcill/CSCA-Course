@@ -93,10 +93,10 @@ const setup = async (role = "user") => {
     expiresAt: new Date(Date.now() + 60_000),
     clientFactory,
   });
-  const authorize = (session, deviceLimit = 2) => authorizeRecordDevice({
+  const authorize = (session, deviceLimit) => authorizeRecordDevice({
     userId,
     trustedDeviceId: session.trustedDeviceId,
-    deviceLimit,
+    ...(deviceLimit !== undefined ? { deviceLimit } : {}),
     clientFactory,
   });
   return { db, userId, login, authorize };
@@ -110,12 +110,13 @@ test("does not apply the learner device limit to teachers or admins", async () =
       await login("b".repeat(43));
       await login("c".repeat(43));
       await login("d".repeat(43));
+      await login("e".repeat(43));
 
       const devices = await db.query(
         "SELECT COUNT(*)::int AS count FROM trusted_login_devices WHERE user_id = $1 AND revoked_at IS NULL",
         [userId],
       );
-      assert.equal(devices.rows[0].count, 4);
+      assert.equal(devices.rows[0].count, 5);
 
       const user = await db.query(
         "SELECT is_locked, device_limit_attempts FROM users WHERE id = $1",
@@ -129,37 +130,51 @@ test("does not apply the learner device limit to teachers or admins", async () =
   }
 });
 
-test("ordinary login is limited to two devices and returns existing devices on rejection", async () => {
+test("ordinary login allows four devices while Record video stays limited to two devices", async () => {
   const { db, userId, login, authorize } = await setup();
   try {
     const first = await login("a".repeat(43));
     const second = await login("b".repeat(43));
+    const third = await login("c".repeat(43));
+    const fourth = await login("d".repeat(43));
     await authorize(first);
     await authorize(second);
 
     await assert.rejects(
-      () => login("c".repeat(43)),
+      () => authorize(third),
       (error) => {
         assert.ok(error instanceof TrustedDeviceAuthError);
         assert.equal(error.errorCode, "DEVICE_LIMIT_REACHED");
         assert.equal(error.details.usedSlots, 2);
         assert.equal(error.details.deviceLimit, 2);
-        assert.equal(error.details.devices.length, 2);
         return true;
       },
     );
 
+    await assert.rejects(
+      () => login("e".repeat(43)),
+      (error) => {
+        assert.ok(error instanceof TrustedDeviceAuthError);
+        assert.equal(error.errorCode, "DEVICE_LIMIT_REACHED");
+        assert.equal(error.details.usedSlots, 4);
+        assert.equal(error.details.deviceLimit, 4);
+        assert.equal(error.details.devices.length, 4);
+        return true;
+      },
+    );
+
+    assert.ok(fourth.trustedDeviceId);
     const count = await db.query(
       "SELECT COUNT(*)::int AS count FROM trusted_login_devices WHERE user_id = $1 AND revoked_at IS NULL",
       [userId],
     );
-    assert.equal(count.rows[0].count, 2, "Third device is rejected from signing in");
+    assert.equal(count.rows[0].count, 4, "Fifth device is rejected from signing in");
     const recordCount = await db.query(
       `SELECT COUNT(*)::int AS count FROM trusted_login_devices
        WHERE user_id = $1 AND revoked_at IS NULL AND record_access_granted_at IS NOT NULL`,
       [userId],
     );
-    assert.equal(recordCount.rows[0].count, 2);
+    assert.equal(recordCount.rows[0].count, 2, "Only two devices are granted Record video slots");
   } finally {
     await db.close();
   }
@@ -182,16 +197,18 @@ test("recognizes the same trusted device after its previous JWT session expires"
   }
 });
 
-test("rejects subsequent third devices on login and records attempts", async () => {
+test("rejects subsequent fifth devices on login and records attempts", async () => {
   const { db, userId, login, authorize } = await setup();
   try {
     const first = await login("a".repeat(43));
     const second = await login("b".repeat(43));
+    await login("c".repeat(43));
+    await login("d".repeat(43));
     await authorize(first);
     await authorize(second);
-    await assert.rejects(() => login("c".repeat(43)), { errorCode: "DEVICE_LIMIT_REACHED" });
-    await assert.rejects(() => login("c".repeat(43)), { errorCode: "DEVICE_LIMIT_REACHED" });
-    await assert.rejects(() => login("c".repeat(43)), { errorCode: "DEVICE_LIMIT_REACHED" });
+    await assert.rejects(() => login("e".repeat(43)), { errorCode: "DEVICE_LIMIT_REACHED" });
+    await assert.rejects(() => login("e".repeat(43)), { errorCode: "DEVICE_LIMIT_REACHED" });
+    await assert.rejects(() => login("e".repeat(43)), { errorCode: "DEVICE_LIMIT_REACHED" });
 
     const user = await db.query(
       "SELECT is_locked, locked_reason, device_limit_attempts FROM users WHERE id = $1",

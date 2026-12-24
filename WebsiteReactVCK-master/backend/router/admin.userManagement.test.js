@@ -80,7 +80,7 @@ test("hardened admin user flow provisions learners and enforces role device poli
      VALUES ($1,'Teacher-owned chapter',$2) RETURNING id`,
     [liveClass.id, teacher.id],
   )).rows[0];
-  for (let index = 1; index <= 3; index += 1) {
+  for (let index = 1; index <= 5; index += 1) {
     const device = (await db.query(
       `INSERT INTO trusted_login_devices(user_id,device_token_hash,device_name,last_seen_at)
        VALUES ($1,$2,$3,NOW() - ($4 * INTERVAL '1 minute')) RETURNING id`,
@@ -106,7 +106,7 @@ test("hardened admin user flow provisions learners and enforces role device poli
   assert.equal(Number((await db.query(
     "SELECT COUNT(*) AS count FROM trusted_login_devices WHERE user_id=$1 AND revoked_at IS NULL",
     [teacher.id],
-  )).rows[0].count), 2);
+  )).rows[0].count), 4);
   assert.equal(Number((await db.query(
     "SELECT COUNT(*) AS count FROM user_sessions WHERE user_id=$1 AND revoked_at IS NULL",
     [teacher.id],

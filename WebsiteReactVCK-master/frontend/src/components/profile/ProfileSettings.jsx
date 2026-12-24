@@ -64,7 +64,7 @@ const ProfileSettings = ({ authUser }) => {
   const [study, setStudy] = useState(() => studyDefaults(authUser?.studentProfile));
 
   const [trustedDevices, setTrustedDevices] = useState([]);
-  const [deviceMeta, setDeviceMeta] = useState({ limit: 2, used: 0 });
+  const [deviceMeta, setDeviceMeta] = useState({ limit: 4, used: 0, recordLimit: 2, recordUsed: 0 });
   const [devicesLoading, setDevicesLoading] = useState(true);
   const [devicesError, setDevicesError] = useState('');
 
@@ -78,10 +78,14 @@ const ProfileSettings = ({ authUser }) => {
       const response = await fetchMyTrustedDevices();
       const payload = response?.data || response || {};
       const devices = Array.isArray(payload.devices) ? payload.devices : [];
-      const limit = Number(payload.limit) || 2;
+      const limit = payload.limit === null ? null : Number(payload.limit) || 4;
       const used = typeof payload.used === 'number' ? payload.used : devices.length;
+      const recordLimit = payload.recordLimit === null ? null : Number(payload.recordLimit) || 2;
+      const recordUsed = typeof payload.recordUsed === 'number'
+        ? payload.recordUsed
+        : devices.filter((device) => device.isRecordDevice).length;
       setTrustedDevices(devices);
-      setDeviceMeta({ limit, used });
+      setDeviceMeta({ limit, used, recordLimit, recordUsed });
     } catch (error) {
       setDevicesError(error?.message || 'Không thể tải danh sách thiết bị tin cậy.');
     } finally {
@@ -142,14 +146,21 @@ const ProfileSettings = ({ authUser }) => {
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-lg font-bold text-slate-900 dark:text-white">
-                  Thiết bị tin cậy (Khóa học Video)
+                  Thiết bị tin cậy
                 </h2>
                 <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-bold text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">
-                  {Math.min(trustedDevices.length, deviceMeta.limit)}/{deviceMeta.limit} thiết bị
+                  {deviceMeta.limit === null
+                    ? `${trustedDevices.length} thiết bị (Không giới hạn)`
+                    : `${trustedDevices.length}/${deviceMeta.limit} thiết bị LMS`}
                 </span>
+                {deviceMeta.recordLimit !== null && (
+                  <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-bold text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300">
+                    {deviceMeta.recordUsed}/{deviceMeta.recordLimit} thiết bị Video
+                  </span>
+                )}
               </div>
               <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 sm:text-sm">
-                Quản lý các thiết bị đã đăng nhập và được cấp quyền truy cập bài giảng Video.
+                Quản lý các thiết bị đã đăng nhập LMS và các thiết bị được cấp quyền xem bài giảng Video.
               </p>
             </div>
           </div>
@@ -185,7 +196,7 @@ const ProfileSettings = ({ authUser }) => {
             </div>
           ) : (
             <div className="grid gap-3 sm:grid-cols-2">
-              {trustedDevices.slice(0, Math.max(2, deviceMeta.limit)).map((device) => {
+              {trustedDevices.map((device) => {
                 const mobile = isMobileDevice(device);
                 const DeviceIcon = mobile ? Smartphone : Laptop;
                 return (
@@ -216,6 +227,11 @@ const ProfileSettings = ({ authUser }) => {
                             <CheckCircle2 className="h-3 w-3" /> Thiết bị hiện tại
                           </span>
                         )}
+                        {device.isRecordDevice && (
+                          <span className="inline-flex items-center rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700 ring-1 ring-indigo-200 dark:bg-indigo-500/15 dark:text-indigo-300 dark:ring-indigo-500/30">
+                            Slot Video
+                          </span>
+                        )}
                       </div>
                       <div className="mt-1.5 space-y-0.5 text-xs text-slate-500 dark:text-slate-400">
                         <p>
@@ -240,9 +256,9 @@ const ProfileSettings = ({ authUser }) => {
 
           <p className="mt-4 rounded-xl border border-slate-200/80 bg-slate-50 px-4 py-3 text-xs leading-relaxed text-slate-600 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-300">
             <strong className="font-semibold text-slate-800 dark:text-slate-100">
-              Chính sách bảo mật {deviceMeta.limit} thiết bị:
+              Chính sách bảo mật thiết bị:
             </strong>{' '}
-            Mỗi tài khoản học viên được phép sử dụng tối đa {deviceMeta.limit} thiết bị tin cậy để bảo vệ bản quyền khóa học Video. Nếu bạn thay đổi máy tính hoặc điện thoại mới và đạt giới hạn, vui lòng liên hệ Quản trị viên để được hỗ trợ đặt lại danh sách thiết bị.
+            Mỗi tài khoản học viên được phép đăng nhập LMS trên tối đa {deviceMeta.limit || 4} thiết bị và xem khóa học Video/Record trên tối đa {deviceMeta.recordLimit || 2} thiết bị tin cậy để bảo vệ bản quyền khóa học. Nếu bạn thay đổi máy tính hoặc điện thoại mới và đạt giới hạn, vui lòng liên hệ Quản trị viên để được hỗ trợ đặt lại danh sách thiết bị.
           </p>
         </div>
       </section>

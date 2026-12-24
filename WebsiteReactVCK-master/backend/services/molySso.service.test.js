@@ -920,7 +920,7 @@ test("Revoked user/identity/entitlement are blocked and Course 2-device limit + 
   assert.equal(revRes.status, 403);
   assert.equal((await revRes.json()).errorCode, "SSO_IDENTITY_REVOKED");
 
-  // Course 2-device limit across SSO logins
+  // Course 4-device limit across SSO logins
   const devUser = (await ctx.db.query(
     `INSERT INTO users (username, email, password_hash, role, email_verified, is_locked)
      VALUES ('dev_u', 'devices@example.com', NULL, 'user', true, false) RETURNING *`,
@@ -947,8 +947,8 @@ test("Revoked user/identity/entitlement are blocked and Course 2-device limit + 
     },
   }));
 
-  // Device 1 & Device 2 succeed
-  for (const ua of ["Device-Alpha", "Device-Beta"]) {
+  // Devices 1..4 succeed
+  for (const ua of ["Device-Alpha", "Device-Beta", "Device-Gamma", "Device-Delta"]) {
     seq += 1;
     const devAgent = createCourseFetchAgent(ctx.courseBaseUrl);
     const devTx = await devAgent.startSso({ targetPath: "/courses" });
@@ -960,7 +960,7 @@ test("Revoked user/identity/entitlement are blocked and Course 2-device limit + 
     assert.equal(okRes.status, 200);
   }
 
-  // Device 3 rejected with 403 DEVICE_LIMIT_REACHED and details.devices listed; attempts incremented to 3 without auto-lock
+  // Device 5 rejected with 403 DEVICE_LIMIT_REACHED and details.devices listed; attempts incremented to 3 without auto-lock
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     seq += 1;
     const rogueAgent = createCourseFetchAgent(ctx.courseBaseUrl);
@@ -972,7 +972,7 @@ test("Revoked user/identity/entitlement are blocked and Course 2-device limit + 
     });
     assert.equal(blockedRes.status, 403);
     const blockedJson = await blockedRes.json();
-    assert.ok(blockedJson.details?.devices?.length === 2);
+    assert.ok(blockedJson.details?.devices?.length === 4);
     assert.equal(blockedJson.errorCode, "DEVICE_LIMIT_REACHED");
   }
 

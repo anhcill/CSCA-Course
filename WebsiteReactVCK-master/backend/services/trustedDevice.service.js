@@ -5,11 +5,16 @@ import { recordAuditEvent } from "./audit.service.js";
 import { hasActiveExternalLmsAccess } from "./externalEntitlementAccess.service.js";
 
 export const TRUSTED_DEVICE_COOKIE = "csca_trusted_device";
-export const TRUSTED_DEVICE_LIMIT = 2;
+export const TRUSTED_DEVICE_LIMIT = 4;
+export const RECORD_VIDEO_DEVICE_LIMIT = 2;
 export const DEVICE_LIMIT_LOCK_THRESHOLD = 3;
 
 export const getTrustedDeviceLimitForRole = (role) => (
   role === "user" ? TRUSTED_DEVICE_LIMIT : null
+);
+
+export const getRecordDeviceLimitForRole = (role) => (
+  role === "user" ? RECORD_VIDEO_DEVICE_LIMIT : null
 );
 
 const TRUSTED_DEVICE_COOKIE_TTL_MS = 400 * 24 * 60 * 60 * 1000;
@@ -267,7 +272,7 @@ export const establishLoginSession = async ({
 export const authorizeRecordDevice = async ({
   userId,
   trustedDeviceId,
-  deviceLimit = TRUSTED_DEVICE_LIMIT,
+  deviceLimit = RECORD_VIDEO_DEVICE_LIMIT,
   enforce = true,
   clientFactory = getClient,
 }) => {
@@ -276,7 +281,7 @@ export const authorizeRecordDevice = async ({
   const parsedLimit = Number(deviceLimit);
   const effectiveLimit = Number.isSafeInteger(parsedLimit) && parsedLimit > 0
     ? parsedLimit
-    : TRUSTED_DEVICE_LIMIT;
+    : RECORD_VIDEO_DEVICE_LIMIT;
   if (!userId || !trustedDeviceId) {
     throw new TrustedDeviceAuthError(
       "TRUSTED_DEVICE_REQUIRED",
