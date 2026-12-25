@@ -49,8 +49,7 @@ const TEACHER_NAV = [
     permission: 'lms.quiz.manage',
     children: [
       { label: 'Bài tập', path: '/lms/teacher/quizzes?tab=manage', icon: FileQuestion },
-      { label: 'Chấm & Check bài KT', path: '/lms/teacher/quizzes?tab=grading', icon: ClipboardCheck },
-      { label: 'Bài tập nộp', path: '/lms/teacher/assignments/review', icon: BookOpen },
+      { label: 'Check & Chấm bài', path: '/lms/teacher/quizzes?tab=grading', icon: ClipboardCheck },
     ],
   },
   {
@@ -93,7 +92,7 @@ const MOBILE_BOTTOM_NAV_RIGHT = [
   {
     id: 'grading',
     label: 'Chấm bài',
-    path: '/lms/teacher/assignments/review',
+    path: '/lms/teacher/quizzes?tab=grading',
     icon: ClipboardCheck,
     permission: 'lms.assignment.grade',
     isActive: (pathname) => (

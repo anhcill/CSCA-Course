@@ -19,6 +19,7 @@ export const normalizeEssayResponse = (essay, essayQuestions) => {
   const hasGroupedData = Object.keys(byQuestion).length > 0;
   const attachments = [];
   const notesByQuestion = {};
+  const textByQuestion = {};
 
   questions.forEach((question) => {
     const entry = byQuestion[String(question.id)] || byQuestion[question.id];
@@ -27,6 +28,9 @@ export const normalizeEssayResponse = (essay, essayQuestions) => {
     (Array.isArray(entry.attachments) ? entry.attachments : []).forEach((attachment) => {
       attachments.push({ ...attachment, questionId: question.id, questionNumber });
     });
+    if (typeof entry.text === "string" && entry.text.trim()) {
+      textByQuestion[String(question.id)] = entry.text;
+    }
     if (typeof entry.notes === "string" && entry.notes.trim()) {
       notesByQuestion[String(question.id)] = entry.notes;
     }
@@ -40,6 +44,9 @@ export const normalizeEssayResponse = (essay, essayQuestions) => {
         ? { ...attachment, questionId: legacyTarget.id, questionNumber: legacyTarget.displayNumber }
         : attachment);
     });
+    if (legacyTarget && typeof source.text === "string" && source.text.trim()) {
+      textByQuestion[String(legacyTarget.id)] = source.text;
+    }
     if (legacyTarget && typeof source.notes === "string" && source.notes.trim()) {
       notesByQuestion[String(legacyTarget.id)] = source.notes;
     }
@@ -47,6 +54,7 @@ export const normalizeEssayResponse = (essay, essayQuestions) => {
 
   return {
     attachments,
+    textByQuestion,
     notesByQuestion,
     generalNotes: hasGroupedData && typeof source.generalNotes === "string" ? source.generalNotes : "",
   };

@@ -761,6 +761,12 @@ export const submitQuiz = async ({ quizId, answers }) => (
 
 export const fetchTeacherQuizzes = async () => request("/assignments/teacher/quizzes");
 
+export const fetchTeacherAssignments = async () => request("/assignments/teacher/assignments");
+
+export const fetchTeacherAssignmentReport = async (assignmentId) => (
+  request(`/assignments/teacher/assignments/${encodeURIComponent(assignmentId)}/report`)
+);
+
 export const fetchTeacherQuizTargets = async (courseId) => request(
   `/assignments/teacher/quiz-targets?courseId=${encodeURIComponent(courseId)}`,
   { cache: "no-store", headers: { "Cache-Control": "no-cache" } },

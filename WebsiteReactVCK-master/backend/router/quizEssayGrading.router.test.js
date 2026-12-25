@@ -139,4 +139,44 @@ test("teacher essay grade and feedback are returned to the learner", async (t) =
   assert.match(notification.message, /Lập luận đúng/);
   assert.equal(notification.link_url, `/lms/quiz/${quiz.id}`);
   assert.equal(notification.event_type, "grade.published");
+
+  // Verify quiz report returns real essayGrade.score (never undefined)
+  const reportRes = await invoke(assignmentRouter, "get", "/teacher/quizzes/:quizId/report", {
+    user: teacher,
+    params: { quizId: quiz.id },
+  });
+  assert.equal(reportRes.statusCode, 200, JSON.stringify(reportRes.body));
+  const reportedLearner = reportRes.body.data.students.find((s) => String(s.userId) === String(learner.id));
+  assert.equal(reportedLearner.essayGrade.score, 2.5);
+  assert.equal(reportedLearner.hasEssay, true);
+
+  // Verify unified standalone essay assignments list & roster report
+  const standalone = (await db.query(
+    `INSERT INTO assignments(title,description,course_id,live_class_id,instructor_id,assignment_type,max_score,due_date)
+     VALUES ('BTVN Tự luận thống nhất','Viết bài giải chi tiết',$1,$2,$3,'essay',10,NOW() + interval '7 days') RETURNING id`,
+    [course.id, liveClass.id, teacher.id],
+  )).rows[0];
+  const sub = (await db.query(
+    `INSERT INTO assignment_submissions(assignment_id,user_id,content_text,status,submitted_at)
+     VALUES ($1,$2,'Bài làm tự luận của học viên','submitted',NOW()) RETURNING id`,
+    [standalone.id, learner.id],
+  )).rows[0];
+
+  const listRes = await invoke(assignmentRouter, "get", "/teacher/assignments", { user: teacher });
+  assert.equal(listRes.statusCode, 200, JSON.stringify(listRes.body));
+  const listed = listRes.body.data.find((item) => String(item.id) === String(standalone.id));
+  assert.ok(listed);
+  assert.equal(listed.submittedCount, 1);
+  assert.equal(listed.pendingCount, 1);
+
+  const assignReportRes = await invoke(assignmentRouter, "get", "/teacher/assignments/:assignmentId/report", {
+    user: teacher,
+    params: { assignmentId: standalone.id },
+  });
+  assert.equal(assignReportRes.statusCode, 200, JSON.stringify(assignReportRes.body));
+  assert.equal(assignReportRes.body.data.summary.totalStudents, 1);
+  assert.equal(assignReportRes.body.data.summary.submittedCount, 1);
+  assert.equal(assignReportRes.body.data.summary.pendingGradingCount, 1);
+  assert.equal(String(assignReportRes.body.data.students[0].submissionId), String(sub.id));
+  assert.equal(assignReportRes.body.data.students[0].contentText, "Bài làm tự luận của học viên");
 });

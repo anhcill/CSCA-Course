@@ -847,12 +847,21 @@ router.get("/teacher/quizzes", protectRoute, requireTeacher, requirePermission("
               ) AS has_video_course_profile,
               lc.title AS class_title, cs.title AS session_title, cs.start_time AS session_start, cs.end_time AS session_end,
               (SELECT COUNT(*)::int FROM quiz_questions qq WHERE qq.quiz_id = q.id) AS question_count,
+              (SELECT COUNT(*)::int FROM quiz_questions qq WHERE qq.quiz_id = q.id AND qq.question_type IN ('essay', 'translation')) AS essay_question_count,
               (SELECT COUNT(DISTINCT qa.id)::int
                FROM quiz_attempts qa
                LEFT JOIN users req_user ON req_user.id = qa.user_id
                WHERE qa.quiz_id = q.id AND qa.status = 'submitted' AND qa.video_course_profile_id IS NULL
                  AND (${req.user.role === "admin" ? "TRUE" : "COALESCE(req_user.is_internal_test_account, FALSE) = FALSE"})
               ) AS attempts_count,
+              (SELECT COUNT(DISTINCT qa.user_id)::int
+               FROM quiz_attempts qa
+               LEFT JOIN users req_user ON req_user.id = qa.user_id
+               WHERE qa.quiz_id = q.id AND qa.status = 'submitted' AND qa.video_course_profile_id IS NULL
+                 AND EXISTS (SELECT 1 FROM quiz_questions qq WHERE qq.quiz_id = q.id AND qq.question_type IN ('essay', 'translation'))
+                 AND NOT (qa.answers_json ? '_essayGrade' OR qa.answers_json ? 'essayGrade')
+                 AND (${req.user.role === "admin" ? "TRUE" : "COALESCE(req_user.is_internal_test_account, FALSE) = FALSE"})
+              ) AS pending_essay_count,
               (SELECT ROUND(AVG(qa.score / NULLIF(qa.max_score, 0) * 100), 1)
                FROM quiz_attempts qa
                LEFT JOIN users req_user ON req_user.id = qa.user_id
@@ -874,6 +883,9 @@ router.get("/teacher/quizzes", protectRoute, requireTeacher, requirePermission("
         id: String(row.id), title: row.title, description: descriptionFields.description, essayConfig: descriptionFields.essayConfig,
         courseId: row.course_id ? String(row.course_id) : null,
         courseTitle: row.course_title || "Chưa gắn khóa học", questionCount: Number(row.question_count || 0),
+        essayQuestionCount: Number(row.essay_question_count || 0),
+        pendingEssayCount: Number(row.pending_essay_count || 0),
+        hasEssayQuestions: Number(row.essay_question_count || 0) > 0 || Boolean(descriptionFields.essayConfig?.enabled),
         classId: row.live_class_id ? String(row.live_class_id) : null,
         classTitle: row.class_title || (isRecord ? (row.course_title || "Khóa Record") : "Chưa gắn lớp"),
         isRecord,
@@ -1149,8 +1161,10 @@ router.get("/teacher/quizzes/:quizId/report", protectRoute, requireTeacher, requ
       includeInternal: req.user.role === "admin",
       videoCourseProfileId,
     });
+    const quizHasEssayQuestions = snapshot.questions.some((item) => ["essay", "translation"].includes(String(item.type || "").toLowerCase()));
     const snapshotStudents = snapshot.students.map((student) => {
       const submitted = student.status === "graded" || student.status === "pending_grading";
+      const hasEssay = Boolean(student.hasEssay || student.pendingEssay || (submitted && quizHasEssayQuestions));
       return {
         userId: String(student.userId),
         username: student.name,
@@ -1168,8 +1182,8 @@ router.get("/teacher/quizzes/:quizId/report", protectRoute, requireTeacher, requ
         totalAttempts: Number(student.totalAttempts || student.attemptNumber || 0),
         startedAt: student.startedAt || null,
         submittedAt: student.submittedAt || null,
-        hasEssay: Boolean(student.hasEssay || student.pendingEssay),
-        essayGrade: student.hasEssay && !student.pendingEssay ? { completed: true } : null,
+        hasEssay,
+        essayGrade: student.essayGrade || (student.hasEssay && !student.pendingEssay ? { completed: true } : null),
         pendingEssay: Boolean(student.pendingEssay),
         autoSubmitted: Boolean(student.autoSubmitted),
         durationSeconds: student.durationSeconds ?? null,
@@ -1204,6 +1218,7 @@ router.get("/teacher/quizzes/:quizId/report", protectRoute, requireTeacher, requ
           title: quizRow.title,
           description: snapshotDescriptionFields.description,
           essayConfig: snapshotDescriptionFields.essayConfig,
+          hasEssayQuestions: quizHasEssayQuestions,
           courseTitle: quizRow.course_title || "Khóa học",
           classTitle: snapshot.quiz.classTitle || quizRow.class_title || "Lớp học",
           sessionTitle: snapshot.quiz.sessionTitle || quizRow.session_title || "Buổi học",
@@ -1264,6 +1279,350 @@ router.get("/teacher/quizzes/:quizId/report", protectRoute, requireTeacher, requ
   } catch (error) {
     console.error("Error fetching teacher quiz report:", error);
     return internalError(res, "Lỗi khi lấy báo cáo kết quả đề kiểm tra");
+  }
+});
+
+// GET /api/assignments/teacher/assignments — standalone essay/file assignments list for unified Check & Chấm bài workspace
+router.get("/teacher/assignments", protectRoute, requireTeacher, requirePermission("lms.assignment.grade"), async (req, res) => {
+  try {
+    const isAdmin = req.user.role === "admin";
+    const ownerFilter = isAdmin
+      ? "TRUE"
+      : `((a.live_class_id IS NULL AND a.instructor_id = $1) OR
+         (a.live_class_id IS NOT NULL AND ((lc.instructor_id = $1 AND NOT EXISTS
+           (SELECT 1 FROM class_teachers ct0 WHERE ct0.live_class_id = lc.id AND ct0.teacher_id = $1)) OR EXISTS (
+           SELECT 1 FROM class_teachers ct
+           WHERE ct.live_class_id = a.live_class_id AND ct.teacher_id = $1 AND ct.status = 'active'
+         ))))`;
+    const params = isAdmin ? [] : [req.user.id];
+    const internalUserClause = isAdmin ? "TRUE" : "COALESCE(su.is_internal_test_account, FALSE) = FALSE";
+    const result = await query(
+      `SELECT a.id, a.title, a.description, a.assignment_type, a.max_score, a.due_date,
+              a.course_id, a.live_class_id, a.class_session_id, a.created_at,
+              COALESCE(c.title, c.name, lc_c.title, lc_c.name) AS course_title,
+              lc.title AS class_title,
+              cs.title AS session_title, cs.start_time AS session_start,
+              (SELECT COUNT(*)::int
+               FROM assignment_submissions s
+               JOIN users su ON su.id = s.user_id
+               WHERE s.assignment_id = a.id AND ${internalUserClause}
+              ) AS submitted_count,
+              (SELECT COUNT(*)::int
+               FROM assignment_submissions s
+               JOIN users su ON su.id = s.user_id
+               WHERE s.assignment_id = a.id
+                 AND s.status IN ('submitted', 'late')
+                 AND COALESCE(s.return_requested, FALSE) = FALSE
+                 AND ${internalUserClause}
+              ) AS pending_count,
+              (SELECT COUNT(*)::int
+               FROM assignment_submissions s
+               JOIN users su ON su.id = s.user_id
+               WHERE s.assignment_id = a.id
+                 AND s.status = 'graded'
+                 AND ${internalUserClause}
+              ) AS graded_count,
+              (SELECT ROUND(AVG(sg.score / NULLIF(a.max_score, 0) * 100), 1)
+               FROM assignment_submissions s
+               JOIN users su ON su.id = s.user_id
+               JOIN LATERAL (
+                 SELECT score FROM submission_grades
+                 WHERE submission_id = s.id AND submission_revision = s.revision
+                 ORDER BY graded_at DESC, id DESC LIMIT 1
+               ) sg ON true
+               WHERE s.assignment_id = a.id AND s.status = 'graded' AND ${internalUserClause}
+              ) AS avg_score
+       FROM assignments a
+       LEFT JOIN courses c ON c.id = a.course_id
+       LEFT JOIN live_classes lc ON lc.id = a.live_class_id
+       LEFT JOIN courses lc_c ON lc_c.id = lc.course_id
+       LEFT JOIN class_sessions cs ON cs.id = a.class_session_id
+       WHERE ${ownerFilter}
+       ORDER BY a.created_at DESC, a.id DESC`,
+      params,
+    );
+    return res.json({
+      success: true,
+      data: result.rows.map((row) => {
+        const isRecord = !row.live_class_id;
+        return {
+          id: String(row.id),
+          itemKind: "assignment",
+          title: row.title,
+          description: row.description || "",
+          assignmentType: row.assignment_type || "essay",
+          maxScore: Number(row.max_score || 10),
+          dueDate: row.due_date || null,
+          courseId: row.course_id ? String(row.course_id) : null,
+          courseTitle: row.course_title || "Chưa gắn khóa học",
+          classId: row.live_class_id ? String(row.live_class_id) : null,
+          liveClassId: row.live_class_id ? String(row.live_class_id) : null,
+          classTitle: row.class_title || (isRecord ? (row.course_title || "Khóa Record") : "Chưa gắn lớp"),
+          isRecord,
+          deliveryType: isRecord ? "record" : "live",
+          sessionId: row.class_session_id ? String(row.class_session_id) : null,
+          sessionTitle: row.session_title || "Bài tập tự luận",
+          sessionStart: row.session_start || null,
+          submittedCount: Number(row.submitted_count || 0),
+          attemptsCount: Number(row.submitted_count || 0),
+          pendingCount: Number(row.pending_count || 0),
+          pendingEssayCount: Number(row.pending_count || 0),
+          gradedCount: Number(row.graded_count || 0),
+          avgScore: row.avg_score === null ? null : Number(row.avg_score),
+          createdAt: row.created_at,
+        };
+      }),
+    });
+  } catch (error) {
+    console.error("Error listing teacher assignments:", error);
+    return internalError(res, "Lỗi khi lấy danh sách bài tập tự luận");
+  }
+});
+
+// GET /api/assignments/teacher/assignments/:assignmentId/report — unified student roster + essay submission report
+router.get("/teacher/assignments/:assignmentId/report", protectRoute, requireTeacher, requirePermission("lms.assignment.grade"), async (req, res) => {
+  try {
+    const assignmentId = parsePositiveId(req.params.assignmentId);
+    if (!assignmentId) return validationError(res, "assignmentId không hợp lệ");
+    const assignment = await getAssignment(assignmentId);
+    if (!assignment) return notFound(res, "Không tìm thấy bài tập");
+    if (!(await canGradeAssignment(assignment, req.user))) {
+      return forbidden(res, "Bạn không có quyền xem báo cáo của bài tập này");
+    }
+
+    const isAdmin = req.user.role === "admin";
+    const metaRes = await query(
+      `SELECT a.id, a.title, a.description, a.assignment_type, a.max_score, a.due_date,
+              a.course_id, a.live_class_id, a.class_session_id, a.created_at,
+              COALESCE(c.title, c.name, lc_c.title, lc_c.name) AS course_title,
+              lc.title AS class_title,
+              cs.title AS session_title, cs.start_time AS session_start,
+              rubric.criteria_json AS rubric_criteria
+       FROM assignments a
+       LEFT JOIN courses c ON c.id = a.course_id
+       LEFT JOIN live_classes lc ON lc.id = a.live_class_id
+       LEFT JOIN courses lc_c ON lc_c.id = lc.course_id
+       LEFT JOIN class_sessions cs ON cs.id = a.class_session_id
+       LEFT JOIN assignment_rubrics rubric ON rubric.assignment_id = a.id
+       WHERE a.id = $1`,
+      [assignmentId],
+    );
+    const meta = metaRes.rows[0];
+    const maxScore = Number(meta.max_score || 10);
+    const rubricCriteria = parseJsonArray(meta.rubric_criteria);
+
+    const rosterRows = meta.live_class_id
+      ? (await query(
+          `SELECT u.id AS user_id, u.username, u.email, u.avatar_url,
+                  COALESCE(sp.full_name, u.username) AS full_name
+           FROM class_enrollments ce
+           JOIN users u ON u.id = ce.user_id
+           LEFT JOIN student_profiles sp ON sp.user_id = u.id
+           WHERE ce.live_class_id = $1 AND ce.status = 'active'
+             AND ($2::boolean OR (COALESCE(u.is_internal_test_account, FALSE) = FALSE AND COALESCE(ce.is_internal_test, FALSE) = FALSE))
+           ORDER BY COALESCE(sp.full_name, u.username) ASC`,
+          [meta.live_class_id, isAdmin],
+        )).rows
+      : [];
+
+    const subsRes = await query(
+      `SELECT s.id, s.assignment_id, s.user_id, s.content_text, s.status, s.submitted_at,
+              s.revision, s.return_requested, s.return_reason, s.resubmit_until,
+              s.file_asset_id, s.file_asset_ids, s.audio_asset_id, s.video_course_profile_id,
+              u.username, u.email, u.avatar_url,
+              COALESCE(sp.full_name, u.username) AS full_name,
+              fa.original_filename AS file_name, aa.original_filename AS audio_name,
+              CASE WHEN s.file_asset_id IS NOT NULL THEN '/api/assignments/submission-assets/' || s.file_asset_id || '/access' END AS file_url,
+              CASE WHEN s.audio_asset_id IS NOT NULL THEN '/api/assignments/submission-assets/' || s.audio_asset_id || '/access' END AS audio_url,
+              sg.score, sg.feedback_text, sg.graded_at, sg.rubric_scores, sg.annotations,
+              s_assets.file_assets
+       FROM assignment_submissions s
+       JOIN users u ON u.id = s.user_id
+       LEFT JOIN student_profiles sp ON sp.user_id = u.id
+       LEFT JOIN submission_assets fa ON fa.id = s.file_asset_id
+       LEFT JOIN submission_assets aa ON aa.id = s.audio_asset_id
+       LEFT JOIN LATERAL (
+         SELECT COALESCE(
+           json_agg(
+             json_build_object(
+               'id', sa.id,
+               'fileName', sa.original_filename,
+               'fileUrl', '/api/assignments/submission-assets/' || sa.id || '/access',
+               'mimeType', sa.mime_type,
+               'sizeBytes', sa.size_bytes
+             ) ORDER BY COALESCE(array_position(s.file_asset_ids, sa.id), 1)
+           ) FILTER (WHERE sa.id IS NOT NULL),
+           '[]'::json
+         ) AS file_assets
+         FROM submission_assets sa
+         WHERE sa.id = ANY(
+           CASE
+             WHEN array_length(s.file_asset_ids, 1) > 0 THEN s.file_asset_ids
+             WHEN s.file_asset_id IS NOT NULL THEN ARRAY[s.file_asset_id]
+             ELSE ARRAY[]::bigint[]
+           END
+         )
+       ) s_assets ON true
+       LEFT JOIN LATERAL (
+         SELECT score, feedback_text, graded_at, rubric_scores, annotations
+         FROM submission_grades
+         WHERE submission_id = s.id AND submission_revision = s.revision
+         ORDER BY graded_at DESC, id DESC LIMIT 1
+       ) sg ON true
+       WHERE s.assignment_id = $1
+         AND ($2::boolean OR COALESCE(u.is_internal_test_account, FALSE) = FALSE)
+       ORDER BY s.submitted_at DESC, s.id DESC`,
+      [assignmentId, isAdmin],
+    );
+
+    const subByUser = new Map();
+    for (const row of subsRes.rows) {
+      if (!subByUser.has(String(row.user_id))) subByUser.set(String(row.user_id), row);
+    }
+
+    const studentsMap = new Map();
+    for (const r of rosterRows) {
+      studentsMap.set(String(r.user_id), {
+        userId: String(r.user_id),
+        username: r.username,
+        fullName: r.full_name || r.username,
+        email: r.email || null,
+        avatarUrl: r.avatar_url || null,
+      });
+    }
+    for (const row of subsRes.rows) {
+      const uid = String(row.user_id);
+      if (!studentsMap.has(uid)) {
+        studentsMap.set(uid, {
+          userId: uid,
+          username: row.username,
+          fullName: row.full_name || row.username,
+          email: row.email || null,
+          avatarUrl: row.avatar_url || null,
+        });
+      }
+    }
+
+    const students = [];
+    const gradedPercentages = [];
+    let submittedCount = 0;
+    let pendingGradingCount = 0;
+    let gradedCount = 0;
+    let passedCount = 0;
+    let failedCount = 0;
+
+    for (const base of studentsMap.values()) {
+      const sub = subByUser.get(base.userId) || null;
+      if (!sub) {
+        students.push({
+          ...base,
+          status: "not_started",
+          submissionId: null,
+          submissionStatus: null,
+          pendingGrading: false,
+          score: null,
+          maxScore,
+          scorePercentage: null,
+          passed: false,
+          submittedAt: null,
+        });
+        continue;
+      }
+      submittedCount += 1;
+      const isGraded = sub.status === "graded" && sub.score !== null && sub.score !== undefined;
+      const isPending = !sub.return_requested && ["submitted", "late"].includes(sub.status);
+      if (isPending) pendingGradingCount += 1;
+      const numericScore = sub.score === null || sub.score === undefined ? null : Number(sub.score);
+      const pct = numericScore !== null && maxScore > 0 ? Number(((numericScore / maxScore) * 100).toFixed(1)) : null;
+      const passed = pct !== null ? pct >= 60 : false;
+      if (isGraded && pct !== null) {
+        gradedCount += 1;
+        gradedPercentages.push(pct);
+        if (passed) passedCount += 1;
+        else failedCount += 1;
+      }
+
+      students.push({
+        ...base,
+        status: "submitted",
+        submissionId: String(sub.id),
+        submissionStatus: sub.status,
+        revision: Number(sub.revision || 1),
+        returnRequested: Boolean(sub.return_requested),
+        returnReason: sub.return_reason || null,
+        resubmitUntil: sub.resubmit_until || null,
+        submittedAt: sub.submitted_at || null,
+        contentText: sub.content_text || "",
+        fileName: sub.file_name || null,
+        fileUrl: sub.file_url || null,
+        fileAssets: parseJsonArray(sub.file_assets),
+        audioName: sub.audio_name || null,
+        audioUrl: sub.audio_url || null,
+        score: numericScore,
+        maxScore,
+        scorePercentage: pct,
+        passed,
+        feedbackText: sub.feedback_text || "",
+        rubric: rubricCriteria,
+        rubricScores: parseJsonArray(sub.rubric_scores),
+        annotations: parseJsonArray(sub.annotations),
+        gradedAt: sub.graded_at || null,
+        pendingGrading: isPending,
+      });
+    }
+
+    const totalStudents = students.length;
+    const unsubmittedCount = Math.max(0, totalStudents - submittedCount);
+    const avgScore = gradedPercentages.length > 0
+      ? Number((gradedPercentages.reduce((sum, v) => sum + v, 0) / gradedPercentages.length).toFixed(1))
+      : null;
+
+    return res.json({
+      success: true,
+      data: {
+        assignment: {
+          id: String(meta.id),
+          title: meta.title,
+          description: meta.description || "",
+          assignmentType: meta.assignment_type || "essay",
+          maxScore,
+          dueDate: meta.due_date || null,
+          courseId: meta.course_id ? String(meta.course_id) : null,
+          courseTitle: meta.course_title || "Khóa học",
+          classId: meta.live_class_id ? String(meta.live_class_id) : null,
+          classTitle: meta.class_title || (meta.live_class_id ? "Lớp học" : "Khóa Record"),
+          sessionTitle: meta.session_title || "Bài tập tự luận",
+          sessionStart: meta.session_start || null,
+          isRecord: !meta.live_class_id,
+          deliveryType: meta.live_class_id ? "live" : "record",
+          rubric: rubricCriteria,
+          createdAt: meta.created_at,
+        },
+        summary: {
+          totalStudents,
+          submittedCount,
+          unsubmittedCount,
+          pendingGradingCount,
+          gradedCount,
+          submissionRate: totalStudents > 0 ? Number(((submittedCount / totalStudents) * 100).toFixed(1)) : 0,
+          avgScore,
+          maxScore: gradedPercentages.length > 0 ? Math.max(...gradedPercentages) : null,
+          minScore: gradedPercentages.length > 0 ? Math.min(...gradedPercentages) : null,
+          passedCount,
+          failedCount,
+          distribution: {
+            excellent: gradedPercentages.filter((s) => s >= 80).length,
+            good: gradedPercentages.filter((s) => s >= 65 && s < 80).length,
+            average: gradedPercentages.filter((s) => s >= 50 && s < 65).length,
+            weak: gradedPercentages.filter((s) => s < 50).length,
+          },
+        },
+        students,
+      },
+    });
+  } catch (error) {
+    console.error("Error fetching teacher assignment report:", error);
+    return internalError(res, "Lỗi khi lấy báo cáo bài tập tự luận");
   }
 });
 

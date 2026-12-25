@@ -40,12 +40,14 @@ import Loading from "../../../components/Loading.jsx";
 import RichMathText from "../../../components/common/RichMathText.jsx";
 import QuickPaperQuizBuilder from "../components/QuickPaperQuizBuilder.jsx";
 import TeacherQuizGradingModal from "../components/TeacherQuizGradingModal";
+import TeacherAssignmentReportPanel from "../components/TeacherAssignmentReportPanel";
 import usePersistentClassSelection from "../hooks/usePersistentClassSelection";
 import { notifyQuizChange } from "../hooks/useSourceQuizRefresh";
 import { getQuizClasses, quizClassId, quizManagementPath } from "../utils/quizManagement";
 import {
   archiveTeacherQuiz,
   deleteTeacherQuiz,
+  fetchTeacherAssignments,
   fetchTeacherQuizzes,
   fetchTeacherClassesLookup,
   fetchTeacherQuizReport,
@@ -342,10 +344,10 @@ function QuizStatsModal({
       aria-labelledby="quiz-report-title"
       className={
         seamless
-          ? "flex h-full w-full flex-col overflow-hidden bg-white dark:bg-slate-900"
+          ? "flex h-full w-full min-w-0 flex-col overflow-hidden bg-white dark:bg-slate-900"
           : embeddedFullScreen
-            ? "flex h-full min-h-[calc(100dvh-165px)] w-full flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900"
-            : "flex h-[100dvh] w-screen flex-col overflow-hidden bg-white dark:bg-slate-900"
+            ? "flex h-full min-h-[calc(100dvh-165px)] w-full min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900"
+            : "flex h-[100dvh] w-full max-w-full min-w-0 flex-col overflow-hidden bg-white dark:bg-slate-900"
       }
     >
       {/* Header gọn 1 dòng, rõ ràng */}
@@ -604,8 +606,18 @@ function QuizStatsModal({
                         <td className="whitespace-nowrap px-4 py-3.5 text-center font-mono text-sm font-black text-slate-900 dark:text-white">
                           {question.position}
                         </td>
-                        <td className="min-w-[340px] max-w-[680px] px-4 py-3.5 text-slate-700 dark:text-slate-200">
+                        <td className="min-w-[340px] max-w-[680px] px-4 py-3.5 text-slate-700 dark:text-slate-200 space-y-2">
                           {renderQuestionText(question)}
+                          {question.imageUrl && (
+                            <div className="max-w-xs rounded-lg border border-slate-200 bg-white p-1.5 dark:border-slate-700">
+                              <img
+                                src={question.imageUrl}
+                                alt={`Hình câu ${question.position}`}
+                                className="max-h-36 mx-auto object-contain"
+                                loading="lazy"
+                              />
+                            </div>
+                          )}
                         </td>
                         <td className="whitespace-nowrap px-4 py-3.5 text-right font-mono tabular-nums text-slate-600 dark:text-slate-300">
                           {question.answered || 0} / {question.blank || 0}
@@ -1012,7 +1024,7 @@ function QuizStatsModal({
                                   <FiEdit3 className="h-3 w-3 shrink-0" />
                                   {student.hasEssay
                                     ? student.essayGrade
-                                      ? `TL: +${student.essayGrade.score}đ`
+                                      ? (student.essayGrade.score != null ? `TL: +${student.essayGrade.score}đ` : "Đã chấm TL")
                                       : "Chấm tự luận"
                                     : "Xem bài"}
                                 </button>
@@ -1087,13 +1099,18 @@ function QuizStatsModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex h-[100dvh] w-screen bg-slate-950/80 backdrop-blur-xs">
+    <div className="fixed inset-0 z-50 flex h-[100dvh] w-full max-w-full overflow-hidden bg-slate-950/80 backdrop-blur-xs">
       {shellContent}
     </div>
   );
 }
 
-export default function TeacherQuizPage({ embedded = false } = {}) {
+export default function TeacherQuizPage({
+  embedded = false,
+  initialTab = null,
+  initialAssignmentId = null,
+  initialSubmissionId = null,
+} = {}) {
   const location = useLocation();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -1114,8 +1131,9 @@ export default function TeacherQuizPage({ embedded = false } = {}) {
   const shouldOpenBuilder = searchParams.get("new") === "1";
   const reportOpenedRef = useRef(null);
 
-  // Tab state: "assigned" (Đăng đề & Tạo Quiz) | "grading" (Chấm & Check bài KT full-screen) | "create"
+  // Tab state: "assigned" (Đăng đề & Tạo Quiz) | "grading" (Check & Chấm bài gộp Quiz + Tự luận) | "create"
   const [activeTab, setActiveTab] = useState(() => {
+    if (initialTab === "grading") return "grading";
     if (shouldOpenBuilder || (requestedClassId && !requestedTabParam)) return "create";
     if (requestedTabParam === "grading") return "grading";
     return "assigned";
@@ -1124,22 +1142,25 @@ export default function TeacherQuizPage({ embedded = false } = {}) {
   // Delivery scope tab: "live" (Lớp Live đang phụ trách - mặc định ưu tiên) | "record" (Khóa / Lớp Record - tách riêng)
   const [deliveryTab, setDeliveryTab] = useState(() => searchParams.get("delivery") === "record" ? "record" : "live");
   const [recordCourseFilter, setRecordCourseFilter] = useState("all");
-  const [selectedGradingQuizId, setSelectedGradingQuizId] = useState(null);
+  const [selectedGradingKey, setSelectedGradingKey] = useState(() => (
+    initialAssignmentId ? `assignment:${initialAssignmentId}` : null
+  ));
+  const [gradingTypeFilter, setGradingTypeFilter] = useState("all"); // "all" | "quiz" | "assignment"
   const [gradingSearchQuery, setGradingSearchQuery] = useState("");
   const [gradingSidebarOpen, setGradingSidebarOpen] = useState(true);
 
   useEffect(() => {
-    if (embedded) return;
+    if (embedded || initialTab) return;
     if (requestedTabParam === "grading") {
       setActiveTab("grading");
     } else if (requestedTabParam === "manage") {
       setActiveTab("assigned");
     }
-  }, [embedded, requestedTabParam]);
+  }, [embedded, initialTab, requestedTabParam]);
 
   const switchMainTab = useCallback((nextTab) => {
     setActiveTab(nextTab);
-    if (embedded) return;
+    if (embedded || initialTab) return;
     const nextParams = new URLSearchParams(searchParams);
     if (nextTab === "grading") {
       nextParams.set("tab", "grading");
@@ -1149,9 +1170,10 @@ export default function TeacherQuizPage({ embedded = false } = {}) {
       nextParams.delete("tab");
     }
     setSearchParams(nextParams, { replace: true });
-  }, [embedded, searchParams, setSearchParams]);
+  }, [embedded, initialTab, searchParams, setSearchParams]);
 
   const [quizzes, setQuizzes] = useState([]);
+  const [standaloneAssignments, setStandaloneAssignments] = useState([]);
   const [classes, setClasses] = useState([]);
 
   useEffect(() => {
@@ -1178,8 +1200,12 @@ export default function TeacherQuizPage({ embedded = false } = {}) {
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const quizResponse = await fetchTeacherQuizzes();
+      const [quizResponse, assignmentResponse] = await Promise.all([
+        fetchTeacherQuizzes(),
+        fetchTeacherAssignments().catch(() => ({ data: [] })),
+      ]);
       setQuizzes(quizResponse?.data || []);
+      setStandaloneAssignments(Array.isArray(assignmentResponse?.data) ? assignmentResponse.data : []);
     } catch (error) {
       toast.error(error?.message || "Không thể tải dữ liệu đề kiểm tra");
     } finally {
@@ -1219,18 +1245,38 @@ export default function TeacherQuizPage({ embedded = false } = {}) {
     [deliveryTab, liveQuizzes, recordQuizzes],
   );
 
-  const quizClasses = useMemo(() => getQuizClasses(classes, liveQuizzes), [classes, liveQuizzes]);
+  const liveAssignments = useMemo(
+    () => standaloneAssignments.filter((item) => !isRecordQuiz(item)),
+    [standaloneAssignments],
+  );
+  const recordAssignments = useMemo(
+    () => standaloneAssignments.filter((item) => isRecordQuiz(item)),
+    [standaloneAssignments],
+  );
+  const liveGradingCount = useMemo(
+    () => liveQuizzes.filter((q) => q.status !== "DRAFT").length + liveAssignments.length,
+    [liveQuizzes, liveAssignments],
+  );
+  const recordGradingCount = useMemo(
+    () => recordQuizzes.filter((q) => q.status !== "DRAFT").length + recordAssignments.length,
+    [recordQuizzes, recordAssignments],
+  );
+
+  const quizClasses = useMemo(
+    () => getQuizClasses(classes, [...liveQuizzes, ...liveAssignments]),
+    [classes, liveQuizzes, liveAssignments],
+  );
 
   const recordCourses = useMemo(() => {
     const map = new Map();
-    for (const q of recordQuizzes) {
+    for (const q of [...recordQuizzes, ...recordAssignments]) {
       const id = q.courseId ? String(q.courseId) : (q.courseTitle || "record-unknown");
       if (!map.has(id)) {
         map.set(id, q.courseTitle || q.classTitle || "Khóa Record");
       }
     }
     return [...map.entries()].map(([id, title]) => ({ id, title }));
-  }, [recordQuizzes]);
+  }, [recordQuizzes, recordAssignments]);
 
   const quizClassIds = useMemo(() => quizClasses.map((item) => item.id), [quizClasses]);
   const [storedClassFilter, storeClassFilter] = usePersistentClassSelection({
@@ -1279,36 +1325,77 @@ export default function TeacherQuizPage({ embedded = false } = {}) {
       : liveQuizzes.filter((q) => String(q.liveClassId ?? q.classId ?? q.live_class_id ?? "") === String(quizClassFilter));
   }, [deliveryTab, recordCourseFilter, recordQuizzes, quizClassFilter, liveQuizzes]);
 
-  // Danh sách đề kiểm tra cho màn hình Chấm & Check bài KT (lọc theo Live/Record + lớp/khóa + tìm kiếm, loại trừ bản nháp chưa giao nếu muốn ưu tiên đã công bố)
-  const gradingQuizzes = useMemo(() => {
+  // Danh sách gộp thống nhất Quiz (TN + Tự luận) & Bài tập tự luận của học viên cho màn hình Check & Chấm bài
+  const gradingItems = useMemo(() => {
     const qText = gradingSearchQuery.trim().toLowerCase();
-    return baseFilteredByClass.filter((quiz) => {
-      if (quiz.status === "DRAFT") return false;
-      if (!qText) return true;
-      return (
-        (quiz.title || "").toLowerCase().includes(qText) ||
-        (quiz.classTitle || "").toLowerCase().includes(qText) ||
-        (quiz.courseTitle || "").toLowerCase().includes(qText) ||
-        (quiz.sessionTitle || "").toLowerCase().includes(qText)
-      );
-    });
-  }, [baseFilteredByClass, gradingSearchQuery]);
+    const quizList = baseFilteredByClass
+      .filter((quiz) => quiz.status !== "DRAFT")
+      .map((quiz) => ({
+        ...quiz,
+        itemKind: "quiz",
+        itemKey: `quiz:${quiz.id}`,
+      }));
 
-  const selectedGradingQuiz = useMemo(() => {
-    if (!gradingQuizzes.length) return null;
-    if (selectedGradingQuizId) {
-      const found = gradingQuizzes.find((item) => String(item.id) === String(selectedGradingQuizId));
+    const scopedAssignments = deliveryTab === "record"
+      ? (recordCourseFilter === "all"
+          ? recordAssignments
+          : recordAssignments.filter(
+              (item) => String(item.courseId ?? item.courseTitle ?? "record-unknown") === String(recordCourseFilter),
+            ))
+      : (quizClassFilter === "all"
+          ? liveAssignments
+          : liveAssignments.filter(
+              (item) => String(item.liveClassId ?? item.classId ?? "") === String(quizClassFilter),
+            ));
+
+    const assignmentList = scopedAssignments.map((item) => ({
+      ...item,
+      itemKind: "assignment",
+      itemKey: `assignment:${item.id}`,
+    }));
+
+    let combined = [];
+    if (gradingTypeFilter === "quiz") combined = quizList;
+    else if (gradingTypeFilter === "assignment") combined = assignmentList;
+    else combined = [...quizList, ...assignmentList];
+
+    return combined
+      .filter((item) => {
+        if (!qText) return true;
+        return (
+          (item.title || "").toLowerCase().includes(qText) ||
+          (item.classTitle || "").toLowerCase().includes(qText) ||
+          (item.courseTitle || "").toLowerCase().includes(qText) ||
+          (item.sessionTitle || "").toLowerCase().includes(qText)
+        );
+      })
+      .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+  }, [
+    baseFilteredByClass,
+    deliveryTab,
+    gradingSearchQuery,
+    gradingTypeFilter,
+    liveAssignments,
+    quizClassFilter,
+    recordAssignments,
+    recordCourseFilter,
+  ]);
+
+  const selectedGradingItem = useMemo(() => {
+    if (!gradingItems.length) return null;
+    if (selectedGradingKey) {
+      const found = gradingItems.find((item) => item.itemKey === selectedGradingKey);
       if (found) return found;
     }
-    return gradingQuizzes[0];
-  }, [gradingQuizzes, selectedGradingQuizId]);
+    return gradingItems[0];
+  }, [gradingItems, selectedGradingKey]);
 
   useEffect(() => {
     if (activeTab !== "grading") return;
-    if (selectedGradingQuiz && String(selectedGradingQuiz.id) !== String(selectedGradingQuizId)) {
-      setSelectedGradingQuizId(selectedGradingQuiz.id);
+    if (selectedGradingItem && selectedGradingItem.itemKey !== selectedGradingKey) {
+      setSelectedGradingKey(selectedGradingItem.itemKey);
     }
-  }, [activeTab, selectedGradingQuiz, selectedGradingQuizId]);
+  }, [activeTab, selectedGradingItem, selectedGradingKey]);
 
   const quizOverview = useMemo(() => {
     let active = 0;
@@ -1441,15 +1528,6 @@ export default function TeacherQuizPage({ embedded = false } = {}) {
               <FiPlus className="h-3.5 w-3.5" />
               <span>Tạo đề mới</span>
             </button>
-            {!embedded && (
-              <button
-                type="button"
-                onClick={() => navigate(isAdminView ? "/admin/assignments/review" : "/lms/teacher/assignments/review")}
-                className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold text-indigo-600 hover:bg-white/70 dark:text-sky-400 dark:hover:bg-slate-800"
-              >
-                Bài tập nộp →
-              </button>
-            )}
           </div>
         </header>
         )}
@@ -1512,7 +1590,7 @@ export default function TeacherQuizPage({ embedded = false } = {}) {
           </div>
         )}
 
-        {/* TAB CHẤM & CHECK BÀI KIỂM TRA — HỢP NHẤT LIỀN KHỐI DUY NHẤT (UNIFIED SPLIT WORKSPACE) */}
+        {/* TAB CHECK & CHẤM BÀI — HỢP NHẤT LIỀN KHỐI QUIZ (TN + TỰ LUẬN) & BÀI TẬP TỰ LUẬN */}
         {activeTab === "grading" && (
           <section className="flex flex-col overflow-hidden rounded-2xl border border-slate-200/95 bg-white shadow-[0_12px_36px_rgba(15,23,42,0.08)] dark:border-slate-800 dark:bg-slate-900 xl:h-[calc(100dvh-72px)] animate-in fade-in duration-200">
             {/* TOP BAR HỢP NHẤT: Live vs Record + Điều hướng nhanh trong 1 thanh duy nhất */}
@@ -1520,7 +1598,7 @@ export default function TeacherQuizPage({ embedded = false } = {}) {
               <div className="flex flex-wrap items-center gap-2.5 min-w-0">
                 {!embedded && (
                   <h1 className="text-sm sm:text-base font-black tracking-tight text-[#102f63] dark:text-white shrink-0">
-                    Chấm & Check bài KT
+                    Check & Chấm bài
                   </h1>
                 )}
 
@@ -1542,7 +1620,7 @@ export default function TeacherQuizPage({ embedded = false } = {}) {
                         ? "bg-white/20 text-white"
                         : "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
                     }`}>
-                      {liveQuizzes.length}
+                      {liveGradingCount}
                     </span>
                   </button>
 
@@ -1562,7 +1640,7 @@ export default function TeacherQuizPage({ embedded = false } = {}) {
                         ? "bg-white/20 text-white"
                         : "bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300"
                     }`}>
-                      {recordQuizzes.length}
+                      {recordGradingCount}
                     </span>
                   </button>
                 </div>
@@ -1571,7 +1649,7 @@ export default function TeacherQuizPage({ embedded = false } = {}) {
               <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => switchMainTab("assigned")}
+                  onClick={() => (initialTab ? navigate(isAdminView ? "/admin/quizzes" : "/lms/teacher/quizzes?tab=manage") : switchMainTab("assigned"))}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 transition"
                 >
                   <FiClipboard className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
@@ -1585,28 +1663,41 @@ export default function TeacherQuizPage({ embedded = false } = {}) {
                   <FiPlus className="h-3.5 w-3.5" />
                   <span>Tạo đề mới</span>
                 </button>
-                {!embedded && (
-                  <button
-                    type="button"
-                    onClick={() => navigate("/lms/teacher/assignments/review")}
-                    className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-indigo-600 hover:bg-indigo-50 dark:border-slate-700 dark:bg-slate-800 dark:text-sky-400 dark:hover:bg-slate-700 transition"
-                  >
-                    Bài tập nộp →
-                  </button>
-                )}
               </div>
             </div>
 
-            {/* THÂN WORKSPACE HỢP NHẤT LIỀN KHỐI: CỘT DANH SÁCH ĐỀ + CỘT BÁO CÁO (CHIA BẰNG ĐƯỜNG KẺ MẢNH) */}
+            {/* THÂN WORKSPACE HỢP NHẤT LIỀN KHỐI: CỘT DANH SÁCH BÀI (QUIZ + TỰ LUẬN) + CỘT BÁO CÁO & CHẤM BÀI */}
             <div className="flex min-h-0 flex-1 flex-col xl:flex-row xl:divide-x xl:divide-slate-200/90 dark:xl:divide-slate-800">
-              {/* CỘT TRÁI: DANH SÁCH ĐỀ KIỂM TRA (CÓ THỂ ẨN/HIỆN) */}
+              {/* CỘT TRÁI: DANH SÁCH ĐỀ KIỂM TRA + BÀI TẬP TỰ LUẬN ĐỒNG NHẤT */}
               {gradingSidebarOpen && (
-                <aside className="flex w-full shrink-0 flex-col border-b border-slate-200/90 bg-slate-50/75 dark:border-slate-800 dark:bg-slate-950/50 xl:w-[244px] 2xl:w-[264px] xl:border-b-0">
+                <aside className="flex w-full shrink-0 flex-col border-b border-slate-200/90 bg-slate-50/75 dark:border-slate-800 dark:bg-slate-950/50 xl:w-[256px] 2xl:w-[276px] xl:border-b-0">
                   <div className="space-y-2 border-b border-slate-200/80 p-3 dark:border-slate-800">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                        {deliveryTab === "live" ? "Đề KT Lớp Live" : "Đề KT Khóa Record"} ({gradingQuizzes.length})
+                        {deliveryTab === "live" ? "Bài lớp Live" : "Bài khóa Record"} ({gradingItems.length})
                       </span>
+                    </div>
+
+                    {/* Bộ lọc nhanh gọn: Tất cả | Quiz | Tự luận */}
+                    <div className="grid grid-cols-3 gap-1 rounded-xl bg-slate-200/70 p-0.5 dark:bg-slate-800/80">
+                      {[
+                        { key: "all", label: "Tất cả" },
+                        { key: "quiz", label: "Quiz" },
+                        { key: "assignment", label: "Tự luận" },
+                      ].map((tab) => (
+                        <button
+                          key={tab.key}
+                          type="button"
+                          onClick={() => setGradingTypeFilter(tab.key)}
+                          className={`rounded-lg px-2 py-1 text-[11px] font-bold transition ${
+                            gradingTypeFilter === tab.key
+                              ? "bg-white text-slate-900 shadow-2xs dark:bg-slate-900 dark:text-white"
+                              : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
                     </div>
 
                     <div className="relative">
@@ -1615,14 +1706,14 @@ export default function TeacherQuizPage({ embedded = false } = {}) {
                         type="search"
                         value={gradingSearchQuery}
                         onChange={(e) => setGradingSearchQuery(e.target.value)}
-                        placeholder={deliveryTab === "live" ? "Tìm tên đề, lớp Live..." : "Tìm tên đề, khóa Record..."}
+                        placeholder={deliveryTab === "live" ? "Tìm tên bài, lớp Live..." : "Tìm tên bài, khóa Record..."}
                         className="w-full rounded-xl border border-slate-200/90 bg-white pl-8 pr-3 py-1.5 text-xs font-medium outline-none focus:border-sky-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                       />
                     </div>
 
                     {deliveryTab === "live" && quizClasses.length > 1 && (
                       <select
-                        aria-label="Lọc đề kiểm tra theo lớp Live"
+                        aria-label="Lọc bài theo lớp Live"
                         value={quizClassFilter}
                         onChange={(e) => setQuizClassFilter(e.target.value)}
                         className="w-full rounded-xl border border-slate-200/90 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 outline-none focus:border-sky-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
@@ -1636,7 +1727,7 @@ export default function TeacherQuizPage({ embedded = false } = {}) {
 
                     {deliveryTab === "record" && recordCourses.length > 1 && (
                       <select
-                        aria-label="Lọc đề kiểm tra theo khóa Record"
+                        aria-label="Lọc bài theo khóa Record"
                         value={recordCourseFilter}
                         onChange={(e) => setRecordCourseFilter(e.target.value)}
                         className="w-full rounded-xl border border-slate-200/90 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 outline-none focus:border-violet-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
@@ -1651,61 +1742,87 @@ export default function TeacherQuizPage({ embedded = false } = {}) {
 
                   <div className="min-h-0 flex-1 divide-y divide-slate-200/70 overflow-y-auto max-h-[34vh] xl:max-h-none dark:divide-slate-800/80">
                     {loading ? (
-                      <Loading loading text="Đang tải danh sách đề..." fullScreen={false} className="py-10" />
-                    ) : gradingQuizzes.length === 0 ? (
+                      <Loading loading text="Đang tải danh sách bài..." fullScreen={false} className="py-10" />
+                    ) : gradingItems.length === 0 ? (
                       <div className="p-6 text-center text-xs font-semibold text-slate-500 dark:text-slate-400">
                         {deliveryTab === "live"
-                          ? "Chưa có đề kiểm tra nào đã công bố cho lớp Live trong bộ lọc này."
-                          : "Chưa có đề kiểm tra nào đã công bố cho khóa Record trong bộ lọc này."}
+                          ? "Chưa có đề kiểm tra hay bài tập tự luận nào trong bộ lọc này."
+                          : "Chưa có đề kiểm tra hay bài tập tự luận nào trong khóa Record."}
                       </div>
                     ) : (
-                      gradingQuizzes.map((quiz) => {
-                        const active = selectedGradingQuiz && String(selectedGradingQuiz.id) === String(quiz.id);
-                        const expired = isQuizExpired(quiz);
+                      gradingItems.map((item) => {
+                        const isAssignment = item.itemKind === "assignment";
+                        const active = selectedGradingItem && selectedGradingItem.itemKey === item.itemKey;
+                        const expired = !isAssignment && isQuizExpired(item);
+                        const pendingCount = Number(item.pendingEssayCount || item.pendingCount || 0);
                         return (
                           <button
-                            key={quiz.id}
+                            key={item.itemKey}
                             type="button"
-                            onClick={() => setSelectedGradingQuizId(quiz.id)}
+                            onClick={() => setSelectedGradingKey(item.itemKey)}
                             className={`relative w-full px-3.5 py-3 text-left transition ${
                               active
-                                ? deliveryTab === "record"
-                                  ? "bg-white dark:bg-slate-900 shadow-2xs"
-                                  : "bg-white dark:bg-slate-900 shadow-2xs"
+                                ? "bg-white dark:bg-slate-900 shadow-2xs"
                                 : "hover:bg-white/75 dark:hover:bg-slate-900/50"
                             }`}
                           >
                             {active && (
                               <span
                                 className={`absolute inset-y-0 left-0 w-1 ${
-                                  deliveryTab === "record" ? "bg-violet-600" : "bg-sky-600"
+                                  isAssignment
+                                    ? "bg-amber-500"
+                                    : deliveryTab === "record"
+                                      ? "bg-violet-600"
+                                      : "bg-sky-600"
                                 }`}
                               />
                             )}
+                            <div className="mb-1 flex flex-wrap items-center gap-1">
+                              {isAssignment ? (
+                                <span className="rounded bg-amber-100 px-1.5 py-0.2 text-[9px] font-black uppercase text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
+                                  Tự luận
+                                </span>
+                              ) : item.hasEssayQuestions ? (
+                                <span className="rounded bg-sky-100 px-1.5 py-0.2 text-[9px] font-black uppercase text-sky-700 dark:bg-sky-950/70 dark:text-sky-300">
+                                  Quiz · Có TL
+                                </span>
+                              ) : (
+                                <span className="rounded bg-slate-200/80 px-1.5 py-0.2 text-[9px] font-bold uppercase text-slate-600 dark:bg-slate-800 dark:text-slate-400">
+                                  Quiz
+                                </span>
+                              )}
+                              {pendingCount > 0 && (
+                                <span className="rounded-full bg-amber-500 px-1.5 py-0.2 text-[9px] font-black text-white">
+                                  {pendingCount} chờ chấm
+                                </span>
+                              )}
+                            </div>
                             <div className="flex items-start justify-between gap-2">
                               <p className={`line-clamp-2 text-xs leading-snug ${
                                 active
                                   ? "font-black text-sky-900 dark:text-white"
                                   : "font-bold text-slate-800 dark:text-slate-200"
                               }`}>
-                                {quiz.title}
+                                {item.title}
                               </p>
                               <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-black ${
-                                Number(quiz.attemptsCount || 0) > 0
+                                Number(item.attemptsCount || 0) > 0
                                   ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-300"
                                   : expired
                                     ? "bg-slate-200/80 text-slate-600 dark:bg-slate-800 dark:text-slate-400"
                                     : "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400"
                               }`}>
-                                {quiz.attemptsCount || 0} nộp
+                                {item.attemptsCount || 0} nộp
                               </span>
                             </div>
                             <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
                               <span className="truncate font-medium">
-                                {deliveryTab === "record" ? (quiz.courseTitle || quiz.classTitle) : quiz.classTitle}
+                                {deliveryTab === "record" ? (item.courseTitle || item.classTitle) : item.classTitle}
                               </span>
                               <span className="shrink-0 font-bold text-slate-400">
-                                {quiz.questionCount || 0}c · {quiz.timeLimitMinutes || 0}p
+                                {isAssignment
+                                  ? `${item.maxScore || 10}đ`
+                                  : `${item.questionCount || 0}c · ${item.timeLimitMinutes || 0}p`}
                               </span>
                             </div>
                           </button>
@@ -1716,27 +1833,41 @@ export default function TeacherQuizPage({ embedded = false } = {}) {
                 </aside>
               )}
 
-              {/* CỘT PHẢI: BÁO CÁO HỌC VIÊN (MẶC ĐỊNH) + PHÂN TÍCH TỪNG CÂU — LIỀN KHỐI HOÀN TOÀN */}
+              {/* CỘT PHẢI: BÁO CÁO HỌC VIÊN + CHẤM BÀI ĐỒNG NHẤT CHO CẢ QUIZ VÀ BÀI TẬP TỰ LUẬN */}
               <div className="min-w-0 min-h-0 flex-1 flex flex-col">
-                {selectedGradingQuiz ? (
-                  <QuizStatsModal
-                    quiz={selectedGradingQuiz}
-                    embeddedFullScreen
-                    seamless
-                    sidebarOpen={gradingSidebarOpen}
-                    onToggleSidebar={() => setGradingSidebarOpen((prev) => !prev)}
-                    onExpandFullScreen={() => setSelectedQuizForStats(selectedGradingQuiz)}
-                  />
+                {selectedGradingItem ? (
+                  selectedGradingItem.itemKind === "assignment" ? (
+                    <TeacherAssignmentReportPanel
+                      assignment={selectedGradingItem}
+                      sidebarOpen={gradingSidebarOpen}
+                      onToggleSidebar={() => setGradingSidebarOpen((prev) => !prev)}
+                      initialSubmissionId={
+                        initialAssignmentId && String(selectedGradingItem.id) === String(initialAssignmentId)
+                          ? initialSubmissionId
+                          : null
+                      }
+                      onAssignmentGraded={loadData}
+                    />
+                  ) : (
+                    <QuizStatsModal
+                      quiz={selectedGradingItem}
+                      embeddedFullScreen
+                      seamless
+                      sidebarOpen={gradingSidebarOpen}
+                      onToggleSidebar={() => setGradingSidebarOpen((prev) => !prev)}
+                      onExpandFullScreen={() => setSelectedQuizForStats(selectedGradingItem)}
+                    />
+                  )
                 ) : (
                   <div className="flex flex-1 min-h-[55vh] flex-col items-center justify-center p-10 text-center">
                     <FiBarChart2 className="h-10 w-10 text-slate-300 dark:text-slate-700" />
                     <h3 className="mt-3 text-sm font-black text-slate-800 dark:text-white">
-                      Chưa có đề kiểm tra để hiển thị báo cáo
+                      Chưa có bài kiểm tra hoặc bài tập tự luận để hiển thị
                     </h3>
                     <p className="mt-1 max-w-md text-xs text-slate-500 dark:text-slate-400">
                       {deliveryTab === "live"
-                        ? "Hãy chọn đề kiểm tra từ lớp Live hoặc chuyển sang tab Khóa / Lớp Record nếu bạn muốn kiểm tra đề tự học."
-                        : "Chưa có đề kiểm tra đã xuất bản trong nhóm Khóa / Lớp Record."}
+                        ? "Hãy chọn bài từ lớp Live hoặc chuyển sang tab Khóa / Lớp Record để kiểm tra bài tự học."
+                        : "Chưa có bài kiểm tra hoặc bài tập tự luận nào trong nhóm Khóa / Lớp Record."}
                     </p>
                   </div>
                 )}

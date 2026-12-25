@@ -1174,6 +1174,17 @@ export default function QuizPlayerPage() {
                         <RichMathText value={localizedText(q.question, showChinese)} />
                       </div>
 
+                      {(q.question.imageUrl || reviewItem?.imageUrl) && (
+                        <div className="mb-4 max-w-md rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-white p-2">
+                          <img
+                            src={q.question.imageUrl || reviewItem?.imageUrl}
+                            alt="Hình minh họa câu hỏi"
+                            className="max-h-60 mx-auto object-contain"
+                            loading="lazy"
+                          />
+                        </div>
+                      )}
+
                       {manualGrade && isOverdue && (
                         <div className="mb-4 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-100/70 dark:bg-slate-800/50 text-xs text-slate-600 dark:text-slate-300 flex items-center gap-2">
                           <FiInfo className="text-base text-slate-500 shrink-0" />

@@ -145,6 +145,9 @@ export default function TeacherQuizGradingModal({
         prompt: item.questionText || item.prompt || "",
         promptCn: promptCn || null,
         promptVi: promptVi || null,
+        imageUrl: item.imageUrl || null,
+        explanation: item.explanation || "",
+        explanationCn: item.explanationCn || "",
         points: Number(item.points) || 1,
         questionType: item.questionType,
       };
@@ -204,11 +207,19 @@ export default function TeacherQuizGradingModal({
 
   const normalizedEssay = useMemo(() => normalizeEssayResponse(essay, essayQuestions), [essay, essayQuestions]);
   const attachments = normalizedEssay.attachments;
-  const essayGroups = useMemo(() => essayQuestions.map((question) => ({
-    ...question,
-    attachments: attachmentsForQuestion(attachments, question.id),
-    notes: normalizedEssay.notesByQuestion[String(question.id)] || "",
-  })), [attachments, essayQuestions, normalizedEssay.notesByQuestion]);
+  const essayGroups = useMemo(() => essayQuestions.map((question) => {
+    const qKey = String(question.id);
+    const directAnswer = attempt?.answers?.[qKey];
+    const directText = typeof directAnswer === "string"
+      ? directAnswer
+      : (typeof directAnswer?.text === "string" ? directAnswer.text : "");
+    return {
+      ...question,
+      attachments: attachmentsForQuestion(attachments, question.id),
+      text: normalizedEssay.textByQuestion?.[qKey] || directText || "",
+      notes: normalizedEssay.notesByQuestion?.[qKey] || "",
+    };
+  }), [attachments, attempt?.answers, essayQuestions, normalizedEssay.notesByQuestion, normalizedEssay.textByQuestion]);
 
   const unassignedAttachments = useMemo(
     () => attachments.filter((attachment) => !attachment?.questionId),
@@ -684,40 +695,93 @@ export default function TeacherQuizGradingModal({
                           {/* Card Body */}
                           <div className="p-4 space-y-3.5">
                             {/* Prompt */}
-                            {group.prompt && (
+                            {(group.prompt || group.promptCn) && (
                               <div className="text-sm text-slate-800 dark:text-slate-200 leading-relaxed">
                                 <RichMathText value={getLocalizedPrompt(group)} />
                               </div>
                             )}
 
-                            {/* Student Photos */}
+                            {/* Question diagram if present */}
+                            {group.imageUrl && (
+                              <div className="max-w-sm rounded-xl border border-slate-200 bg-white p-2 dark:border-slate-700">
+                                <img
+                                  src={group.imageUrl}
+                                  alt={`Hình minh họa Câu ${group.displayNumber}`}
+                                  className="max-h-52 mx-auto object-contain"
+                                  loading="lazy"
+                                />
+                              </div>
+                            )}
+
+                            {/* Reference solution collapsible */}
+                            {(group.explanation || group.explanationCn) && (
+                              <details className="rounded-xl border border-sky-200/70 bg-sky-50/50 px-3 py-2 text-xs text-sky-900 dark:border-sky-900/50 dark:bg-sky-950/25 dark:text-sky-200">
+                                <summary className="cursor-pointer font-semibold select-none">
+                                  Xem hướng dẫn chấm / đáp án mẫu
+                                </summary>
+                                <div className="mt-2 border-t border-sky-200/60 pt-2 leading-relaxed dark:border-sky-900/40">
+                                  <RichMathText value={getLocalizedExplanation(group)} />
+                                </div>
+                              </details>
+                            )}
+
+                            {/* Student typed essay text */}
+                            {group.text && (
+                              <div className="rounded-xl border border-amber-200/80 bg-amber-50/40 px-3.5 py-2.5 text-xs text-slate-800 dark:border-amber-900/50 dark:bg-amber-950/20 dark:text-slate-100">
+                                <span className="block text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300 mb-1">
+                                  Bài tự luận học viên đã nhập
+                                </span>
+                                <p className="whitespace-pre-wrap leading-6">{group.text}</p>
+                              </div>
+                            )}
+
+                            {/* Student Photos / PDFs */}
                             {group.attachments.length > 0 ? (
                               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                {group.attachments.map((att, idx) => (
+                                {group.attachments.map((att, idx) => {
+                                  const isPdf = Boolean(att.isPdf) || String(att.mimeType || "").toLowerCase() === "application/pdf" || /\.pdf$/i.test(String(att.name || ""));
+                                  return (
                                   <div
                                     key={att.id || idx}
                                     className="group relative overflow-hidden rounded-xl border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-950"
                                   >
-                                    <button
-                                      type="button"
-                                      className="relative flex h-48 w-full cursor-zoom-in items-center justify-center overflow-hidden bg-slate-950/5 dark:bg-slate-950"
-                                      onClick={() => { setLightboxImg(att.url); setRotation(0); }}
-                                    >
-                                      <img
-                                        src={att.url}
-                                        alt={att.name || `Trang ${idx + 1}`}
-                                        className="h-full w-full object-contain transition duration-200 group-hover:scale-[1.03]"
-                                        loading="lazy"
-                                      />
-                                      <span className="absolute inset-0 flex items-center justify-center bg-slate-950/35 opacity-0 transition group-hover:opacity-100">
-                                        <span className="inline-flex items-center gap-1.5 rounded-lg bg-white/95 px-2.5 py-1 text-xs font-semibold text-slate-900 shadow-sm dark:bg-slate-900/95 dark:text-white">
-                                          <FiMaximize2 className="h-3.5 w-3.5" /> Phóng to
+                                    {isPdf ? (
+                                      <a
+                                        href={att.url}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="flex h-44 w-full flex-col items-center justify-center gap-2 bg-slate-100/80 px-4 text-center hover:bg-slate-200/70 dark:bg-slate-900 dark:hover:bg-slate-800 transition"
+                                      >
+                                        <FiFileText className="h-9 w-9 text-rose-500" />
+                                        <span className="max-w-full truncate text-xs font-bold text-slate-700 dark:text-slate-200">
+                                          {att.name || `Tệp PDF ${idx + 1}`}
                                         </span>
-                                      </span>
-                                    </button>
+                                        <span className="text-[11px] font-semibold text-blue-600 dark:text-sky-400">
+                                          Mở file PDF trong tab mới ↗
+                                        </span>
+                                      </a>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        className="relative flex h-48 w-full cursor-zoom-in items-center justify-center overflow-hidden bg-slate-950/5 dark:bg-slate-950"
+                                        onClick={() => { setLightboxImg(att.url); setRotation(0); }}
+                                      >
+                                        <img
+                                          src={att.url}
+                                          alt={att.name || `Trang ${idx + 1}`}
+                                          className="h-full w-full object-contain transition duration-200 group-hover:scale-[1.03]"
+                                          loading="lazy"
+                                        />
+                                        <span className="absolute inset-0 flex items-center justify-center bg-slate-950/35 opacity-0 transition group-hover:opacity-100">
+                                          <span className="inline-flex items-center gap-1.5 rounded-lg bg-white/95 px-2.5 py-1 text-xs font-semibold text-slate-900 shadow-sm dark:bg-slate-900/95 dark:text-white">
+                                            <FiMaximize2 className="h-3.5 w-3.5" /> Phóng to
+                                          </span>
+                                        </span>
+                                      </button>
+                                    )}
                                     <div className="flex items-center justify-between gap-2 border-t border-slate-200 bg-white px-3 py-1.5 text-[11px] dark:border-slate-800 dark:bg-slate-900">
                                       <span className="truncate font-medium text-slate-600 dark:text-slate-300">
-                                        Trang {idx + 1}{att.size ? ` · ${Math.round(att.size / 1024)} KB` : ""}
+                                        {isPdf ? (att.name || `PDF ${idx + 1}`) : `Trang ${idx + 1}`}{att.size ? ` · ${Math.round(att.size / 1024)} KB` : ""}
                                       </span>
                                       <a
                                         href={att.url}
@@ -730,16 +794,17 @@ export default function TeacherQuizGradingModal({
                                       </a>
                                     </div>
                                   </div>
-                                ))}
+                                  );
+                                })}
                               </div>
-                            ) : (
+                            ) : !group.text ? (
                               <p className="rounded-xl border border-dashed border-slate-200 px-3 py-2.5 text-center text-xs text-slate-400 dark:border-slate-800">
-                                Học viên không đính kèm ảnh cho câu này.
+                                Học viên chưa nhập chữ hoặc đính kèm tệp cho câu này.
                               </p>
-                            )}
+                            ) : null}
 
-                            {/* Student note */}
-                            {group.notes && (
+                            {/* Student note (avoid duplicating if same as text) */}
+                            {group.notes && group.notes !== group.text && (
                               <div className="rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-700 dark:bg-slate-800/60 dark:text-slate-300">
                                 <span className="font-semibold text-slate-500 dark:text-slate-400">Ghi chú HS: </span>
                                 <span className="whitespace-pre-wrap">{group.notes}</span>
@@ -1303,9 +1368,20 @@ export default function TeacherQuizGradingModal({
                               </div>
                             </div>
 
-                            {item.questionText && (
+                            {(item.questionText || item.questionTextCn) && (
                               <div className="text-sm text-slate-800 dark:text-slate-200 leading-relaxed">
                                 <RichMathText value={getLocalizedMcQuestion(item)} />
+                              </div>
+                            )}
+
+                            {item.imageUrl && (
+                              <div className="max-w-sm rounded-xl border border-slate-200 bg-white p-2 dark:border-slate-700">
+                                <img
+                                  src={item.imageUrl}
+                                  alt={`Hình minh họa Câu ${item.position || (index + 1)}`}
+                                  className="max-h-52 mx-auto object-contain"
+                                  loading="lazy"
+                                />
                               </div>
                             )}
 
