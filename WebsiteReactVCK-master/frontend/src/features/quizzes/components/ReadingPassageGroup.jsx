@@ -113,8 +113,8 @@ export default function ReadingPassageGroup({
     }));
 
   const handleSave = () => {
-    if (!group.passageText.trim()) {
-      alert('Vui lòng nhập đoạn văn đọc hiểu');
+    if (!group.passageText.trim() && !group.passageTextCn?.trim() && !group.passageImageUrl) {
+      alert('Vui lòng nhập đoạn văn đọc hiểu hoặc thêm ảnh minh họa');
       return;
     }
 

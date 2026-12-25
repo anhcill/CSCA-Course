@@ -146,8 +146,8 @@ export default function FillBlankGroup({
   };
 
   const handleSave = () => {
-    if (group.clozeMode === 'passage' && !group.passageText.trim()) {
-      alert('Dạng đoạn văn cần có nội dung đoạn văn.');
+    if (group.clozeMode === 'passage' && !group.passageText.trim() && !group.passageTextCn?.trim() && !group.passageImageUrl) {
+      alert('Dạng đoạn văn cần có nội dung đoạn văn hoặc ảnh minh họa.');
       return;
     }
 

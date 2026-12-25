@@ -619,11 +619,11 @@ router.get("/gradebook/summary", ...adminOnly, async (req, res) => {
 
     // All available classes for filtering dropdown
     const availableClassesRes = await client.query(
-      `SELECT lc.id, lc.title, COALESCE(c.title, c.name) AS course_title
+      `SELECT lc.id, lc.title, lc.created_at, COALESCE(c.title, c.name) AS course_title
        FROM live_classes lc
        LEFT JOIN courses c ON c.id = lc.course_id
        WHERE lc.status <> 'cancelled'
-       ORDER BY lc.title ASC`
+       ORDER BY lc.created_at DESC, lc.id DESC`
     );
 
     return res.json({
@@ -1974,9 +1974,9 @@ router.get("/courses/:id/session-curriculum", ...adminOnly, async (req, res) => 
     if (!course) return sendError(res, 404, "Không tìm thấy khóa học", "NOT_FOUND");
     const [classes, sessions, teachers] = await Promise.all([
       query(
-        `SELECT id, title, status, instructor_id
+        `SELECT id, title, status, instructor_id, created_at
          FROM live_classes WHERE course_id = $1
-         ORDER BY CASE status WHEN 'active' THEN 0 ELSE 1 END, title, id`,
+         ORDER BY CASE status WHEN 'active' THEN 0 ELSE 1 END, created_at DESC, id DESC`,
         [courseId],
       ),
       query(

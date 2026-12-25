@@ -900,7 +900,7 @@ router.get("/teacher/classes-lookup", protectRoute, requireTeacher, async (req, 
   try {
     const isAdmin = req.user.role === "admin";
     const classesRes = await query(
-      `SELECT lc.id, lc.title, lc.status, lc.course_id,
+      `SELECT lc.id, lc.title, lc.status, lc.course_id, lc.created_at,
               COALESCE(c.title, c.name) AS course_title, c.category AS course_category
        FROM live_classes lc
        LEFT JOIN courses c ON c.id = lc.course_id
@@ -914,7 +914,7 @@ router.get("/teacher/classes-lookup", protectRoute, requireTeacher, async (req, 
              WHERE assigned.live_class_id = lc.id AND assigned.teacher_id = $2
            )
          ))
-       ORDER BY lc.created_at DESC`,
+       ORDER BY lc.created_at DESC, lc.id DESC`,
       [isAdmin, req.user.id],
     );
 
@@ -946,6 +946,7 @@ router.get("/teacher/classes-lookup", protectRoute, requireTeacher, async (req, 
       id: String(c.id),
       title: c.title,
       status: c.status,
+      createdAt: c.created_at || null,
       courseId: c.course_id ? String(c.course_id) : null,
       courseTitle: c.course_title || "Khóa học",
       courseCategory: c.course_category || "CSCA",

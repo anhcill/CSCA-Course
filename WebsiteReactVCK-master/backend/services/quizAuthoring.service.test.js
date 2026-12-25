@@ -167,6 +167,84 @@ test("document import aliases normalize into the authoring contract", () => {
   assert.equal(result.items[1].questions[0].correctAnswer, "B");
 });
 
+test("published quizzes accept Chinese-only, English-only, or image-only questions, options, and passages", () => {
+  const result = normalizeQuizAuthoringItems([
+    {
+      kind: "question",
+      questionType: "single_choice",
+      questionText: "",
+      questionTextCn: "关于力,下列说法正确的是()。",
+      options: [
+        { key: "A", text: "", textCn: "力可以脱离物体单独存在" },
+        { key: "B", text: "", textCn: "力是物体与物体之间的相互作用" },
+      ],
+      correctAnswer: "B",
+      points: 1,
+    },
+    {
+      kind: "question",
+      questionType: "essay",
+      questionText: "",
+      questionTextCn: "一根弹簧原长 12 cm...",
+      points: 2,
+    },
+    {
+      kind: "question",
+      questionType: "single_choice",
+      questionText: "",
+      imageUrl: "https://cdn.example.com/q-diagram.png",
+      options: [
+        { key: "A", text: "", textEn: "Option A" },
+        { key: "B", text: "", imageUrl: "https://cdn.example.com/opt-b.png" },
+      ],
+      correctAnswer: "A",
+      points: 1,
+    },
+    {
+      kind: "reading_group",
+      passageText: "",
+      passageTextCn: "阅读下面的短文并回答问题。",
+      questions: [
+        {
+          questionType: "reading_item",
+          questionText: "",
+          questionTextEn: "What is the main idea?",
+          options: [
+            { key: "A", text: "", textEn: "Idea A" },
+            { key: "B", text: "", textEn: "Idea B" },
+          ],
+          correctAnswer: "A",
+        },
+      ],
+    },
+  ], { allowIncomplete: false });
+  assert.equal(result.questionCount, 4);
+  assert.equal(result.maxScore, 5);
+
+  assert.throws(
+    () => normalizeQuizAuthoringItems([{
+      kind: "question",
+      questionType: "single_choice",
+      questionText: "",
+      questionTextCn: "",
+      options: [{ key: "A", text: "A" }, { key: "B", text: "B" }],
+      correctAnswer: "A",
+    }], { allowIncomplete: false }),
+    (error) => error instanceof QuizAuthoringValidationError && error.path === "items[0].questionText",
+  );
+
+  assert.throws(
+    () => normalizeQuizAuthoringItems([{
+      kind: "question",
+      questionType: "single_choice",
+      questionTextCn: "关于力",
+      options: [{ key: "A", text: "", textCn: "" }, { key: "B", text: "", textCn: "B" }],
+      correctAnswer: "B",
+    }], { allowIncomplete: false }),
+    (error) => error instanceof QuizAuthoringValidationError && error.path === "items[0].options[0].text",
+  );
+});
+
 test("migration registry builds the MOLI schema without changing legacy quiz data", async (t) => {
   const db = new PGlite();
   t.after(() => db.close());

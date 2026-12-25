@@ -50,8 +50,8 @@ const parseJson = (value, fallback) => {
 
 const cleanString = (value, maxLength, path, { required = false } = {}) => {
   const text = typeof value === "string" ? value.trim() : "";
-  if (required && !text) throw new QuizAuthoringValidationError(path, "Truong nay khong duoc de trong");
-  if (text.length > maxLength) throw new QuizAuthoringValidationError(path, `Noi dung vuot qua ${maxLength} ky tu`);
+  if (required && !text) throw new QuizAuthoringValidationError(path, "Trường này không được để trống");
+  if (text.length > maxLength) throw new QuizAuthoringValidationError(path, `Nội dung vượt quá ${maxLength} ký tự`);
   return text;
 };
 
@@ -75,37 +75,43 @@ const normalizePoints = (value, path) => {
 };
 
 const normalizeOption = (option, index, path, allowIncomplete) => {
-  if (!isPlainObject(option)) throw new QuizAuthoringValidationError(path, "Lua chon khong hop le");
+  if (!isPlainObject(option)) throw new QuizAuthoringValidationError(path, "Lựa chọn không hợp lệ");
   const defaultKey = String.fromCharCode(65 + index);
   const key = cleanString(option.key || defaultKey, 8, `${path}.key`, { required: true }).toUpperCase();
-  const text = cleanString(option.text, 4000, `${path}.text`, { required: !allowIncomplete });
+  const text = cleanString(option.text, 4000, `${path}.text`);
+  const textCn = cleanString(option.textCn, 4000, `${path}.textCn`);
+  const textEn = cleanString(option.textEn, 4000, `${path}.textEn`);
+  const imageUrl = optionalString(option.imageUrl, 2000, `${path}.imageUrl`);
+  if (!allowIncomplete && !text && !textCn && !textEn && !imageUrl) {
+    throw new QuizAuthoringValidationError(`${path}.text`, "Lựa chọn không được để trống (cần có nội dung hoặc ảnh)");
+  }
   return {
     key,
     text,
-    textCn: cleanString(option.textCn, 4000, `${path}.textCn`),
-    textEn: cleanString(option.textEn, 4000, `${path}.textEn`),
-    imageUrl: optionalString(option.imageUrl, 2000, `${path}.imageUrl`),
+    textCn,
+    textEn,
+    imageUrl,
   };
 };
 
 const normalizeOptions = (rawOptions, type, path, allowIncomplete) => {
   if (type === "true_false" && (!Array.isArray(rawOptions) || rawOptions.length === 0)) {
     return [
-      { key: "A", text: "Dung", textCn: "", textEn: "", imageUrl: null },
+      { key: "A", text: "Đúng", textCn: "", textEn: "", imageUrl: null },
       { key: "B", text: "Sai", textCn: "", textEn: "", imageUrl: null },
     ];
   }
   if (!CHOICE_TYPES.has(type)) return [];
   if (!Array.isArray(rawOptions)) {
     if (allowIncomplete) return [];
-    throw new QuizAuthoringValidationError(path, "Cau hoi lua chon can danh sach dap an");
+    throw new QuizAuthoringValidationError(path, "Câu hỏi lựa chọn cần danh sách đáp án");
   }
   if ((!allowIncomplete && rawOptions.length < 2) || rawOptions.length > MAX_OPTIONS) {
-    throw new QuizAuthoringValidationError(path, `Cau hoi can tu 2 den ${MAX_OPTIONS} lua chon`);
+    throw new QuizAuthoringValidationError(path, `Câu hỏi cần từ 2 đến ${MAX_OPTIONS} lựa chọn`);
   }
   const options = rawOptions.map((option, index) => normalizeOption(option, index, `${path}[${index}]`, allowIncomplete));
   const keys = options.map((option) => option.key);
-  if (new Set(keys).size !== keys.length) throw new QuizAuthoringValidationError(path, "Ky hieu lua chon bi trung");
+  if (new Set(keys).size !== keys.length) throw new QuizAuthoringValidationError(path, "Ký hiệu lựa chọn bị trùng");
   return options;
 };
 
@@ -115,19 +121,19 @@ const normalizeCorrectAnswer = (value, type, options, path, allowIncomplete) => 
   if (type === "multiple_choice") {
     const raw = Array.isArray(value) ? value : parseJson(value, []);
     const answers = Array.isArray(raw) ? [...new Set(raw.map((item) => String(item).trim().toUpperCase()).filter(Boolean))] : [];
-    if (!allowIncomplete && answers.length === 0) throw new QuizAuthoringValidationError(path, "Can chon it nhat mot dap an dung");
-    if (answers.some((answer) => !optionKeys.has(answer))) throw new QuizAuthoringValidationError(path, "Dap an dung khong nam trong danh sach lua chon");
+    if (!allowIncomplete && answers.length === 0) throw new QuizAuthoringValidationError(path, "Cần chọn ít nhất một đáp án đúng");
+    if (answers.some((answer) => !optionKeys.has(answer))) throw new QuizAuthoringValidationError(path, "Đáp án đúng không nằm trong danh sách lựa chọn");
     return answers;
   }
   const answer = typeof value === "string" ? value.trim() : value === null || value === undefined ? "" : String(value).trim();
   if (!answer && allowIncomplete) return "";
-  if (!answer) throw new QuizAuthoringValidationError(path, "Chua co dap an dung");
+  if (!answer) throw new QuizAuthoringValidationError(path, "Chưa chọn đáp án đúng");
   if (CHOICE_TYPES.has(type)) {
     const key = answer.toUpperCase();
-    if (!optionKeys.has(key)) throw new QuizAuthoringValidationError(path, "Dap an dung khong nam trong danh sach lua chon");
+    if (!optionKeys.has(key)) throw new QuizAuthoringValidationError(path, "Đáp án đúng không nằm trong danh sách lựa chọn");
     return key;
   }
-  if (answer.length > 1000) throw new QuizAuthoringValidationError(path, "Dap an vuot qua 1000 ky tu");
+  if (answer.length > 1000) throw new QuizAuthoringValidationError(path, "Đáp án vượt quá 1000 ký tự");
   return answer;
 };
 
@@ -161,18 +167,26 @@ const normalizeQuestion = (question, path, { allowIncomplete = false, groupKind 
     throw new QuizAuthoringValidationError(`${path}.subQuestionNumber`, "So cau con khong hop le");
   }
 
+  const questionText = cleanString(question.questionText ?? question.question_text, 6000, `${path}.questionText`);
+  const questionTextCn = cleanString(question.questionTextCn ?? question.question_text_cn, 6000, `${path}.questionTextCn`);
+  const questionTextEn = cleanString(question.questionTextEn ?? question.question_text_en, 6000, `${path}.questionTextEn`);
+  const imageUrl = optionalString(question.imageUrl ?? question.image_url, 2000, `${path}.imageUrl`);
+  if (!allowIncomplete && !questionText && !questionTextCn && !questionTextEn && !imageUrl) {
+    throw new QuizAuthoringValidationError(`${path}.questionText`, "Nội dung câu hỏi không được để trống (cần nhập đề bài hoặc thêm ảnh)");
+  }
+
   return {
     id: normalizeClientId(question.id),
     questionType: type,
-    questionText: cleanString(question.questionText ?? question.question_text, 6000, `${path}.questionText`, { required: !allowIncomplete }),
-    questionTextCn: cleanString(question.questionTextCn ?? question.question_text_cn, 6000, `${path}.questionTextCn`),
-    questionTextEn: cleanString(question.questionTextEn ?? question.question_text_en, 6000, `${path}.questionTextEn`),
+    questionText,
+    questionTextCn,
+    questionTextEn,
     options,
     correctAnswer,
     explanation: cleanString(question.explanation, 12000, `${path}.explanation`),
     explanationCn: cleanString(question.explanationCn ?? question.explanation_cn, 12000, `${path}.explanationCn`),
     explanationEn: cleanString(question.explanationEn ?? question.explanation_en, 12000, `${path}.explanationEn`),
-    imageUrl: optionalString(question.imageUrl ?? question.image_url, 2000, `${path}.imageUrl`),
+    imageUrl,
     explanationImageUrl: optionalString(question.explanationImageUrl ?? question.explanation_image_url, 2000, `${path}.explanationImageUrl`),
     subQuestionNumber,
     points: normalizePoints(question.points, `${path}.points`),
@@ -209,13 +223,20 @@ const normalizeGroup = (group, index, { allowIncomplete }) => {
   if (clozeMode && !["sentences", "passage"].includes(clozeMode)) {
     throw new QuizAuthoringValidationError(`${path}.clozeMode`, "Che do dien khuyet khong hop le");
   }
+  const passageText = cleanString(group.passageText, 30000, `${path}.passageText`);
+  const passageTextCn = cleanString(group.passageTextCn, 30000, `${path}.passageTextCn`);
+  const passageTextEn = cleanString(group.passageTextEn, 30000, `${path}.passageTextEn`);
+  const passageImageUrl = optionalString(group.passageImageUrl, 2000, `${path}.passageImageUrl`);
+  if (!allowIncomplete && !passageText && !passageTextCn && !passageTextEn && !passageImageUrl) {
+    throw new QuizAuthoringValidationError(`${path}.passageText`, "Nội dung đoạn văn không được để trống (cần nhập văn bản hoặc thêm ảnh)");
+  }
   return {
     id: normalizeClientId(group.id),
     kind,
-    passageText: cleanString(group.passageText, 30000, `${path}.passageText`, { required: !allowIncomplete }),
-    passageTextCn: cleanString(group.passageTextCn, 30000, `${path}.passageTextCn`),
-    passageTextEn: cleanString(group.passageTextEn, 30000, `${path}.passageTextEn`),
-    passageImageUrl: optionalString(group.passageImageUrl, 2000, `${path}.passageImageUrl`),
+    passageText,
+    passageTextCn,
+    passageTextEn,
+    passageImageUrl,
     linkedOptions: kind === "fill_blank_group" ? normalizeLinkedOptions(group.linkedOptions, `${path}.linkedOptions`) : [],
     clozeMode,
     questions: rawQuestions.map((question, questionIndex) => normalizeQuestion(

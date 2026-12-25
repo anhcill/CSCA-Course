@@ -216,7 +216,7 @@ router.get("/", adminOnly, async (req, res) => {
         LEFT JOIN courses c ON c.id = lc.course_id
         LEFT JOIN users u ON u.id = lc.instructor_id
         WHERE lc.status <> 'cancelled'
-        ORDER BY lc.title ASC
+        ORDER BY lc.id DESC
       `),
       query(`
         SELECT DISTINCT u.id, COALESCE(u.username, u.email) AS full_name, u.email

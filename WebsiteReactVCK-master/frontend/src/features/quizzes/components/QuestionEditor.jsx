@@ -208,8 +208,8 @@ export default function QuestionEditor({
   };
 
   const handleSave = () => {
-    if (!form.questionText.trim() && !form.questionTextCn.trim() && !form.questionTextEn.trim()) {
-      alert('Vui lòng nhập nội dung câu hỏi (Tiếng Việt, Tiếng Trung hoặc English)');
+    if (!form.questionText.trim() && !form.questionTextCn.trim() && !form.questionTextEn.trim() && !form.imageUrl) {
+      alert('Vui lòng nhập nội dung câu hỏi (Tiếng Việt, Tiếng Trung, English) hoặc thêm ảnh minh họa');
       return;
     }
 
@@ -220,7 +220,7 @@ export default function QuestionEditor({
 
     if (
       form.questionType === 'single_choice' &&
-      form.answers.every(a => !a.text?.trim() && !a.textCn?.trim() && !a.textEn?.trim())
+      form.answers.filter(a => a.text?.trim() || a.textCn?.trim() || a.textEn?.trim() || a.imageUrl).length < 2
     ) {
       alert('Vui lòng nhập ít nhất 2 đáp án');
       return;

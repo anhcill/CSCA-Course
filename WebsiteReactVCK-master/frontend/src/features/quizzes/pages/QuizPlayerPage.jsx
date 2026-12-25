@@ -68,13 +68,16 @@ const hasAnswerContent = (question, answers) => {
 
 const localizedText = (item, showChinese, primaryKey = 'questionText', chineseKey = 'questionTextCn') => {
   if (!item) return '';
+  const englishKey = `${primaryKey}En`;
   return showChinese
-    ? (item[chineseKey] || item[primaryKey] || '')
-    : (item[primaryKey] || item[chineseKey] || '');
+    ? (item[chineseKey] || item[primaryKey] || item[englishKey] || '')
+    : (item[primaryKey] || item[chineseKey] || item[englishKey] || '');
 };
 
 const localizedOptionText = (option, showChinese) => (
-  showChinese ? (option?.textCn || option?.text || '') : (option?.text || option?.textCn || '')
+  showChinese
+    ? (option?.textCn || option?.text || option?.textEn || '')
+    : (option?.text || option?.textCn || option?.textEn || '')
 );
 
 const hasChineseContent = (item) => {

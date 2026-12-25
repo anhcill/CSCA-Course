@@ -196,15 +196,25 @@ export const groupSessionsBySubject = (sessions = []) => {
       const classes = Array.from(group.classesMap.values())
         .map((cls) => {
           const activeClassSessions = cls.sessions.filter((s) => s.status !== "cancelled");
+          const latestSessionMs = activeClassSessions.reduce((latest, s) => {
+            const ms = new Date(s?.start_time || s?.startTime || 0).getTime();
+            return Number.isFinite(ms) ? Math.max(latest, ms) : latest;
+          }, 0);
           return {
             ...cls,
+            latestSessionMs,
             total: cls.sessions.length,
             withMeet: cls.sessions.filter((s) => s.meeting_provider === "Google Meet").length,
             customLink: activeClassSessions.filter((s) => s.meeting_url && s.meeting_provider !== "Jitsi").length,
             missingLink: activeClassSessions.filter((s) => !s.meeting_url).length,
           };
         })
-        .sort((a, b) => String(a.title || "").localeCompare(String(b.title || ""), "vi", { numeric: true }));
+        .sort((a, b) => {
+          if (b.latestSessionMs !== a.latestSessionMs) return b.latestSessionMs - a.latestSessionMs;
+          const idDiff = Number(b.id) - Number(a.id);
+          if (Number.isFinite(idDiff) && idDiff !== 0) return idDiff;
+          return String(a.title || "").localeCompare(String(b.title || ""), "vi", { numeric: true });
+        });
       const activeSessions = group.sessions.filter((s) => s.status !== "cancelled");
       return {
         key: group.key,

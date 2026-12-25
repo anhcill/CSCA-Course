@@ -1,29 +1,22 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { quizManagementPath } from '../../teacher/utils/quizManagement';
+import { quizManagementPath, sortClassesNewestFirst } from '../../teacher/utils/quizManagement';
 import toast from 'react-hot-toast';
 import {
   FiAlertCircle,
-  FiArrowDown,
   FiArrowRight,
-  FiArrowUp,
   FiCheckCircle,
   FiChevronDown,
   FiClipboard,
   FiCopy,
   FiEye,
-  FiFileText,
   FiInfo,
   FiLayers,
   FiPlus,
   FiSave,
-  FiTrash2,
   FiUpload,
 } from 'react-icons/fi';
-import QuestionEditor from './QuestionEditor.jsx';
 import QuizReview from './QuizReview.jsx';
-import ReadingPassageGroup from './ReadingPassageGroup.jsx';
-import FillBlankGroup from './FillBlankGroup.jsx';
 import PdfImportPanel from './pdf-import/PdfImportPanel.jsx';
 import BulkTextQuestionModal from './BulkTextQuestionModal.jsx';
 import CloneExistingQuizModal from './CloneExistingQuizModal.jsx';
@@ -61,6 +54,22 @@ const buildQuizPayload = (quiz) =>
     }),
     { ...quiz },
   );
+
+const formatQuizApiError = (err, fallback) => {
+  const baseMessage = err?.message || fallback;
+  const rawPath = err?.path || err?.details?.path || '';
+  if (!rawPath || typeof rawPath !== 'string') return { message: baseMessage, itemIndex: null };
+  const itemMatch = rawPath.match(/^items\[(\d+)\]/);
+  const itemIndex = itemMatch ? Number(itemMatch[1]) : null;
+  const subQMatch = rawPath.match(/\.questions\[(\d+)\]/);
+  const optMatch = rawPath.match(/\.options\[(\d+)\]/);
+  const parts = [];
+  if (itemIndex !== null) parts.push(`Mục #${itemIndex + 1}`);
+  if (subQMatch) parts.push(`Câu con ${Number(subQMatch[1]) + 1}`);
+  if (optMatch) parts.push(`Đáp án ${String.fromCharCode(65 + Number(optMatch[1]))}`);
+  if (parts.length === 0) return { message: baseMessage, itemIndex: null };
+  return { message: `${parts.join(' · ')}: ${baseMessage}`, itemIndex };
+};
 
 const createBlankQuiz = ({ classId = '', courseId = '', sessionId = '', scope = 'session' } = {}) => ({
   title: 'Đề thi mới',
@@ -129,9 +138,11 @@ export default function QuizEditorWorkspace({
   const editorParams = new URLSearchParams(location.search);
   const fromSource = editorParams.get('source') === '1';
   const recordEditor = location.pathname.startsWith('/admin/video-courses/');
-  const [activeTab, setActiveTab] = useState(() =>
-    !embedded && !isNew && !initialImportOpen && editorParams.get('view') !== 'edit' ? 'review' : 'meta'
-  );
+  const [activeTab, setActiveTab] = useState(() => {
+    if (initialImportOpen) return 'review';
+    if (!isNew && (recordEditor || editorParams.get('view') !== 'edit')) return 'review';
+    return 'meta';
+  });
   const [editingReview, setEditingReview] = useState(null);
   const reviewing = activeTab === 'review';
   const copyRequired = quizMeta.hasAttempts || quizMeta.status === 'ARCHIVED';
@@ -150,13 +161,12 @@ export default function QuizEditorWorkspace({
     reuseId: editorParams.get('reuseId'),
     quizId, classId: initialClassId, source: fromSource, record: editorParams.get('delivery') === 'record',
   });
-  const [selectedItemIndex, setSelectedItemIndex] = useState(0);
 
   // Sync optional initialImportOpen when switching mode inside TeacherCreateStudioPage
   useEffect(() => {
     if (initialImportOpen && !initialImportTriggeredRef.current && isNew) {
       initialImportTriggeredRef.current = true;
-      setActiveTab('questions');
+      setActiveTab('review');
       setIsPdfImportOpen(true);
     } else if (!initialImportOpen) {
       initialImportTriggeredRef.current = false;
@@ -196,8 +206,10 @@ export default function QuizEditorWorkspace({
 
   const availableClasses = useMemo(
     () =>
-      classList.filter(
-        (item) => item.status === 'active' || String(item.id) === String(quizMeta.liveClassId),
+      sortClassesNewestFirst(
+        classList.filter(
+          (item) => item.status === 'active' || String(item.id) === String(quizMeta.liveClassId),
+        ),
       ),
     [classList, quizMeta.liveClassId],
   );
@@ -298,11 +310,12 @@ export default function QuizEditorWorkspace({
       ...prev,
       items: [...prev.items, ...importedItems],
     }));
-    setActiveTab('questions');
-    setSelectedItemIndex(nextStartIndex);
+    reviewPosition.current = nextStartIndex;
+    setEditingReview(null);
+    setActiveTab('review');
     setBanner({
       type: 'success',
-      message: `Đã nhập thành công ${importedItems.length} mục vào đề. Kiểm tra lại và bấm Xuất bản khi sẵn sàng.`,
+      message: `Đã nhập thành công ${importedItems.length} mục vào đề. Lướt kiểm tra và bấm “Sửa câu” nếu cần chỉnh, rồi bấm Xuất bản.`,
     });
   };
 
@@ -382,51 +395,10 @@ export default function QuizEditorWorkspace({
       ...prev,
       items: [...prev.items, newItem],
     }));
-    setSelectedItemIndex(nextIdx);
-    setActiveTab('questions');
+    reviewPosition.current = nextIdx;
+    setEditingReview(nextIdx);
+    setActiveTab('review');
   };
-
-  const handleRemoveItem = (index) => {
-    if (!window.confirm('Bạn có chắc chắn muốn xóa mục này?')) return;
-    setQuizMeta((prev) => ({
-      ...prev,
-      items: prev.items.filter((_, i) => i !== index),
-    }));
-    if (selectedItemIndex >= index && selectedItemIndex > 0) {
-      setSelectedItemIndex(selectedItemIndex - 1);
-    }
-  };
-
-  const handleMoveItem = (index, direction) => {
-    const targetIndex = index + direction;
-    if (targetIndex < 0 || targetIndex >= quizMeta.items.length) return;
-    setQuizMeta((prev) => {
-      const items = [...prev.items];
-      const temp = items[index];
-      items[index] = items[targetIndex];
-      items[targetIndex] = temp;
-      return { ...prev, items };
-    });
-    setSelectedItemIndex(targetIndex);
-  };
-
-  const handleUpdateCurrentItem = useCallback(
-    (updatedData) => {
-      setQuizMeta((prev) => {
-        const items = [...prev.items];
-        items[selectedItemIndex] = {
-          ...items[selectedItemIndex],
-          ...updatedData,
-        };
-        return { ...prev, items };
-      });
-      setBanner({
-        type: 'success',
-        message: 'Đã cập nhật nội dung câu hỏi vào bản soạn thảo.',
-      });
-    },
-    [selectedItemIndex],
-  );
 
   const reportValidationError = (message, targetTab = null) => {
     setBanner({ type: 'error', message });
@@ -468,12 +440,16 @@ export default function QuizEditorWorkspace({
       }
     }
     if (quizMeta.items.length === 0) {
-      return reportValidationError('Đề thi cần ít nhất 1 câu hỏi hoặc nhóm bài tập.', 'questions');
+      return reportValidationError('Đề thi cần ít nhất 1 câu hỏi hoặc nhóm bài tập.', 'review');
     }
     return true;
   };
 
   const handleSaveDraft = async () => {
+    if (editingReview !== null) {
+      toast.error('Vui lòng bấm “Lưu câu” hoặc “Hủy sửa” ở câu đang mở trước khi lưu đề.');
+      return;
+    }
     if (!validateQuiz()) return;
 
     let metadataSaved = false;
@@ -519,17 +495,28 @@ export default function QuizEditorWorkspace({
         onSaved?.(savedQuiz);
       }
     } catch (err) {
-      const msg = metadataSaved
-        ? 'Cấu hình đã lưu, nhưng nội dung câu hỏi chưa đồng bộ được.'
-        : (err?.message || 'Không thể lưu thay đổi lên máy chủ.');
-      toast.error(msg);
-      setBanner({ type: 'error', message: msg });
+      const formatted = formatQuizApiError(
+        err,
+        metadataSaved
+          ? 'Cấu hình đã lưu, nhưng nội dung câu hỏi chưa đồng bộ được.'
+          : 'Không thể lưu thay đổi lên máy chủ.',
+      );
+      toast.error(formatted.message);
+      setBanner({ type: 'error', message: formatted.message });
+      if (formatted.itemIndex !== null) {
+        reviewPosition.current = formatted.itemIndex;
+        setActiveTab('review');
+      }
     } finally {
       setSaving(false);
     }
   };
 
   const handlePublish = async () => {
+    if (editingReview !== null) {
+      toast.error('Vui lòng bấm “Lưu câu” hoặc “Hủy sửa” ở câu đang mở trước khi xuất bản.');
+      return;
+    }
     if (!validateQuiz({ requireTarget: true })) return;
 
     try {
@@ -560,21 +547,34 @@ export default function QuizEditorWorkspace({
       });
       onPublished?.(publishedQuiz);
     } catch (err) {
-      const msg = err?.message || 'Không thể xuất bản đề. Hãy kiểm tra lớp, buổi học và câu hỏi.';
-      toast.error(msg);
-      setBanner({ type: 'error', message: msg });
+      const formatted = formatQuizApiError(
+        err,
+        'Không thể xuất bản đề. Hãy kiểm tra lớp, buổi học và câu hỏi.',
+      );
+      toast.error(formatted.message);
+      setBanner({ type: 'error', message: formatted.message });
+      if (formatted.itemIndex !== null) {
+        reviewPosition.current = formatted.itemIndex;
+        setActiveTab('review');
+      }
     } finally {
       setSaving(false);
     }
   };
 
-  const currentItem = quizMeta.items[selectedItemIndex];
   const saveReviewItem = async (index, updated) => {
     if (saving || loading || loadError) return;
-    if (!updated && !window.confirm('Xóa mục này khỏi đề và lưu ngay?')) return;
+    if (!updated && !window.confirm('Xóa mục này khỏi đề?')) return;
     const items = updated
       ? quizMeta.items.map((item, i) => i === index ? updated : item)
       : quizMeta.items.filter((_, i) => i !== index);
+    if (isNew || !activeQuizId) {
+      setQuizMeta((prev) => ({ ...prev, items }));
+      reviewPosition.current = items.length ? Math.min(index, items.length - 1) : null;
+      setEditingReview(null);
+      toast.success(updated ? 'Đã cập nhật câu hỏi' : 'Đã xóa khỏi đề');
+      return;
+    }
     try {
       setSaving(true);
       if (copyRequired) {
@@ -602,11 +602,40 @@ export default function QuizEditorWorkspace({
         toast.success(updated ? 'Đã lưu câu hỏi' : 'Đã xóa khỏi đề');
         onSaved?.(response.data);
       }
-      reviewPosition.current = Math.min(index, items.length - 1);
-      setSelectedItemIndex(reviewPosition.current);
+      reviewPosition.current = items.length ? Math.min(index, items.length - 1) : null;
       setEditingReview(null);
     } catch (error) {
-      toast.error(error.message || 'Không thể lưu câu hỏi. Vui lòng thử lại.');
+      const formatted = formatQuizApiError(error, 'Không thể lưu câu hỏi. Vui lòng thử lại.');
+      toast.error(formatted.message);
+      setBanner({ type: 'error', message: formatted.message });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleMoveReviewItem = async (index, direction) => {
+    const targetIndex = index + direction;
+    if (saving || loading || loadError || copyRequired || editingReview !== null) return;
+    if (targetIndex < 0 || targetIndex >= quizMeta.items.length) return;
+    const items = [...quizMeta.items];
+    const temp = items[index];
+    items[index] = items[targetIndex];
+    items[targetIndex] = temp;
+    if (isNew || !activeQuizId) {
+      setQuizMeta((prev) => ({ ...prev, items }));
+      reviewPosition.current = targetIndex;
+      return;
+    }
+    try {
+      setSaving(true);
+      const response = await updateTeacherQuizItems(activeQuizId, items);
+      const savedItems = response.data?.items || items;
+      initialItemsSnapshotRef.current = JSON.stringify(savedItems);
+      setQuizMeta((prev) => ({ ...prev, items: savedItems }));
+      reviewPosition.current = targetIndex;
+    } catch (error) {
+      const formatted = formatQuizApiError(error, 'Không thể đổi thứ tự câu hỏi.');
+      toast.error(formatted.message);
     } finally {
       setSaving(false);
     }
@@ -725,29 +754,14 @@ export default function QuizEditorWorkspace({
                 </h1>
               </div>
             </div>
-            {reviewing ? (
-              <button type="button" disabled={saving || loading || !!loadError || editingReview !== null}
-                onClick={() => setActiveTab('meta')}
-                className="shrink-0 rounded-xl bg-blue-600 px-5 py-2 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-50">
-                Sửa đề
-              </button>
-            ) : actionButtons}
+            {actionButtons}
           </div>
         </header>
       )}
 
       <div className={embedded ? 'space-y-4' : 'mx-auto max-w-screen-2xl px-4 sm:px-6 pt-5 space-y-4'}>
-        {reviewing && !loadError && (loading ? <p className="text-slate-500">Đang tải đề…</p> :
-          <QuizReview quiz={quizMeta} count={questionCount} score={maxScore}
-            editing={editingReview} saving={saving} copyRequired={copyRequired}
-            setEditing={(index) => {
-              reviewPosition.current = index ?? editingReview;
-              setEditingReview(index);
-            }}
-            onChange={saveReviewItem} />
-        )}
         {/* Feedback Banner */}
-        {banner && (!reviewing || loadError) && (
+        {banner && (
           <div
             className={`flex items-center justify-between gap-3 rounded-2xl border px-4 py-2.5 text-xs font-medium ${
               banner.type === 'success'
@@ -778,43 +792,36 @@ export default function QuizEditorWorkspace({
         )}
 
         {/* Unified Step Bar + Inline Readiness Pills */}
-        {!reviewing && (
         <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/90 bg-white px-4 py-3 shadow-xs dark:border-slate-800 dark:bg-slate-900 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex flex-wrap items-center gap-2">
-            {!embedded && !isNew && (
-              <button type="button" disabled={saving} onClick={() => {
-                reviewPosition.current = selectedItemIndex;
-                setActiveTab('review');
-              }} className="rounded-lg bg-blue-50 px-3 py-2 text-xs font-bold text-blue-700 dark:bg-blue-950 dark:text-blue-300">
-                Xem tổng quan
-              </button>
-            )}
             <div className="inline-flex rounded-xl bg-slate-100 p-1 dark:bg-slate-950">
               <button
                 type="button"
-                onClick={() => setActiveTab('meta')}
+                disabled={saving}
+                onClick={() => setActiveTab('review')}
                 className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                  reviewing
+                    ? 'bg-white text-blue-700 shadow-2xs dark:bg-slate-800 dark:text-sky-300'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-400'
+                }`}
+              >
+                Xem &amp; Sửa câu hỏi ({questionCount})
+              </button>
+              <button
+                type="button"
+                disabled={saving || editingReview !== null}
+                onClick={() => setActiveTab('meta')}
+                className={`rounded-lg px-3 py-1.5 text-xs font-bold transition disabled:opacity-50 ${
                   activeTab === 'meta'
                     ? 'bg-white text-blue-700 shadow-2xs dark:bg-slate-800 dark:text-sky-300'
                     : 'text-slate-600 hover:text-slate-900 dark:text-slate-400'
                 }`}
               >
-                1. Thông tin & Lớp học
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('questions')}
-                className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-                  activeTab === 'questions'
-                    ? 'bg-white text-blue-700 shadow-2xs dark:bg-slate-800 dark:text-sky-300'
-                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-400'
-                }`}
-              >
-                2. Câu hỏi & Nhóm bài tập ({questionCount})
+                Thông tin &amp; Lớp học
               </button>
             </div>
 
-            {/* Compact Status Pills (replaces bulky 4 KPI cards) */}
+            {/* Compact Status Pills */}
             <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
               <span
                 className={`rounded-full px-2.5 py-0.5 ${
@@ -833,7 +840,6 @@ export default function QuizEditorWorkspace({
 
           {embedded && actionButtons}
         </div>
-        )}
 
         {/* TAB 1: CLEAN 2-COLUMN METADATA & CLASS TARGETS */}
         {activeTab === 'meta' && (
@@ -907,7 +913,7 @@ export default function QuizEditorWorkspace({
                   <button
                     type="button"
                     onClick={() => {
-                      setActiveTab('questions');
+                      setActiveTab('review');
                       setIsBulkPasteOpen(true);
                     }}
                     className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-900 dark:bg-indigo-950/50 dark:text-indigo-300 transition"
@@ -917,7 +923,7 @@ export default function QuizEditorWorkspace({
                   <button
                     type="button"
                     onClick={() => {
-                      setActiveTab('questions');
+                      setActiveTab('review');
                       setIsPdfImportOpen(true);
                     }}
                     className="inline-flex items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-bold text-sky-700 hover:bg-sky-100 dark:border-sky-900 dark:bg-sky-950/50 dark:text-sky-300 transition"
@@ -927,10 +933,10 @@ export default function QuizEditorWorkspace({
                 </div>}
                 <button
                   type="button"
-                  onClick={() => setActiveTab('questions')}
+                  onClick={() => setActiveTab('review')}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-black text-white hover:bg-blue-700 transition shadow-xs"
                 >
-                  <span>Tiếp tục soạn câu hỏi ({questionCount})</span>
+                  <span>Xem &amp; Sửa câu hỏi ({questionCount})</span>
                   <FiArrowRight size={13} />
                 </button>
               </div>
@@ -1190,184 +1196,31 @@ export default function QuizEditorWorkspace({
           </div>
         )}
 
-        {/* TAB 2: QUESTIONS & GROUPS BUILDER */}
-        {activeTab === 'questions' && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            {/* Left Sidebar: Questions list */}
-            <div className="lg:col-span-4 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900 space-y-3.5">
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
-                <h3 className="text-xs font-black text-slate-900 dark:text-slate-100 uppercase tracking-wide">
-                  Cấu trúc đề ({quizMeta.items.length})
-                </h3>
-                {quizMeta.hasAttempts ? <span className="text-xs font-bold text-amber-600 dark:text-amber-300">Chỉ xem · Đã có lượt làm</span> : (
-                <div className="flex flex-wrap gap-1">
-                  <button
-                    type="button"
-                    onClick={() => handleAddItem('question')}
-                    className="inline-flex items-center gap-1 rounded-lg bg-blue-50 px-2 py-1 text-[11px] font-bold text-blue-700 hover:bg-blue-100 dark:bg-blue-950/40 dark:text-blue-300"
-                  >
-                    <FiPlus size={11} /> Câu đơn
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleAddItem('essay')}
-                    className="inline-flex items-center gap-1 rounded-lg bg-amber-50 px-2 py-1 text-[11px] font-bold text-amber-700 hover:bg-amber-100 dark:bg-amber-950/40 dark:text-amber-300"
-                  >
-                    <FiFileText size={11} /> Tự luận
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleAddItem('reading_group')}
-                    className="inline-flex items-center gap-1 rounded-lg bg-purple-50 px-2 py-1 text-[11px] font-bold text-purple-700 hover:bg-purple-100 dark:bg-purple-950/40 dark:text-purple-300"
-                  >
-                    <FiLayers size={11} /> Đọc hiểu
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleAddItem('fill_blank_group')}
-                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2 py-1 text-[11px] font-bold text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300"
-                  >
-                    <FiFileText size={11} /> Điền từ
-                  </button>
-                </div>
-                )}
-              </div>
-
-              <div className="space-y-2 max-h-[640px] overflow-y-auto pr-1">
-                {quizMeta.items.map((item, idx) => {
-                  const isSelected = selectedItemIndex === idx;
-                  const itemKind = item.kind || 'question';
-                  const badgeColor =
-                    itemKind === 'question'
-                      ? 'bg-blue-100 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300'
-                      : itemKind === 'reading_group'
-                      ? 'bg-purple-100 text-purple-700 dark:bg-purple-950/50 dark:text-purple-300'
-                      : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300';
-
-                  const itemLabel =
-                    itemKind === 'question'
-                      ? item.questionType === 'essay' || item.questionType === 'translation'
-                        ? 'Tự luận'
-                        : 'Trắc nghiệm'
-                      : itemKind === 'reading_group'
-                      ? 'Đọc hiểu'
-                      : 'Điền từ';
-
-                  const previewSummary =
-                    itemKind === 'question'
-                      ? item.questionText || item.questionTextCn || 'Chưa nhập đề bài'
-                      : item.passageText || 'Chưa nhập đoạn văn';
-
-                  return (
-                    <div
-                      key={item.id || idx}
-                      onClick={() => setSelectedItemIndex(idx)}
-                      className={`flex cursor-pointer items-start justify-between gap-2 rounded-xl border p-3 text-xs transition-all ${
-                        isSelected
-                          ? 'border-blue-500 bg-blue-50/70 dark:bg-blue-950/40 shadow-2xs'
-                          : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50'
-                      }`}
-                    >
-                      <div className="flex items-start gap-2 overflow-hidden flex-1">
-                        <span className="font-bold text-slate-500">#{idx + 1}</span>
-                        <div className="truncate flex-1">
-                          <div className="flex items-center gap-1.5 mb-0.5">
-                            <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${badgeColor}`}>
-                              {itemLabel}
-                            </span>
-                            {item.subQuestions?.length > 0 && (
-                              <span className="text-[10px] text-slate-400">({item.subQuestions.length} câu)</span>
-                            )}
-                            {item.questions?.length > 0 && (
-                              <span className="text-[10px] text-slate-400">({item.questions.length} câu)</span>
-                            )}
-                          </div>
-                          <p className="text-slate-600 dark:text-slate-300 truncate text-[11px]">{previewSummary}</p>
-                        </div>
-                      </div>
-
-                      {!quizMeta.hasAttempts && <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleMoveItem(idx, -1);
-                          }}
-                          disabled={idx === 0}
-                          className="p-1 text-slate-400 hover:text-slate-700 disabled:opacity-20"
-                          title="Lên trên"
-                        >
-                          <FiArrowUp size={12} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleMoveItem(idx, 1);
-                          }}
-                          disabled={idx === quizMeta.items.length - 1}
-                          className="p-1 text-slate-400 hover:text-slate-700 disabled:opacity-20"
-                          title="Xuống dưới"
-                        >
-                          <FiArrowDown size={12} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleRemoveItem(idx);
-                          }}
-                          className="p-1 text-slate-400 hover:text-rose-600"
-                          title="Xóa mục này"
-                        >
-                          <FiTrash2 size={12} />
-                        </button>
-                      </div>}
-                    </div>
-                  );
-                })}
-
-                {quizMeta.items.length === 0 && (
-                  <div className="py-6 text-center text-xs text-slate-400">
-                    Chưa có câu hỏi nào. Dùng các nút bên trên hoặc ở khung bên phải để thêm.
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Right Editor Area */}
-            <fieldset disabled={quizMeta.hasAttempts} className="min-w-0 lg:col-span-8">
-              {currentItem ? (
-                <>
-                  {currentItem.kind === 'question' && (
-                    <QuestionEditor
-                      key={currentItem.id || selectedItemIndex}
-                      questionNumber={selectedItemIndex + 1}
-                      initialData={currentItem}
-                      onSave={handleUpdateCurrentItem}
-                      onDelete={() => handleRemoveItem(selectedItemIndex)}
-                    />
-                  )}
-                  {currentItem.kind === 'reading_group' && (
-                    <ReadingPassageGroup
-                      key={currentItem.id || selectedItemIndex}
-                      startNumber={selectedItemIndex + 1}
-                      initialData={currentItem}
-                      onSave={handleUpdateCurrentItem}
-                      onDelete={() => handleRemoveItem(selectedItemIndex)}
-                    />
-                  )}
-                  {currentItem.kind === 'fill_blank_group' && (
-                    <FillBlankGroup
-                      key={currentItem.id || selectedItemIndex}
-                      startNumber={selectedItemIndex + 1}
-                      initialData={currentItem}
-                      onSave={handleUpdateCurrentItem}
-                      onDelete={() => handleRemoveItem(selectedItemIndex)}
-                    />
-                  )}
-                </>
-              ) : (
+        {/* TAB: FULL SCROLLABLE REVIEW + INLINE QUESTION EDITING */}
+        {reviewing && !loadError && (
+          loading ? (
+            <p className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-900">
+              Đang tải đề…
+            </p>
+          ) : (
+            <QuizReview
+              quiz={quizMeta}
+              count={questionCount}
+              score={maxScore}
+              editing={editingReview}
+              saving={saving}
+              copyRequired={copyRequired}
+              isNew={isNew}
+              classTitle={selectedClass?.title || quizMeta.classTitle}
+              sessionTitle={selectedSession ? formatClassSessionOption(selectedSession) : quizMeta.sessionTitle}
+              setEditing={(index) => {
+                reviewPosition.current = index ?? editingReview;
+                setEditingReview(index);
+              }}
+              onChange={saveReviewItem}
+              onMove={handleMoveReviewItem}
+              onAddItem={handleAddItem}
+              emptyState={
                 <div className="rounded-2xl border border-slate-200/90 bg-white p-6 sm:p-8 shadow-xs dark:border-slate-800 dark:bg-slate-900 space-y-5">
                   <div className="text-center space-y-1">
                     <h3 className="text-sm font-black text-slate-900 dark:text-white">
@@ -1452,9 +1305,9 @@ export default function QuizEditorWorkspace({
                     </div>
                   )}
                 </div>
-              )}
-            </fieldset>
-          </div>
+              }
+            />
+          )
         )}
       </div>
 
@@ -1483,11 +1336,12 @@ export default function QuizEditorWorkspace({
               ...prev,
               ...cloned,
             }));
-            setSelectedItemIndex(0);
-            setActiveTab('questions');
+            reviewPosition.current = 0;
+            setEditingReview(null);
+            setActiveTab('review');
             setBanner({
               type: 'success',
-              message: `Đã nhân bản “${cloned.title}” (${cloned.items.length} mục). Kiểm tra lớp & buổi ở Tab 1 rồi bấm Xuất bản.`,
+              message: `Đã nhân bản “${cloned.title}” (${cloned.items.length} mục). Kiểm tra lớp & buổi rồi bấm Xuất bản.`,
             });
           }}
         />
