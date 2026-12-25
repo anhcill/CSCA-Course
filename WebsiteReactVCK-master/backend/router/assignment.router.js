@@ -47,7 +47,11 @@ import {
   parseQuizDescriptionMetadata,
   publicQuizQuestion,
 } from "../services/quizAttempt.service.js";
-import { buildQuizReportSnapshot } from "../services/quizCloseReport.service.js";
+import {
+  buildQuizReportSnapshot,
+  chooseAttempt,
+  isQuizAttemptPendingEssay,
+} from "../services/quizCloseReport.service.js";
 import { getVideoCourseUnitAccessContext, hasLiveReviewMembership } from "../services/videoCourseUnitAccess.service.js";
 import { EFFECTIVE_COURSE_GRANT_EXISTS_SQL, resolveEffectiveStudentLmsAccess } from "../services/externalEntitlementAccess.service.js";
 import { isVideoCourseProfileAccessRevoked } from "../services/videoCourseAccessRevocation.service.js";
@@ -831,11 +835,36 @@ router.get("/", protectRoute, async (req, res) => {
 // GET /api/assignments/teacher/quizzes — real quiz authoring list for the teacher UI.
 router.get("/teacher/quizzes", protectRoute, requireTeacher, requirePermission("lms.quiz.manage"), async (req, res) => {
   try {
-    const ownerFilter = req.user.role === "admin" ? "TRUE" : `(q.live_class_id IS NULL AND (q.instructor_id=$1 OR c.author_id=$1)
+    const isAdmin = req.user.role === "admin";
+    const ownerFilter = isAdmin ? "TRUE" : `(q.live_class_id IS NULL AND (q.instructor_id=$1 OR c.author_id=$1)
       OR q.live_class_id IS NOT NULL AND ((lc.instructor_id=$1 AND NOT EXISTS
         (SELECT 1 FROM class_teachers ct0 WHERE ct0.live_class_id=lc.id AND ct0.teacher_id=$1)) OR EXISTS
         (SELECT 1 FROM class_teachers ct WHERE ct.live_class_id=q.live_class_id AND ct.teacher_id=$1 AND ct.status='active')))`;
-    const params = req.user.role === "admin" ? [] : [req.user.id];
+    const params = isAdmin ? [] : [req.user.id];
+    const effectiveCloseExpr = `COALESCE(
+      GREATEST(
+        COALESCE(q.available_until, CASE WHEN q.activity_scope = 'homework' THEN q.due_date END, cs.end_time),
+        accommodation.max_due_at
+      ),
+      NOW()
+    )`;
+    const internalUserClause = isAdmin ? "TRUE" : "COALESCE(req_user.is_internal_test_account, FALSE) = FALSE";
+    const liveRosterClause = `EXISTS (
+      SELECT 1
+      FROM class_enrollments ce
+      WHERE ce.live_class_id = q.live_class_id
+        AND ce.user_id = qa.user_id
+        AND COALESCE(ce.learning_mode, 'live') <> 'recording'
+        AND ce.enrolled_at <= ${effectiveCloseExpr}
+        AND (ce.status = 'active' OR ce.ended_at > ${effectiveCloseExpr})
+        AND (ce.ended_at IS NULL OR ce.ended_at > ${effectiveCloseExpr})
+        AND (${isAdmin ? "TRUE" : "COALESCE(ce.is_internal_test, FALSE) = FALSE"})
+    )`;
+    const eligibleAttemptClause = `qa.quiz_id = q.id
+      AND qa.video_course_profile_id IS NULL
+      AND ${internalUserClause}
+      AND (q.live_class_id IS NULL OR ${liveRosterClause})`;
+
     const result = await query(
       `SELECT q.id, q.title, q.description, q.paper_file_id, q.solution_file_id, q.course_id, q.live_class_id, q.class_session_id, q.activity_scope, q.due_date, q.duration_minutes, q.passing_score,
               q.attempt_limit, q.attempt_score_policy, q.available_from, q.available_until, q.review_policy,
@@ -848,34 +877,111 @@ router.get("/teacher/quizzes", protectRoute, requireTeacher, requirePermission("
               lc.title AS class_title, cs.title AS session_title, cs.start_time AS session_start, cs.end_time AS session_end,
               (SELECT COUNT(*)::int FROM quiz_questions qq WHERE qq.quiz_id = q.id) AS question_count,
               (SELECT COUNT(*)::int FROM quiz_questions qq WHERE qq.quiz_id = q.id AND qq.question_type IN ('essay', 'translation')) AS essay_question_count,
-              (SELECT COUNT(DISTINCT qa.id)::int
-               FROM quiz_attempts qa
-               LEFT JOIN users req_user ON req_user.id = qa.user_id
-               WHERE qa.quiz_id = q.id AND qa.status = 'submitted' AND qa.video_course_profile_id IS NULL
-                 AND (${req.user.role === "admin" ? "TRUE" : "COALESCE(req_user.is_internal_test_account, FALSE) = FALSE"})
-              ) AS attempts_count,
+              EXISTS (
+                SELECT 1
+                FROM quiz_attempts qa
+                JOIN users attempt_user ON attempt_user.id = qa.user_id
+                WHERE qa.quiz_id = q.id AND COALESCE(attempt_user.is_internal_test_account, FALSE) = FALSE
+              ) AS has_attempts,
               (SELECT COUNT(DISTINCT qa.user_id)::int
                FROM quiz_attempts qa
                LEFT JOIN users req_user ON req_user.id = qa.user_id
-               WHERE qa.quiz_id = q.id AND qa.status = 'submitted' AND qa.video_course_profile_id IS NULL
-                 AND EXISTS (SELECT 1 FROM quiz_questions qq WHERE qq.quiz_id = q.id AND qq.question_type IN ('essay', 'translation'))
-                 AND NOT (qa.answers_json ? '_essayGrade' OR qa.answers_json ? 'essayGrade')
-                 AND (${req.user.role === "admin" ? "TRUE" : "COALESCE(req_user.is_internal_test_account, FALSE) = FALSE"})
-              ) AS pending_essay_count,
+               WHERE ${eligibleAttemptClause} AND qa.status = 'submitted'
+              ) AS attempts_count,
               (SELECT ROUND(AVG(qa.score / NULLIF(qa.max_score, 0) * 100), 1)
                FROM quiz_attempts qa
                LEFT JOIN users req_user ON req_user.id = qa.user_id
-               WHERE qa.quiz_id = q.id AND qa.status = 'submitted' AND qa.video_course_profile_id IS NULL
-                 AND (${req.user.role === "admin" ? "TRUE" : "COALESCE(req_user.is_internal_test_account, FALSE) = FALSE"})
+               WHERE ${eligibleAttemptClause} AND qa.status = 'submitted'
               ) AS avg_score
        FROM quizzes q
        LEFT JOIN courses c ON c.id = q.course_id
        LEFT JOIN live_classes lc ON lc.id = q.live_class_id
        LEFT JOIN class_sessions cs ON cs.id = q.class_session_id
+       LEFT JOIN LATERAL (
+         SELECT MAX(ac.due_at) AS max_due_at
+         FROM assessment_accommodations ac
+         WHERE ac.assessment_type = 'quiz'
+           AND ac.assessment_id = q.id
+           AND ac.status = 'active'
+           AND ac.due_at IS NOT NULL
+       ) accommodation ON TRUE
        WHERE ${ownerFilter}
        ORDER BY q.created_at DESC, q.id DESC`,
       params,
     );
+
+    const pendingEssayByQuizId = new Map();
+    const essayQuizRows = result.rows.filter(
+      (row) => Number(row.essay_question_count || 0) > 0 && Number(row.attempts_count || 0) > 0,
+    );
+    if (essayQuizRows.length > 0) {
+      const essayQuizIds = essayQuizRows.map((row) => Number(row.id));
+      const [questionsRes, attemptsRes] = await Promise.all([
+        query(
+          `SELECT *
+           FROM quiz_questions
+           WHERE quiz_id = ANY($1::bigint[])
+           ORDER BY quiz_id, COALESCE(item_order, sort_order, 1), COALESCE(sort_order, 1), id`,
+          [essayQuizIds],
+        ),
+        query(
+          `SELECT qa.id, qa.quiz_id, qa.user_id, qa.attempt_number, qa.status,
+                  qa.score, qa.max_score, qa.answers_json, qa.question_snapshot
+           FROM quiz_attempts qa
+           JOIN quizzes q ON q.id = qa.quiz_id
+           LEFT JOIN class_sessions cs ON cs.id = q.class_session_id
+           LEFT JOIN users req_user ON req_user.id = qa.user_id
+           LEFT JOIN LATERAL (
+             SELECT MAX(ac.due_at) AS max_due_at
+             FROM assessment_accommodations ac
+             WHERE ac.assessment_type = 'quiz'
+               AND ac.assessment_id = q.id
+               AND ac.status = 'active'
+               AND ac.due_at IS NOT NULL
+           ) accommodation ON TRUE
+           WHERE qa.quiz_id = ANY($1::bigint[])
+             AND ${eligibleAttemptClause}
+           ORDER BY qa.quiz_id, qa.user_id, qa.attempt_number, qa.id`,
+          [essayQuizIds],
+        ),
+      ]);
+
+      const questionsByQuiz = new Map();
+      for (const qRow of questionsRes.rows) {
+        const key = String(qRow.quiz_id);
+        if (!questionsByQuiz.has(key)) questionsByQuiz.set(key, []);
+        questionsByQuiz.get(key).push(qRow);
+      }
+
+      const attemptsByQuizUser = new Map();
+      for (const aRow of attemptsRes.rows) {
+        const quizKey = String(aRow.quiz_id);
+        const userKey = String(aRow.user_id);
+        if (!attemptsByQuizUser.has(quizKey)) attemptsByQuizUser.set(quizKey, new Map());
+        const byUser = attemptsByQuizUser.get(quizKey);
+        if (!byUser.has(userKey)) byUser.set(userKey, []);
+        byUser.get(userKey).push(aRow);
+      }
+
+      for (const quizRow of essayQuizRows) {
+        const quizKey = String(quizRow.id);
+        const policy = ["best", "latest", "first"].includes(quizRow.attempt_score_policy)
+          ? quizRow.attempt_score_policy
+          : "best";
+        const authored = questionsByQuiz.get(quizKey) || [];
+        const byUser = attemptsByQuizUser.get(quizKey);
+        if (!byUser) continue;
+        let pendingCount = 0;
+        for (const userAttempts of byUser.values()) {
+          const selected = chooseAttempt(userAttempts, policy);
+          if (isQuizAttemptPendingEssay(selected, authored)) {
+            pendingCount += 1;
+          }
+        }
+        pendingEssayByQuizId.set(quizKey, pendingCount);
+      }
+    }
+
     return res.json({ success: true, data: result.rows.map((row) => {
       const descriptionFields = parseQuizDescriptionMetadata(row.description);
       const isRecord = !row.live_class_id;
@@ -884,8 +990,9 @@ router.get("/teacher/quizzes", protectRoute, requireTeacher, requirePermission("
         courseId: row.course_id ? String(row.course_id) : null,
         courseTitle: row.course_title || "Chưa gắn khóa học", questionCount: Number(row.question_count || 0),
         essayQuestionCount: Number(row.essay_question_count || 0),
-        pendingEssayCount: Number(row.pending_essay_count || 0),
+        pendingEssayCount: Number(pendingEssayByQuizId.get(String(row.id)) || 0),
         hasEssayQuestions: Number(row.essay_question_count || 0) > 0 || Boolean(descriptionFields.essayConfig?.enabled),
+        hasAttempts: Boolean(row.has_attempts),
         classId: row.live_class_id ? String(row.live_class_id) : null,
         classTitle: row.class_title || (isRecord ? (row.course_title || "Khóa Record") : "Chưa gắn lớp"),
         isRecord,

@@ -112,6 +112,7 @@ function QuizStatsModal({
   onExpandFullScreen = null,
   sidebarOpen = true,
   onToggleSidebar = null,
+  onQuizGraded = null,
 }) {
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState(null);
@@ -855,6 +856,7 @@ function QuizStatsModal({
               };
             });
             loadReport();
+            onQuizGraded?.();
           }}
         />
       )}
@@ -1701,6 +1703,7 @@ export default function TeacherQuizPage({
                       sidebarOpen={gradingSidebarOpen}
                       onToggleSidebar={() => setGradingSidebarOpen((prev) => !prev)}
                       onExpandFullScreen={() => setSelectedQuizForStats(selectedGradingItem)}
+                      onQuizGraded={loadData}
                     />
                   )
                 ) : (
@@ -2162,6 +2165,7 @@ export default function TeacherQuizPage({
         <QuizStatsModal
           quiz={selectedQuizForStats}
           onClose={() => setSelectedQuizForStats(null)}
+          onQuizGraded={loadData}
         />
       )}
     </div>

@@ -179,4 +179,66 @@ test("teacher essay grade and feedback are returned to the learner", async (t) =
   assert.equal(assignReportRes.body.data.summary.pendingGradingCount, 1);
   assert.equal(String(assignReportRes.body.data.students[0].submissionId), String(sub.id));
   assert.equal(assignReportRes.body.data.students[0].contentText, "Bài làm tự luận của học viên");
+
+  // Regression: /teacher/quizzes attemptsCount & pendingEssayCount must match /report exactly:
+  // 1) Non-enrolled admin preview auto-submitted empty attempt must NOT inflate counts.
+  // 2) Enrolled student with blank essay answers must count as submitted, NOT pending essay.
+  // 3) Enrolled student with ungraded non-blank essay MUST count as pending essay.
+  const adminUser = await addUser("preview-admin", "admin");
+  const blankEssayLearner = await addUser("blank-essay-learner", "user");
+  const ungradedEssayLearner = await addUser("ungraded-essay-learner", "user");
+  await db.query(
+    "INSERT INTO class_enrollments(user_id,live_class_id,status) VALUES ($1,$2,'active'),($3,$2,'active')",
+    [blankEssayLearner.id, liveClass.id, ungradedEssayLearner.id],
+  );
+  // Non-enrolled admin empty auto-submitted attempt (the exact bug on Quiz #76!)
+  await db.query(
+    `INSERT INTO quiz_attempts(quiz_id,user_id,answers_json,score,max_score,status,auto_submitted,submitted_at,question_snapshot)
+     VALUES ($1,$2,'{}'::jsonb,0,4,'submitted',TRUE,NOW(),$3::jsonb)`,
+    [quiz.id, adminUser.id, JSON.stringify([objective, essay])],
+  );
+  // Enrolled student who answered MCQ only and left essay blank
+  await db.query(
+    `INSERT INTO quiz_attempts(quiz_id,user_id,answers_json,score,max_score,status,submitted_at,question_snapshot)
+     VALUES ($1,$2,$3::jsonb,1,4,'submitted',NOW(),$4::jsonb)`,
+    [quiz.id, blankEssayLearner.id, JSON.stringify({ [String(objective.id)]: "A" }), JSON.stringify([objective, essay])],
+  );
+  // Enrolled student who submitted real essay work awaiting grading
+  await db.query(
+    `INSERT INTO quiz_attempts(quiz_id,user_id,answers_json,score,max_score,status,submitted_at,question_snapshot)
+     VALUES ($1,$2,$3::jsonb,1,4,'submitted',NOW(),$4::jsonb)`,
+    [
+      quiz.id,
+      ungradedEssayLearner.id,
+      JSON.stringify({
+        [String(objective.id)]: "A",
+        _essay: {
+          byQuestion: {
+            [String(essay.id)]: { questionId: essay.id, position: 2, text: "Lời giải chi tiết", notes: "", attachments: [] },
+          },
+          attachments: [],
+          notes: "",
+        },
+      }),
+      JSON.stringify([objective, essay]),
+    ],
+  );
+
+  const adminQuizList = await invoke(assignmentRouter, "get", "/teacher/quizzes", { user: adminUser });
+  assert.equal(adminQuizList.statusCode, 200, JSON.stringify(adminQuizList.body));
+  const listedQuizForAdmin = adminQuizList.body.data.find((q) => String(q.id) === String(quiz.id));
+  assert.ok(listedQuizForAdmin);
+
+  const adminQuizReport = await invoke(assignmentRouter, "get", "/teacher/quizzes/:quizId/report", {
+    user: adminUser,
+    params: { quizId: quiz.id },
+  });
+  assert.equal(adminQuizReport.statusCode, 200, JSON.stringify(adminQuizReport.body));
+
+  // 3 enrolled learners submitted (learner graded, blankEssayLearner blank essay, ungradedEssayLearner pending);
+  // adminUser is NOT enrolled so must be excluded from BOTH list and report!
+  assert.equal(adminQuizReport.body.data.summary.submittedCount, 3);
+  assert.equal(adminQuizReport.body.data.summary.pendingEssayCount, 1);
+  assert.equal(listedQuizForAdmin.attemptsCount, adminQuizReport.body.data.summary.submittedCount);
+  assert.equal(listedQuizForAdmin.pendingEssayCount, adminQuizReport.body.data.summary.pendingEssayCount);
 });

@@ -331,7 +331,7 @@ export const processExpiredQuizAttempts = async ({
   return { scanned: claimed.rows.length, submitted };
 });
 
-const chooseAttempt = (attempts, policy) => {
+export const chooseAttempt = (attempts, policy) => {
   if (attempts.length === 0) return null;
   const sorted = [...attempts];
   if (policy === "first") {
@@ -348,6 +348,14 @@ const chooseAttempt = (attempts, policy) => {
     });
   }
   return sorted[0];
+};
+
+export const isQuizAttemptPendingEssay = (attempt, authoredQuestions = []) => {
+  if (!attempt || attempt.status !== "submitted") return false;
+  const questions = questionsForAttempt(attempt, questionRows(authoredQuestions));
+  const computed = buildQuizResult(questions, attempt.answers_json || {});
+  return computed.review.some((item) => isManual(item.questionType)
+    && !isBlankAnswer(item.studentAnswer) && !item.isGraded);
 };
 
 const recipientPriority = {
@@ -1040,6 +1048,8 @@ export const processQuizCloseReports = async ({
 
 export default {
   buildQuizReportSnapshot,
+  chooseAttempt,
+  isQuizAttemptPendingEssay,
   processExpiredQuizAttempts,
   processQuizCloseReports,
 };
