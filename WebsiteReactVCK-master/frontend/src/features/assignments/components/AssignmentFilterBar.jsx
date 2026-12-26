@@ -23,9 +23,9 @@ export default function AssignmentFilterBar({
   const showClassSelect = !hideClassSelect && classes.length > 1 && typeof onClassChange === "function";
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-white/80 bg-white/92 px-3 py-2 shadow-[0_6px_25px_rgba(32,78,120,0.06)] backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/90 dark:shadow-[0_6px_25px_rgba(0,0,0,0.4)]">
+    <div className="flex w-full max-w-full min-w-0 flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-white/80 bg-white/92 px-3 py-2 shadow-[0_6px_25px_rgba(32,78,120,0.06)] backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/90 dark:shadow-[0_6px_25px_rgba(0,0,0,0.4)]">
       {/* Cụm tabs lọc bên trái */}
-      <div className="flex flex-wrap items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <div className="flex max-w-full min-w-0 items-center gap-1.5 overflow-x-auto sm:flex-wrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {filters.map((f) => {
           const Icon = f.icon;
           const isActive = activeFilter === f.id;
@@ -50,15 +50,15 @@ export default function AssignmentFilterBar({
       </div>
 
       {/* Cụm lọc lớp + tìm kiếm bên phải */}
-      <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+      <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto">
         {showClassSelect && (
-          <div className="relative flex-1 sm:flex-initial">
+          <div className="relative min-w-0 flex-1 sm:flex-initial">
             <GraduationCap className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400 dark:text-slate-500" />
             <select
               value={selectedClass}
               onChange={(e) => onClassChange(e.target.value)}
               aria-label="Lọc theo lớp học"
-              className="h-8 w-full rounded-xl border border-slate-200/90 bg-slate-50/80 pl-8 pr-6 text-xs font-semibold text-slate-800 outline-none transition focus:border-blue-400 focus:bg-white sm:max-w-[200px] dark:border-slate-700 dark:bg-slate-950/80 dark:text-white focus:dark:border-sky-500"
+              className="h-9 w-full rounded-xl border border-slate-200/90 bg-slate-50/80 pl-8 pr-6 text-base font-semibold text-slate-800 outline-none transition focus:border-blue-400 focus:bg-white sm:h-8 sm:max-w-[200px] sm:text-xs dark:border-slate-700 dark:bg-slate-950/80 dark:text-white focus:dark:border-sky-500"
             >
               <option value="all">Tất cả lớp học ({classes.length})</option>
               {classes.map((cls) => (
@@ -70,14 +70,14 @@ export default function AssignmentFilterBar({
           </div>
         )}
 
-        <div className="relative flex-1 sm:w-56">
+        <div className="relative min-w-0 flex-1 sm:w-56">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400 dark:text-slate-500" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder="Tìm tên bài tập, kiểm tra..."
-            className="h-8 w-full rounded-xl border border-slate-200/90 bg-slate-50/80 pl-9 pr-3 text-xs text-slate-800 placeholder:text-slate-400 outline-none transition focus:border-blue-400 focus:bg-white dark:border-slate-700 dark:bg-slate-950/80 dark:text-white dark:placeholder:text-slate-500 focus:dark:border-sky-500 focus:dark:bg-slate-950"
+            className="h-9 w-full rounded-xl border border-slate-200/90 bg-slate-50/80 pl-9 pr-3 text-base text-slate-800 placeholder:text-slate-400 outline-none transition focus:border-blue-400 focus:bg-white sm:h-8 sm:text-xs dark:border-slate-700 dark:bg-slate-950/80 dark:text-white dark:placeholder:text-slate-500 focus:dark:border-sky-500 focus:dark:bg-slate-950"
           />
         </div>
       </div>

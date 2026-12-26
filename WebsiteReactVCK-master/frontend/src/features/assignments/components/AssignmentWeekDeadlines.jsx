@@ -3,7 +3,7 @@ import { Calendar, CheckCircle2 } from "lucide-react";
 
 export default function AssignmentWeekDeadlines({ deadlines = [], onAction }) {
   return (
-    <div className="rounded-2xl border border-white/80 bg-white/95 p-3 shadow-[0_6px_25px_rgba(32,78,120,0.06)] backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95 dark:shadow-[0_6px_25px_rgba(0,0,0,0.4)]">
+    <div className="w-full max-w-full overflow-hidden rounded-2xl border border-white/80 bg-white/95 p-3 shadow-[0_6px_25px_rgba(32,78,120,0.06)] backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95 dark:shadow-[0_6px_25px_rgba(0,0,0,0.4)]">
       {/* Header */}
       <div className="flex items-center justify-between pb-2 border-b border-slate-100/80 dark:border-slate-800">
         <div className="flex items-center gap-1.5">
@@ -47,7 +47,7 @@ export default function AssignmentWeekDeadlines({ deadlines = [], onAction }) {
               className="group relative flex items-center justify-between gap-2 text-xs rounded-xl p-1 -mx-1 hover:bg-blue-50/60 dark:hover:bg-slate-800/60 transition cursor-pointer"
             >
               {/* Cụm ngày & chấm tròn */}
-              <div className="flex items-center gap-2 min-w-0">
+              <div className="flex min-w-0 flex-1 items-center gap-2">
                 <div className="w-6 text-center shrink-0">
                   <span className="block text-[10px] font-bold text-slate-400 dark:text-slate-500 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
                     {item.dayLabel}
@@ -65,7 +65,7 @@ export default function AssignmentWeekDeadlines({ deadlines = [], onAction }) {
                 />
 
                 {/* Thông tin bài tập */}
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <h4
                     className="truncate font-bold text-[11px] text-slate-800 dark:text-slate-200 leading-tight group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors"
                     title={item.title}

@@ -3,7 +3,7 @@ import { Calendar, CalendarCheck } from "lucide-react";
 
 export default function AssignmentUpcomingExams({ exams = [], onExamClick }) {
   return (
-    <div className="rounded-2xl border border-white/80 bg-white/95 p-3 shadow-[0_6px_25px_rgba(32,78,120,0.06)] backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95 dark:shadow-[0_6px_25px_rgba(0,0,0,0.4)]">
+    <div className="w-full max-w-full overflow-hidden rounded-2xl border border-white/80 bg-white/95 p-3 shadow-[0_6px_25px_rgba(32,78,120,0.06)] backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95 dark:shadow-[0_6px_25px_rgba(0,0,0,0.4)]">
       {/* Header */}
       <div className="flex items-center justify-between pb-2 border-b border-slate-100/80 dark:border-slate-800">
         <div className="flex items-center gap-1.5">
@@ -42,7 +42,7 @@ export default function AssignmentUpcomingExams({ exams = [], onExamClick }) {
               className="group flex items-center justify-between gap-2 text-xs rounded-xl p-1 -mx-1 hover:bg-blue-50/60 dark:hover:bg-slate-800/60 transition cursor-pointer"
             >
               {/* Cụm khối ngày & thông tin */}
-              <div className="flex items-center gap-2 min-w-0">
+              <div className="flex min-w-0 flex-1 items-center gap-2">
                 {/* Box Ngày vuông vắn nhỏ gọn */}
                 <div className="flex h-8 w-8 flex-col items-center justify-center rounded-lg bg-slate-50 border border-slate-100 shrink-0 group-hover:border-blue-200 dark:bg-slate-800 dark:border-slate-700 dark:group-hover:border-slate-600 transition">
                   <span
@@ -58,7 +58,7 @@ export default function AssignmentUpcomingExams({ exams = [], onExamClick }) {
                 </div>
 
                 {/* Thông tin bài thi */}
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <h4
                     className="truncate font-bold text-[11px] text-slate-800 leading-tight group-hover:text-blue-600 dark:text-slate-200 dark:group-hover:text-blue-400 transition-colors"
                     title={item.title}

@@ -572,10 +572,10 @@ export default function AssignmentListPage() {
   }
 
   return (
-    <div className="min-h-full p-2.5 sm:p-3.5 xl:px-4 xl:py-3 dark:bg-slate-950 dark:text-slate-100">
-      <div className="mx-auto max-w-[1440px]">
-        <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_255px] xl:grid-cols-[minmax(0,1fr)_270px]">
-          <div className="space-y-2.5 min-w-0">
+    <div className="min-h-full w-full max-w-full overflow-x-clip p-2.5 sm:p-3.5 xl:px-4 xl:py-3 dark:bg-slate-950 dark:text-slate-100">
+      <div className="mx-auto w-full max-w-[1440px]">
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_255px] xl:grid-cols-[minmax(0,1fr)_270px]">
+          <div className="min-w-0 w-full space-y-2.5">
             <AssignmentHeroHeader />
 
             <AssignmentFilterBar
@@ -605,7 +605,7 @@ export default function AssignmentListPage() {
             )}
           </div>
 
-          <div className="space-y-4">
+          <div className="min-w-0 w-full space-y-4">
             <AssignmentWeekDeadlines
               deadlines={weekDeadlines}
               onAction={handleAction}

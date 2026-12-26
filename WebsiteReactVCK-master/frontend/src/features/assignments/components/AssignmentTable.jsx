@@ -97,8 +97,8 @@ export default function AssignmentTable({
 
   const getActionButton = (item, mobile = false) => {
     const status = item.normalizedStatus || "todo";
-    const sizeCls = mobile ? "px-3.5 py-1.5 text-xs" : "px-3 py-1 text-[10px]";
-    const secondarySizeCls = mobile ? "px-3 py-1.5 text-xs" : "px-2.5 py-1 text-[10px]";
+    const sizeCls = mobile ? "min-h-[36px] px-3.5 py-1.5 text-xs shrink-0" : "px-3 py-1 text-[10px]";
+    const secondarySizeCls = mobile ? "min-h-[36px] px-3 py-1.5 text-xs shrink-0" : "px-2.5 py-1 text-[10px]";
 
     if (item.isUpcoming) {
       return (
@@ -178,9 +178,9 @@ export default function AssignmentTable({
   };
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-white/80 bg-white/95 shadow-[0_8px_30px_rgba(32,78,120,0.06)] backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95 dark:shadow-[0_8px_30px_rgba(0,0,0,0.4)]">
+    <div className="w-full max-w-full overflow-hidden rounded-2xl border border-white/80 bg-white/95 shadow-[0_8px_30px_rgba(32,78,120,0.06)] backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95 dark:shadow-[0_8px_30px_rgba(0,0,0,0.4)]">
       {/* Mobile Card List (< sm): Zero horizontal scrolling, thumb-friendly CTAs */}
-      <div className="divide-y divide-slate-100/90 dark:divide-slate-800/80 sm:hidden">
+      <div className="w-full divide-y divide-slate-100/90 dark:divide-slate-800/80 sm:hidden">
         {items.length === 0 ? (
           <div className="px-4 py-8 text-center text-xs text-slate-400 dark:text-slate-500">
             Không tìm thấy bài tập hoặc bài kiểm tra nào.
@@ -191,9 +191,9 @@ export default function AssignmentTable({
             return (
               <div
                 key={item.id}
-                className="space-y-2.5 p-3.5 transition hover:bg-blue-50/30 dark:hover:bg-slate-800/40"
+                className="w-full min-w-0 space-y-2.5 p-3.5 transition hover:bg-blue-50/30 dark:hover:bg-slate-800/40"
               >
-                <div className="flex items-start gap-2.5">
+                <div className="flex min-w-0 items-start gap-2.5">
                   <span
                     className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${
                       item.iconStyle || "bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400"
@@ -223,14 +223,14 @@ export default function AssignmentTable({
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100/80 pt-2.5 dark:border-slate-800/80">
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                <div className="flex min-w-0 items-center justify-between gap-2.5 border-t border-slate-100/80 pt-2.5 dark:border-slate-800/80">
+                  <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
                     <span className="font-semibold text-slate-700 dark:text-slate-200">
                       Hạn: {item.dueDateFormatted || "—"}
+                      {item.dueTimeFormatted ? ` · ${item.dueTimeFormatted}` : ""}
                     </span>
-                    {item.dueTimeFormatted ? ` · ${item.dueTimeFormatted}` : ""}
                     {item.scoreDisplay && item.scoreDisplay !== "-" && (
-                      <span className="ml-2 font-black text-emerald-600 dark:text-emerald-400">
+                      <span className="font-black tabular-nums text-emerald-600 dark:text-emerald-400">
                         Điểm: {item.scoreDisplay}
                       </span>
                     )}
