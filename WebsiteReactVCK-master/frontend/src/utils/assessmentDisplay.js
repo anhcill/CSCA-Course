@@ -15,8 +15,16 @@ let pendingFullscreen = null;
 
 export const getFullscreenElement = () => document.fullscreenElement || document.webkitFullscreenElement;
 
+const isTouchOrCompactDevice = () => {
+  if (typeof window === "undefined") return false;
+  return Boolean(window.matchMedia?.("(pointer: coarse)")?.matches || window.innerWidth < 1024);
+};
+
 // Invoke directly from the launch click: browsers require transient user activation.
+// Skip automatic fullscreen on mobile/tablet touch devices where native fullscreen can break
+// virtual keyboard resizing, scrolling, and camera/file pickers.
 export function enterAssessmentFullscreen(event) {
+  if (isTouchOrCompactDevice()) return;
   if (event && (event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey
     || (event.button !== undefined && event.button !== 0))) return;
   if (getFullscreenElement() || pendingFullscreen) return;

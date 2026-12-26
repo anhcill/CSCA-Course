@@ -115,6 +115,7 @@ export default function QuizPlayerPage() {
   const [essayUploading, setEssayUploading] = useState(false);
   const [showSubmitModal, setShowSubmitModal] = useState(false);
   const [showMobilePalette, setShowMobilePalette] = useState(false);
+  const [passageCollapsed, setPassageCollapsed] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [submitResult, setSubmitResult] = useState(null);
   const [canStartNewAttempt, setCanStartNewAttempt] = useState(false);
@@ -599,9 +600,29 @@ export default function QuizPlayerPage() {
   const quizHasChinese = (quiz?.items || []).some(hasChineseContent);
 
   // Jump to specific item and sub-index from palette
+  const scrollPageTop = useCallback(() => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
   const handleJumpToQuestion = (target) => {
     setCurrentItemIndex(target.itemIdx);
     setActiveSubIndex(target.subIdx);
+    setPassageCollapsed(false);
+    scrollPageTop();
+  };
+
+  const handlePrevItem = () => {
+    setCurrentItemIndex((prev) => Math.max(0, prev - 1));
+    setActiveSubIndex(0);
+    setPassageCollapsed(false);
+    scrollPageTop();
+  };
+
+  const handleNextItem = () => {
+    setCurrentItemIndex((prev) => Math.min((quiz?.items?.length || 1) - 1, prev + 1));
+    setActiveSubIndex(0);
+    setPassageCollapsed(false);
+    scrollPageTop();
   };
 
   useEffect(() => {
@@ -629,7 +650,7 @@ export default function QuizPlayerPage() {
 
   if (loading) {
     return (
-      <div className="fixed inset-0 z-[1000] flex h-dvh items-center justify-center bg-slate-100 dark:bg-slate-950">
+      <div className="flex min-h-dvh items-center justify-center bg-slate-50 dark:bg-slate-950">
         <Loading loading={true} fullScreen={false} text="Đang tải dữ liệu bài thi..." />
       </div>
     );
@@ -641,7 +662,7 @@ export default function QuizPlayerPage() {
       : '/lms/assignments');
 
     return (
-      <div className="fixed inset-0 z-[1000] flex h-dvh items-center justify-center overflow-y-auto bg-slate-100 p-4 dark:bg-slate-950">
+      <div className="flex min-h-dvh items-center justify-center bg-slate-50 p-4 dark:bg-slate-950">
         <div className="max-w-lg w-full">
           {loadError.type === 'expired' ? (
             <div className="bg-white dark:bg-slate-900 rounded-3xl border border-rose-100 dark:border-rose-900/60 p-8 shadow-2xl text-center space-y-5">
@@ -749,10 +770,10 @@ export default function QuizPlayerPage() {
     const solutionUrl = submitResult.solutionUrl || quiz.solutionUrl || null;
 
     return (
-      <div className="fixed inset-0 z-[1000] h-dvh overflow-y-auto bg-slate-50 px-4 py-10 dark:bg-slate-950 sm:px-6">
-        <div className="max-w-4xl mx-auto space-y-8">
+      <div className="min-h-dvh bg-slate-50 px-3 py-6 pb-16 dark:bg-slate-950 sm:px-6 sm:py-10">
+        <div className="max-w-4xl mx-auto space-y-6 sm:space-y-8">
           {/* Result Card */}
-          <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-8 shadow-xl text-center space-y-5">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl border border-slate-200 dark:border-slate-800 p-5 sm:p-8 shadow-sm sm:shadow-xl text-center space-y-5">
             <div
               className={`w-20 h-20 rounded-full flex items-center justify-center mx-auto text-3xl font-bold ${
                 isOverdue
@@ -1352,12 +1373,18 @@ export default function QuizPlayerPage() {
     );
   }
 
+  const progressPercent = Math.round((answeredCount / Math.max(1, flattenedQuestions.length)) * 100);
+  const isLastItem = currentItemIndex >= Math.max(0, (quiz?.items?.length || 1) - 1);
+
   return (
-    <div className="fixed inset-0 z-[1000] flex h-dvh flex-col overflow-hidden bg-slate-100 select-none dark:bg-slate-950">
-      {/* Sticky Header with Timer & Autosave Status */}
-      <header className="sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-b border-slate-200 dark:border-slate-800 px-3 sm:px-6 py-2 sm:py-2.5 shadow-sm">
-        <div className="max-w-7xl mx-auto flex items-center justify-between gap-2 sm:gap-4">
-          <div className="flex items-center gap-2 sm:gap-3 overflow-hidden">
+    <div className="flex min-h-dvh flex-col bg-slate-50 dark:bg-slate-950">
+      {/* Sticky Header with Timer, Progress & Submit */}
+      <header
+        className="sticky top-0 z-30 border-b border-slate-200/90 bg-white/95 backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95"
+        style={{ paddingTop: 'env(safe-area-inset-top)' }}
+      >
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-3 py-2.5 sm:gap-4 sm:px-6">
+          <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
             {backUrl && (
               <button
                 type="button"
@@ -1366,27 +1393,37 @@ export default function QuizPlayerPage() {
                     navigate(backUrl);
                   }
                 }}
-                className="inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition shrink-0"
+                className="inline-flex h-9 shrink-0 items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 active:scale-95 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                 title="Quay lại bài giảng video"
+                aria-label="Quay lại bài giảng video"
               >
-                <FiChevronLeft size={14} />
+                <FiChevronLeft size={16} />
                 <span className="hidden sm:inline">Bài học</span>
               </button>
             )}
-            <span className="px-2 py-0.5 text-[10px] font-bold rounded bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300 uppercase shrink-0">
+            <span className="hidden shrink-0 rounded-md bg-blue-50 px-2 py-0.5 text-[10px] font-bold uppercase text-blue-700 dark:bg-blue-950 dark:text-blue-300 sm:inline-flex">
               {quiz.activityScope === 'session'
                 ? 'Bài trên lớp'
                 : quiz.activityScope === 'homework'
                 ? 'Bài tập về nhà'
                 : 'Bài kiểm tra'}
             </span>
-            <h1 className="text-xs sm:text-base font-bold text-slate-900 dark:text-slate-100 truncate max-w-[110px] xs:max-w-[160px] sm:max-w-xs md:max-w-md">
-              {quiz.title}
-            </h1>
+            <div className="min-w-0 flex-1">
+              <h1 className="truncate text-sm font-bold text-slate-900 dark:text-slate-100 sm:text-base">
+                {quiz.title}
+              </h1>
+              <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400 sm:hidden">
+                <span className="tabular-nums font-medium">{answeredCount}/{flattenedQuestions.length} đã làm</span>
+                <span>·</span>
+                <span className={autosaveStatus === 'saving' ? 'text-blue-600' : 'text-emerald-600 dark:text-emerald-400'}>
+                  {autosaveStatus === 'saving' ? 'Đang lưu...' : 'Đã lưu'}
+                </span>
+              </div>
+            </div>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-3">
-            {/* Autosave status indicator */}
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
+            {/* Desktop Autosave status indicator */}
             <div className="hidden sm:flex items-center gap-1.5 text-[11px] font-medium text-slate-400">
               {autosaveStatus === 'saving' ? (
                 <span className="flex items-center gap-1 text-blue-600">
@@ -1405,35 +1442,25 @@ export default function QuizPlayerPage() {
 
             {/* Countdown Timer */}
             <div
-              className={`flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-xl border font-mono font-bold text-xs sm:text-sm shadow-sm transition-colors ${
+              className={`flex h-9 items-center gap-1 rounded-xl border px-2.5 font-mono text-xs font-bold tabular-nums transition-colors sm:gap-1.5 sm:px-3 sm:text-sm ${
                 timeLeft <= 300
-                  ? 'bg-red-500 text-white border-red-600 animate-pulse'
-                  : 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-200'
+                  ? 'border-red-600 bg-red-600 text-white'
+                  : 'border-amber-300/90 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200'
               }`}
             >
-              <FiClock size={14} />
+              <FiClock size={14} className="shrink-0" />
               <span>{formatTimer(timeLeft)}</span>
             </div>
 
-            {/* Mobile Palette Toggle */}
-            <button
-              type="button"
-              onClick={() => setShowMobilePalette(!showMobilePalette)}
-              className="lg:hidden p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center gap-1"
-              title="Bảng câu hỏi"
-            >
-              <FiGrid size={14} />
-            </button>
-
-            {/* Fullscreen Toggle */}
+            {/* Desktop Fullscreen Toggle (hidden on mobile where native browser scroll is better) */}
             <button
               type="button"
               onClick={toggleFullscreen}
-              className="shrink-0 p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300"
+              className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-600 transition hover:bg-slate-100 active:scale-95 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800 lg:inline-flex"
               title={isFullscreen ? 'Thoát toàn màn hình' : 'Mở toàn màn hình'}
               aria-label={isFullscreen ? 'Thoát toàn màn hình' : 'Mở toàn màn hình'}
             >
-              {isFullscreen ? <FiMinimize size={14} /> : <FiMaximize size={14} />}
+              {isFullscreen ? <FiMinimize size={15} /> : <FiMaximize size={15} />}
             </button>
 
             {/* Submit Button */}
@@ -1441,26 +1468,33 @@ export default function QuizPlayerPage() {
               type="button"
               onClick={() => setShowSubmitModal(true)}
               disabled={submitting || essayUploading}
-              className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-colors shadow-sm disabled:opacity-50"
+              className="inline-flex h-9 items-center justify-center rounded-xl bg-emerald-600 px-3.5 text-xs font-bold text-white shadow-sm transition-[background-color,transform] duration-150 hover:bg-emerald-700 active:scale-[0.97] disabled:opacity-50"
             >
-              {essayUploading ? 'Đang tải ảnh...' : 'Nộp bài'}
+              {essayUploading ? 'Đang tải...' : 'Nộp bài'}
             </button>
           </div>
+        </div>
+        {/* Slim progress bar */}
+        <div className="h-0.5 w-full bg-slate-100 dark:bg-slate-800">
+          <div
+            className="h-full bg-blue-600 transition-[width] duration-300 ease-out dark:bg-sky-400"
+            style={{ width: `${progressPercent}%` }}
+          />
         </div>
       </header>
 
       {/* Cheating / Tab Switching Warning Banner */}
       {showViolationBanner && (
-        <div className="bg-amber-500 text-white px-4 py-2 text-xs font-semibold flex items-center justify-between">
-          <div className="max-w-7xl mx-auto w-full flex items-center justify-between">
-            <span className="flex items-center gap-1.5">
-              <FiAlertCircle size={15} />
-              Cảnh báo gian lận: Bạn vừa chuyển tab hoặc rời màn hình làm bài ({tabViolations} lần). Vui lòng tập trung làm bài!
+        <div className="bg-amber-500 px-3 py-2 text-xs font-semibold text-slate-950 sm:px-4">
+          <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-3">
+            <span className="flex items-center gap-1.5 leading-snug">
+              <FiAlertCircle size={15} className="shrink-0" />
+              <span>Cảnh báo: Bạn vừa rời màn hình làm bài ({tabViolations} lần). Vui lòng tập trung làm bài!</span>
             </span>
             <button
               type="button"
               onClick={() => setShowViolationBanner(false)}
-              className="text-white hover:opacity-80 font-bold ml-4"
+              className="shrink-0 rounded-lg bg-slate-950/15 px-2.5 py-1 font-bold hover:bg-slate-950/25"
             >
               Đã hiểu
             </button>
@@ -1468,34 +1502,35 @@ export default function QuizPlayerPage() {
         </div>
       )}
 
-      {/* Main Examination Layout */}
-      <main className="min-h-0 flex-1 max-w-7xl w-full mx-auto overflow-y-auto p-3 sm:p-4 grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        {/* Left / Center: Question Paper Workspace */}
-        <div className="lg:col-span-8 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 space-y-4 shadow-sm min-h-[460px] flex flex-col justify-between">
+      {/* Main Examination Layout — Normal Document Flow for Reliable Mobile Touch Scroll */}
+      <main className="mx-auto w-full max-w-7xl flex-1 px-3 py-3 pb-24 sm:px-5 sm:py-5 lg:pb-8">
+        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12 lg:gap-5">
+          {/* Left / Center: Question Paper Workspace */}
+          <div className="flex flex-col justify-between space-y-5 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-6 lg:col-span-8 lg:min-h-[480px]">
           {currentItem ? (
             <div className="space-y-4 flex-1">
               {/* Question Item Header */}
-              <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3 dark:border-slate-800">
                 <div className="flex items-center gap-2">
-                  <span className="px-2.5 py-0.5 rounded-lg bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300 font-bold text-xs uppercase tracking-wide">
+                  <span className="rounded-lg bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-700 dark:bg-blue-950/80 dark:text-blue-300">
                     {currentItem.kind === 'reading_group'
                       ? 'Nhóm Đọc hiểu'
                       : currentItem.kind === 'fill_blank_group'
                       ? 'Nhóm Điền từ'
-                      : `Câu hỏi #${currentItemIndex + 1}`}
+                      : `Câu ${currentItemIndex + 1}`}
                   </span>
-                  <span className="text-xs text-slate-400 font-medium">
-                    (Mục {currentItemIndex + 1} / {quiz.items.length})
+                  <span className="text-xs font-medium tabular-nums text-slate-400">
+                    / {quiz.items.length} mục
                   </span>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5">
                   {/* Show exactly one language at a time; Chinese is the default. */}
                   {currentItemHasChinese && (
                     <button
                       type="button"
                       onClick={() => setShowChinese((current) => !current)}
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-blue-600 px-2 py-1 rounded bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
+                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-semibold text-slate-600 transition hover:border-blue-300 hover:text-blue-600 active:scale-95 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
                     >
                       {showChinese ? 'Tiếng Việt' : '中文'}
                     </button>
@@ -1506,31 +1541,31 @@ export default function QuizPlayerPage() {
                     <button
                       type="button"
                       onClick={() => handleToggleFlag(currentItem.id)}
-                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors ${
+                      className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition active:scale-95 ${
                         flagged[currentItem.id]
-                          ? 'border-amber-400 bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300'
-                          : 'border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                          ? 'border-amber-400 bg-amber-50 text-amber-700 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-300'
+                          : 'border-slate-200 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800'
                       }`}
                     >
-                      <FiFlag size={12} className={flagged[currentItem.id] ? 'fill-current' : ''} />
-                      {flagged[currentItem.id] ? 'Đã đánh dấu' : 'Đánh dấu'}
+                      <FiFlag size={13} className={flagged[currentItem.id] ? 'fill-current' : ''} />
+                      <span>{flagged[currentItem.id] ? 'Đã cắm cờ' : 'Cắm cờ'}</span>
                     </button>
                   )}
                 </div>
               </div>
 
-              {/* 1. SINGLE CHOICE QUESTION VIEW */}
+              {/* 1. SINGLE CHOICE OR ESSAY QUESTION VIEW */}
               {currentItem.kind === 'question' && (
                 <div className="space-y-4">
                   {/* Statement */}
-                  <div className="text-sm sm:text-base text-slate-900 dark:text-slate-100 font-medium leading-relaxed">
+                  <div className="text-[15px] font-medium leading-relaxed text-slate-900 dark:text-slate-100 sm:text-base">
                     <RichMathText value={localizedText(currentItem, showChinese)} />
                   </div>
 
                   {/* Optional Image */}
                   {currentItem.imageUrl && (
-                    <div className="max-w-md mx-auto my-2 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-white">
-                      <img src={currentItem.imageUrl} alt="Hình minh họa" className="max-h-64 mx-auto object-contain" />
+                    <div className="my-2 overflow-hidden rounded-xl border border-slate-200 bg-white p-2 dark:border-slate-800">
+                      <img src={currentItem.imageUrl} alt="Hình minh họa" className="mx-auto max-h-72 w-full object-contain" />
                     </div>
                   )}
 
@@ -1543,36 +1578,38 @@ export default function QuizPlayerPage() {
                       onChange={(value) => handleSelectAnswer(currentItem.id, value)}
                       onUploadingChange={setEssayUploading}
                       onPickerOpen={() => {
-                        pickerSuppressUntilRef.current = Date.now() + 60_000;
+                        pickerSuppressUntilRef.current = Date.now() + 180_000;
                       }}
                     />
                   ) : (
-                  <div className="grid grid-cols-1 gap-2 pt-1 md:grid-cols-2">
+                  <div className="grid grid-cols-1 gap-2.5 pt-1 md:grid-cols-2">
                     {(currentItem.options || currentItem.answers || []).map((opt) => {
                       const isSelected = answers[currentItem.id] === opt.key;
                       return (
-                        <div
+                        <button
                           key={opt.key}
+                          type="button"
                           onClick={() => handleSelectAnswer(currentItem.id, opt.key)}
-                          className={`min-h-14 p-2.5 sm:p-3 rounded-xl border text-xs sm:text-sm cursor-pointer transition-all flex items-start gap-2.5 ${
+                          aria-pressed={isSelected}
+                          className={`flex min-h-[54px] w-full items-start gap-3 rounded-xl border p-3.5 text-left text-sm transition-[background-color,border-color,box-shadow,transform] duration-150 ease-out active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 ${
                             isSelected
-                              ? 'border-blue-500 bg-blue-50/70 dark:bg-blue-950/40 text-blue-900 dark:text-blue-100 ring-2 ring-blue-500/30 font-medium shadow-sm'
-                              : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40 text-slate-700 dark:text-slate-200'
+                              ? 'border-blue-600 bg-blue-50/80 font-medium text-blue-950 ring-1 ring-blue-500/30 dark:border-blue-500 dark:bg-blue-950/45 dark:text-blue-50'
+                              : 'border-slate-200 bg-white text-slate-800 hover:border-slate-300 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/60'
                           }`}
                         >
                           <span
-                            className={`w-6 h-6 rounded-full flex items-center justify-center font-bold text-[11px] shrink-0 transition-colors ${
+                            className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold transition-colors ${
                               isSelected
                                 ? 'bg-blue-600 text-white'
-                                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+                                : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
                             }`}
                           >
                             {opt.key}
                           </span>
-                          <div className="min-w-0 flex-1">
+                          <div className="min-w-0 flex-1 leading-relaxed">
                             <RichMathText value={localizedOptionText(opt, showChinese)} />
                           </div>
-                        </div>
+                        </button>
                       );
                     })}
                   </div>
@@ -1582,21 +1619,34 @@ export default function QuizPlayerPage() {
 
               {/* 2. READING PASSAGE GROUP VIEW */}
               {currentItem.kind === 'reading_group' && (
-                <div className="space-y-6">
-                  {/* Shared Passage */}
-                  <div className="p-5 rounded-2xl bg-purple-50/40 dark:bg-purple-950/20 border border-purple-200 dark:border-purple-900/40 space-y-3">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-purple-700 dark:text-purple-300">
-                      📖 Đoạn văn đọc hiểu
-                    </span>
-                    <div className="text-sm text-slate-800 dark:text-slate-200 leading-relaxed max-h-72 overflow-y-auto pr-2">
-                      <RichMathText value={localizedText(currentItem, showChinese, 'passageText', 'passageTextCn')} />
+                <div className="space-y-5">
+                  {/* Shared Passage — natural scroll on mobile + collapsible toggle, bounded scroll on desktop */}
+                  <div className="space-y-3 rounded-2xl border border-purple-200/90 bg-purple-50/40 p-4 dark:border-purple-900/50 dark:bg-purple-950/20 sm:p-5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-purple-800 dark:text-purple-300">
+                        <FiBookOpen size={14} /> Đoạn văn đọc hiểu
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setPassageCollapsed((prev) => !prev)}
+                        className="rounded-lg border border-purple-200 bg-white/80 px-2.5 py-1 text-[11px] font-semibold text-purple-700 dark:border-purple-800 dark:bg-slate-900 dark:text-purple-300 lg:hidden"
+                      >
+                        {passageCollapsed ? 'Mở đoạn văn' : 'Thu gọn'}
+                      </button>
                     </div>
-                    {currentItem.passageImageUrl && (
-                      <img
-                        src={currentItem.passageImageUrl}
-                        alt="Hình đoạn văn"
-                        className="max-h-56 rounded-lg mx-auto border"
-                      />
+                    {!passageCollapsed && (
+                      <>
+                        <div className="text-[15px] leading-relaxed text-slate-800 dark:text-slate-200 sm:text-sm lg:max-h-80 lg:overflow-y-auto lg:pr-2">
+                          <RichMathText value={localizedText(currentItem, showChinese, 'passageText', 'passageTextCn')} />
+                        </div>
+                        {currentItem.passageImageUrl && (
+                          <img
+                            src={currentItem.passageImageUrl}
+                            alt="Hình đoạn văn"
+                            className="mx-auto max-h-60 rounded-lg border border-slate-200 dark:border-slate-700"
+                          />
+                        )}
+                      </>
                     )}
                   </div>
 
@@ -1605,47 +1655,56 @@ export default function QuizPlayerPage() {
                     {(currentItem.questions || currentItem.subQuestions || []).map((subQ, subIdx) => {
                       const subId = subQ.id || subQ._localId || `rq-${currentItemIndex}-${subIdx}`;
                       return (
-                        <div key={subId} className="pt-4 first:pt-0 space-y-3">
+                        <div key={subId} className="space-y-3 pt-4 first:pt-0">
                           <div className="flex items-center justify-between">
-                            <span className="font-bold text-xs text-blue-600 dark:text-blue-300">
+                            <span className="text-xs font-bold text-blue-600 dark:text-blue-300">
                               Câu {subIdx + 1}:
                             </span>
                             <button
                               type="button"
                               onClick={() => handleToggleFlag(subId)}
-                              className={`p-1 rounded text-xs ${
-                                flagged[subId] ? 'text-amber-500' : 'text-slate-400 hover:text-slate-600'
+                              className={`inline-flex h-8 w-8 items-center justify-center rounded-lg text-xs transition ${
+                                flagged[subId] ? 'bg-amber-50 text-amber-500 dark:bg-amber-950/50' : 'text-slate-400 hover:text-slate-600'
                               }`}
                               title="Đánh dấu"
+                              aria-label={`Đánh dấu câu ${subIdx + 1}`}
                             >
-                              <FiFlag size={12} className={flagged[subId] ? 'fill-current' : ''} />
+                              <FiFlag size={13} className={flagged[subId] ? 'fill-current' : ''} />
                             </button>
                           </div>
 
-                          <div className="text-sm font-medium text-slate-800 dark:text-slate-100 leading-relaxed">
+                          <div className="text-[15px] font-medium leading-relaxed text-slate-800 dark:text-slate-100 sm:text-sm">
                             <RichMathText value={localizedText(subQ, showChinese)} />
                           </div>
 
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                             {(subQ.options || subQ.answers || []).map((opt) => {
                               const isSelected = answers[subId] === opt.key;
                               return (
-                                <div
+                                <button
                                   key={opt.key}
+                                  type="button"
                                   onClick={() => handleSelectAnswer(subId, opt.key)}
-                                  className={`p-3 rounded-xl border text-xs cursor-pointer flex items-center gap-2.5 transition-colors ${
+                                  aria-pressed={isSelected}
+                                  className={`flex min-h-[48px] w-full items-start gap-2.5 rounded-xl border p-3 text-left text-sm transition-[background-color,border-color,transform] duration-150 active:scale-[0.99] sm:text-xs ${
                                     isSelected
-                                      ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/40 text-blue-900 dark:text-blue-100 font-bold ring-1 ring-blue-500'
-                                      : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800 dark:hover:border-slate-600 text-slate-700 dark:text-slate-200'
+                                      ? 'border-blue-600 bg-blue-50 font-semibold text-blue-950 ring-1 ring-blue-500/30 dark:border-blue-500 dark:bg-blue-950/45 dark:text-blue-100'
+                                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800'
                                   }`}
                                 >
-                                  <span className="w-5 h-5 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center font-bold text-[11px]">
+                                  <span
+                                    className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
+                                      isSelected
+                                        ? 'bg-blue-600 text-white'
+                                        : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                                    }`}
+                                  >
                                     {opt.key}
                                   </span>
-                                  <div className="flex-1">
+                                  <div className="min-w-0 flex-1 leading-relaxed">
                                     <RichMathText value={localizedOptionText(opt, showChinese)} />
                                   </div>
-                                </div>
+                                </button>
                               );
                             })}
                           </div>
@@ -1658,28 +1717,28 @@ export default function QuizPlayerPage() {
 
               {/* 3. FILL BLANK GROUP VIEW */}
               {currentItem.kind === 'fill_blank_group' && (
-                <div className="space-y-6">
+                <div className="space-y-5">
                   {/* Shared Cloze Passage / Notes */}
-                  <div className="p-5 rounded-2xl bg-emerald-50/40 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-900/40 space-y-3">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
-                      📝 Đoạn văn điền từ
+                  <div className="space-y-3 rounded-2xl border border-emerald-200/90 bg-emerald-50/40 p-4 dark:border-emerald-900/50 dark:bg-emerald-950/20 sm:p-5">
+                    <span className="text-xs font-bold text-emerald-800 dark:text-emerald-300">
+                      Đoạn văn điền từ
                     </span>
-                    <div className="text-sm text-slate-800 dark:text-slate-200 leading-relaxed">
+                    <div className="text-[15px] leading-relaxed text-slate-800 dark:text-slate-200 sm:text-sm">
                       <RichMathText value={localizedText(currentItem, showChinese, 'passageText', 'passageTextCn')} />
                     </div>
 
                     {/* Word pool A-F */}
-                    <div className="pt-2 border-t border-emerald-100 dark:border-emerald-900/50">
-                      <span className="text-[11px] font-bold text-emerald-800 dark:text-emerald-300 block mb-2">
+                    <div className="border-t border-emerald-200/70 pt-3 dark:border-emerald-900/50">
+                      <span className="mb-2 block text-xs font-semibold text-emerald-800 dark:text-emerald-300">
                         Kho từ chọn:
                       </span>
                       <div className="flex flex-wrap gap-2">
                         {(currentItem.linkedOptions || []).map((opt) => (
                           <div
                             key={opt.key}
-                            className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 text-xs font-semibold text-emerald-900 dark:text-emerald-200 flex items-center gap-1.5 shadow-sm"
+                            className="flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-emerald-900 shadow-sm dark:border-emerald-800 dark:bg-slate-900 dark:text-emerald-200"
                           >
-                            <span className="w-4 h-4 rounded-full bg-emerald-600 text-white flex items-center justify-center text-[10px] font-bold">
+                            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-600 text-[10px] font-bold text-white">
                               {opt.key}
                             </span>
                             <span>{localizedOptionText(opt, showChinese)}</span>
@@ -1699,22 +1758,22 @@ export default function QuizPlayerPage() {
                       return (
                         <div
                           key={subId}
-                          className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/40"
+                          className="flex flex-col justify-between gap-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-950/40 sm:flex-row sm:items-center"
                         >
-                          <div className="text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-2">
-                            <span className="w-5 h-5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] flex items-center justify-center font-bold">
+                          <div className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-[11px] font-bold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
                               #{idx + 1}
                             </span>
-                            <span className="max-w-md truncate">
+                            <span className="leading-snug">
                               {localizedText(subItem, showChinese) || `Chỗ trống [${idx + 1}]`}
                             </span>
                           </div>
 
-                          <div className="flex items-center gap-2">
+                          <div className="w-full sm:w-auto">
                             <select
                               value={answers[subId] || ''}
                               onChange={(e) => handleSelectAnswer(subId, e.target.value)}
-                              className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-semibold text-slate-900 dark:text-slate-100"
+                              className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-base font-medium text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 sm:min-h-[38px] sm:w-auto sm:text-xs"
                             >
                               <option value="">-- Chọn từ --</option>
                               {(currentItem.linkedOptions || []).map((opt) => (
@@ -1735,70 +1794,62 @@ export default function QuizPlayerPage() {
             <div className="py-20 text-center text-slate-400">Không tìm thấy nội dung câu hỏi.</div>
           )}
 
-          {/* Bottom Pagination Bar */}
-          <div className="flex items-center justify-between pt-4 border-t border-slate-100 dark:border-slate-800">
+          {/* Desktop Bottom Pagination Bar (Mobile uses fixed thumb-friendly bar below) */}
+          <div className="hidden items-center justify-between border-t border-slate-100 pt-4 dark:border-slate-800 lg:flex">
             <button
               type="button"
               disabled={currentItemIndex === 0}
-              onClick={() => {
-                setCurrentItemIndex((prev) => Math.max(0, prev - 1));
-                setActiveSubIndex(0);
-              }}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40"
+              onClick={handlePrevItem}
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-slate-200 px-4 text-xs font-bold text-slate-700 transition hover:bg-slate-50 active:scale-[0.98] disabled:opacity-40 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
             >
-              <FiChevronLeft size={14} /> Mục trước
+              <FiChevronLeft size={15} /> Mục trước
             </button>
 
             <button
               type="button"
-              disabled={currentItemIndex === quiz.items.length - 1}
-              onClick={() => {
-                setCurrentItemIndex((prev) => Math.min(quiz.items.length - 1, prev + 1));
-                setActiveSubIndex(0);
-              }}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-40 shadow-sm"
+              disabled={isLastItem}
+              onClick={handleNextItem}
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-blue-600 px-4 text-xs font-bold text-white shadow-sm transition hover:bg-blue-700 active:scale-[0.98] disabled:opacity-40"
             >
-              Mục tiếp <FiChevronRight size={14} />
+              Mục tiếp <FiChevronRight size={15} />
             </button>
           </div>
         </div>
 
-        {/* Right Sidebar: Palette Grid */}
-        <div className="lg:col-span-4 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 space-y-4 shadow-sm">
+        {/* Right Sidebar: Desktop-only Sticky Palette Grid */}
+        <aside className="hidden space-y-4 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900 lg:sticky lg:top-[76px] lg:col-span-4 lg:block">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
               Bảng câu hỏi ({flattenedQuestions.length})
             </h3>
-            <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400">
+            <span className="text-xs font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
               {answeredCount}/{flattenedQuestions.length} đã làm
             </span>
           </div>
 
           {/* Progress Bar */}
-          <div className="w-full bg-slate-100 dark:bg-slate-800 h-2 rounded-full overflow-hidden">
+          <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
             <div
-              className="bg-emerald-500 h-full rounded-full transition-all duration-300"
-              style={{
-                width: `${Math.round((answeredCount / Math.max(1, flattenedQuestions.length)) * 100)}%`,
-              }}
-            ></div>
+              className="h-full rounded-full bg-emerald-500 transition-[width] duration-300"
+              style={{ width: `${progressPercent}%` }}
+            />
           </div>
 
           {/* Filters */}
-          <div className="flex gap-1 p-1 bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-200 dark:border-slate-800 text-[11px] font-semibold">
+          <div className="flex gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1 text-[11px] font-semibold dark:border-slate-800 dark:bg-slate-950">
             {[
               { key: 'all', label: `Tất cả (${flattenedQuestions.length})` },
               { key: 'unanswered', label: `Chưa làm (${unansweredCount})` },
-              { key: 'flagged', label: `Đã cắm cờ (${flaggedCount})` },
+              { key: 'flagged', label: `Cắm cờ (${flaggedCount})` },
             ].map((f) => (
               <button
                 key={f.key}
                 type="button"
                 onClick={() => setPaletteFilter(f.key)}
-                className={`flex-1 py-1 rounded-lg transition-colors ${
+                className={`flex-1 rounded-lg py-1.5 transition-colors ${
                   paletteFilter === f.key
-                    ? 'bg-white dark:bg-slate-800 text-blue-600 dark:text-blue-300 shadow-xs'
-                    : 'text-slate-500 hover:text-slate-700'
+                    ? 'bg-white text-blue-600 shadow-sm dark:bg-slate-800 dark:text-blue-300'
+                    : 'text-slate-500 hover:text-slate-700 dark:text-slate-400'
                 }`}
               >
                 {f.label}
@@ -1807,7 +1858,7 @@ export default function QuizPlayerPage() {
           </div>
 
           {/* Question Grid */}
-          <div className="grid grid-cols-5 gap-2 max-h-72 overflow-y-auto pr-1">
+          <div className="grid max-h-72 grid-cols-5 gap-2 overflow-y-auto pr-1">
             {flattenedQuestions
               .filter((q) => {
                 if (paletteFilter === 'unanswered') return !hasAnswerContent(q.question, answers);
@@ -1826,17 +1877,17 @@ export default function QuizPlayerPage() {
                     key={q.id}
                     type="button"
                     onClick={() => handleJumpToQuestion(q)}
-                    className={`h-10 rounded-xl font-bold text-xs relative flex items-center justify-center transition-all ${
+                    className={`relative flex h-10 items-center justify-center rounded-xl text-xs font-bold tabular-nums transition active:scale-95 ${
                       isCurrent
-                        ? 'ring-2 ring-blue-500 bg-blue-600 text-white shadow-sm'
+                        ? 'bg-blue-600 text-white shadow-sm ring-2 ring-blue-500/40'
                         : hasAnswer
                         ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
-                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700'
                     }`}
                   >
                     {q.number}
                     {isFlagged && (
-                      <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-amber-500"></span>
+                      <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-amber-500" />
                     )}
                   </button>
                 );
@@ -1844,22 +1895,75 @@ export default function QuizPlayerPage() {
           </div>
 
           {/* Palette Legend */}
-          <div className="pt-4 border-t border-slate-100 dark:border-slate-800 grid grid-cols-2 gap-2 text-xs text-slate-500">
+          <div className="grid grid-cols-2 gap-2 border-t border-slate-100 pt-3 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
             <div className="flex items-center gap-2">
-              <span className="w-3 h-3 rounded-md bg-blue-600"></span> Đang làm
+              <span className="h-3 w-3 rounded bg-blue-600" /> Đang làm
             </div>
             <div className="flex items-center gap-2">
-              <span className="w-3 h-3 rounded-md bg-emerald-100 border border-emerald-500"></span> Đã chọn đáp án
+              <span className="h-3 w-3 rounded border border-emerald-500 bg-emerald-100 dark:bg-emerald-950" /> Đã trả lời
             </div>
             <div className="flex items-center gap-2">
-              <span className="w-3 h-3 rounded-md bg-slate-100 dark:bg-slate-800"></span> Chưa trả lời
+              <span className="h-3 w-3 rounded bg-slate-200 dark:bg-slate-800" /> Chưa làm
             </div>
             <div className="flex items-center gap-2">
-              <span className="w-3 h-3 rounded-md bg-amber-500"></span> Đã cắm cờ
+              <span className="h-3 w-3 rounded bg-amber-500" /> Đã cắm cờ
             </div>
           </div>
+        </aside>
         </div>
       </main>
+
+      {/* Mobile Fixed Thumb Navigation Bar */}
+      <nav
+        aria-label="Điều hướng câu hỏi"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200/90 bg-white/95 px-3 pt-2.5 shadow-[0_-4px_20px_rgba(15,23,42,0.06)] backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95 lg:hidden"
+        style={{ paddingBottom: 'max(0.625rem, env(safe-area-inset-bottom))' }}
+      >
+        <div className="mx-auto grid max-w-lg grid-cols-3 items-center gap-2">
+          <button
+            type="button"
+            disabled={currentItemIndex === 0}
+            onClick={handlePrevItem}
+            className="inline-flex h-11 items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 transition active:scale-[0.97] disabled:opacity-35 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+          >
+            <FiChevronLeft size={16} />
+            <span>Trước</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowMobilePalette(true)}
+            className="inline-flex h-11 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-xs font-bold text-slate-800 transition active:scale-[0.97] dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100"
+            aria-label="Mở bảng danh sách câu hỏi"
+          >
+            <FiGrid size={14} className="shrink-0 text-blue-600 dark:text-sky-400" />
+            <span className="tabular-nums">
+              {currentItemIndex + 1}/{quiz.items.length}
+            </span>
+          </button>
+
+          {isLastItem ? (
+            <button
+              type="button"
+              onClick={() => setShowSubmitModal(true)}
+              disabled={submitting || essayUploading}
+              className="inline-flex h-11 items-center justify-center gap-1 rounded-xl bg-emerald-600 px-3 text-xs font-bold text-white shadow-sm transition active:scale-[0.97] disabled:opacity-50"
+            >
+              <FiCheckCircle size={15} />
+              <span>Nộp bài</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={handleNextItem}
+              className="inline-flex h-11 items-center justify-center gap-1 rounded-xl bg-blue-600 px-3 text-xs font-bold text-white shadow-sm transition active:scale-[0.97]"
+            >
+              <span>Tiếp</span>
+              <FiChevronRight size={16} />
+            </button>
+          )}
+        </div>
+      </nav>
 
       {/* Submit Confirmation Modal */}
       {showSubmitModal && (
@@ -1938,83 +2042,103 @@ export default function QuizPlayerPage() {
         </div>
       )}
 
-      {/* Mobile Palette Modal Drawer */}
+      {/* Mobile Palette Bottom Sheet */}
       {showMobilePalette && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/70 p-0 sm:p-4 backdrop-blur-sm lg:hidden">
-          <div className="bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xl max-w-md w-full p-5 space-y-4 max-h-[85vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                <FiGrid className="text-blue-600" /> Bảng câu hỏi ({flattenedQuestions.length})
-              </h3>
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Bảng câu hỏi"
+          onClick={() => setShowMobilePalette(false)}
+          className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/70 backdrop-blur-sm sm:items-center sm:p-4 lg:hidden"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex max-h-[82dvh] w-full max-w-md flex-col rounded-t-3xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900 sm:rounded-3xl"
+            style={{ paddingBottom: 'max(1rem, env(safe-area-inset-bottom))' }}
+          >
+            <div className="mx-auto mt-2.5 h-1 w-10 rounded-full bg-slate-200 dark:bg-slate-700 sm:hidden" />
+
+            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5 dark:border-slate-800">
+              <div>
+                <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
+                  <FiGrid className="text-blue-600 dark:text-sky-400" /> Bảng câu hỏi ({flattenedQuestions.length})
+                </h3>
+                <p className="mt-0.5 text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
+                  Đã làm {answeredCount}/{flattenedQuestions.length} · Còn {unansweredCount} câu chưa làm
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setShowMobilePalette(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                aria-label="Đóng bảng câu hỏi"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
                 <FiX size={18} />
               </button>
             </div>
 
-            {/* Filters */}
-            <div className="flex gap-1 p-1 bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-200 dark:border-slate-800 text-[11px] font-semibold">
-              {[
-                { key: 'all', label: `Tất cả (${flattenedQuestions.length})` },
-                { key: 'unanswered', label: `Chưa làm (${unansweredCount})` },
-                { key: 'flagged', label: `Cắm cờ (${flaggedCount})` },
-              ].map((f) => (
-                <button
-                  key={f.key}
-                  type="button"
-                  onClick={() => setPaletteFilter(f.key)}
-                  className={`flex-1 py-1 rounded-lg transition-colors ${
-                    paletteFilter === f.key
-                      ? 'bg-white dark:bg-slate-800 text-blue-600 dark:text-blue-300 shadow-xs'
-                      : 'text-slate-500 hover:text-slate-700'
-                  }`}
-                >
-                  {f.label}
-                </button>
-              ))}
-            </div>
+            <div className="space-y-4 overflow-y-auto px-5 pt-4">
+              {/* Filters */}
+              <div className="flex gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1 text-xs font-semibold dark:border-slate-800 dark:bg-slate-950">
+                {[
+                  { key: 'all', label: `Tất cả (${flattenedQuestions.length})` },
+                  { key: 'unanswered', label: `Chưa làm (${unansweredCount})` },
+                  { key: 'flagged', label: `Cắm cờ (${flaggedCount})` },
+                ].map((f) => (
+                  <button
+                    key={f.key}
+                    type="button"
+                    onClick={() => setPaletteFilter(f.key)}
+                    className={`flex-1 rounded-lg py-1.5 transition-colors ${
+                      paletteFilter === f.key
+                        ? 'bg-white text-blue-600 shadow-sm dark:bg-slate-800 dark:text-blue-300'
+                        : 'text-slate-500 hover:text-slate-700 dark:text-slate-400'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
 
-            {/* Question Grid */}
-            <div className="grid grid-cols-5 gap-2 max-h-60 overflow-y-auto pr-1">
-              {flattenedQuestions
-                .filter((q) => {
-                  if (paletteFilter === 'unanswered') return !hasAnswerContent(q.question, answers);
-                  if (paletteFilter === 'flagged') return Boolean(flagged[q.id]);
-                  return true;
-                })
-                .map((q) => {
-                  const hasAnswer = hasAnswerContent(q.question, answers);
-                  const isFlagged = Boolean(flagged[q.id]);
-                  const isCurrent =
-                    currentItemIndex === q.itemIdx &&
-                    (q.kind === 'single_choice' || activeSubIndex === q.subIdx);
+              {/* Question Grid (44px touch targets) */}
+              <div className="grid grid-cols-5 gap-2 pb-2">
+                {flattenedQuestions
+                  .filter((q) => {
+                    if (paletteFilter === 'unanswered') return !hasAnswerContent(q.question, answers);
+                    if (paletteFilter === 'flagged') return Boolean(flagged[q.id]);
+                    return true;
+                  })
+                  .map((q) => {
+                    const hasAnswer = hasAnswerContent(q.question, answers);
+                    const isFlagged = Boolean(flagged[q.id]);
+                    const isCurrent =
+                      currentItemIndex === q.itemIdx &&
+                      (q.kind === 'single_choice' || activeSubIndex === q.subIdx);
 
-                  return (
-                    <button
-                      key={q.id}
-                      type="button"
-                      onClick={() => {
-                        handleJumpToQuestion(q);
-                        setShowMobilePalette(false);
-                      }}
-                      className={`h-10 rounded-xl font-bold text-xs relative flex items-center justify-center transition-all ${
-                        isCurrent
-                          ? 'ring-2 ring-blue-500 bg-blue-600 text-white shadow-sm'
-                          : hasAnswer
-                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
-                          : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200'
-                      }`}
-                    >
-                      {q.number}
-                      {isFlagged && (
-                        <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-amber-500"></span>
-                      )}
-                    </button>
-                  );
-                })}
+                    return (
+                      <button
+                        key={q.id}
+                        type="button"
+                        onClick={() => {
+                          handleJumpToQuestion(q);
+                          setShowMobilePalette(false);
+                        }}
+                        className={`relative flex h-11 items-center justify-center rounded-xl text-xs font-bold tabular-nums transition active:scale-95 ${
+                          isCurrent
+                            ? 'bg-blue-600 text-white shadow-sm ring-2 ring-blue-500/40'
+                            : hasAnswer
+                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                            : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                        }`}
+                      >
+                        {q.number}
+                        {isFlagged && (
+                          <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-amber-500" />
+                        )}
+                      </button>
+                    );
+                  })}
+              </div>
             </div>
           </div>
         </div>

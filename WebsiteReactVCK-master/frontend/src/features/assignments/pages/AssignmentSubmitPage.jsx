@@ -10,8 +10,16 @@ import {
 } from "../../api/lmsClient";
 import { LoadingState, ErrorState } from "../../../components/common/StateView";
 import {
+  FiArrowLeft,
+  FiCamera,
+  FiPaperclip,
+  FiRotateCw,
+  FiTrash2,
+  FiX,
+  FiZoomIn,
+} from "react-icons/fi";
+import {
   SUBMISSION_FILE_ACCEPT,
-  SUBMISSION_IMAGE_ONLY_ACCEPT,
   uploadSubmissionFileToR2,
 } from "../../../utils/submissionUpload";
 
@@ -124,6 +132,8 @@ export default function AssignmentSubmitPage() {
   const [uploadStatusText, setUploadStatusText] = useState("");
   const [uploadError, setUploadError] = useState("");
   const [dragOver, setDragOver] = useState(false);
+  const [lightboxItem, setLightboxItem] = useState(null);
+  const [lightboxRotation, setLightboxRotation] = useState(0);
 
   // Audio Recorder State
   const [isRecording, setIsRecording] = useState(false);
@@ -473,7 +483,7 @@ export default function AssignmentSubmitPage() {
 
   if (loading) {
     return (
-      <div className="fixed inset-0 z-[1000] flex h-dvh items-center justify-center overflow-y-auto bg-gradient-to-br from-white via-slate-50 to-sky-50 p-6 text-slate-900 dark:from-slate-950 dark:via-slate-950 dark:to-slate-900">
+      <div className="flex min-h-dvh items-center justify-center bg-slate-50 p-6 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
         <div className="max-w-md w-full">
           <LoadingState message="Đang nạp dữ liệu bài tập và hồ sơ nộp bài..." count={3} />
         </div>
@@ -483,7 +493,7 @@ export default function AssignmentSubmitPage() {
 
   if (errorMessage || !assignment) {
     return (
-      <div className="fixed inset-0 z-[1000] flex h-dvh items-center justify-center overflow-y-auto bg-gradient-to-br from-white via-slate-50 to-sky-50 p-6 text-slate-900 dark:from-slate-950 dark:via-slate-950 dark:to-slate-900">
+      <div className="flex min-h-dvh items-center justify-center bg-slate-50 p-6 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
         <div className="max-w-md w-full">
           <ErrorState
             title="Không Tìm Thấy Bài Tập"
@@ -492,7 +502,7 @@ export default function AssignmentSubmitPage() {
             secondaryAction={
               <Link
                 to={assignmentListPath}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold"
+                className="inline-flex items-center gap-2 rounded-xl bg-slate-200 px-5 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-300 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
               >
                 ← Quay Về Danh Sách Bài Tập
               </Link>
@@ -503,55 +513,64 @@ export default function AssignmentSubmitPage() {
     );
   }
 
+  const canSubmitNow = Boolean(contentText.trim() || attachedFiles.length > 0 || audioAssetId);
+
   return (
-    <div className="fixed inset-0 z-[1000] flex h-dvh flex-col overflow-hidden bg-gradient-to-br from-white via-slate-50 to-sky-50 font-sans text-slate-900 dark:from-slate-950 dark:via-slate-950 dark:to-slate-900">
-      {/* Breadcrumb Navigation */}
-      <div className="shrink-0 border-b border-slate-200 bg-white/95 shadow-sm backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95">
-        <div className="container mx-auto flex max-w-4xl items-center justify-between gap-3 px-4 py-3">
-          <nav className="flex min-w-0 items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-            <Link to={assignmentListPath} className="shrink-0 transition hover:text-slate-900 dark:hover:text-white">
-              Danh Sách Bài Tập
+    <div className="flex min-h-dvh flex-col bg-slate-50 font-sans text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+      {/* Sticky Top Navigation */}
+      <header
+        className="sticky top-0 z-30 shrink-0 border-b border-slate-200/90 bg-white/95 backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95"
+        style={{ paddingTop: "env(safe-area-inset-top)" }}
+      >
+        <div className="mx-auto flex max-w-4xl items-center justify-between gap-2.5 px-3 py-2.5 sm:px-4 sm:py-3">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <Link
+              to={assignmentListPath}
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 active:scale-95 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            >
+              <FiArrowLeft size={15} />
+              <span className="hidden sm:inline">Danh sách bài tập</span>
+              <span className="sm:hidden">Quay lại</span>
             </Link>
-            <span>/</span>
-            <span className="truncate font-medium text-slate-900 dark:text-slate-200">
+            <span className="truncate text-sm font-bold text-slate-900 dark:text-slate-100">
               {assignment.title}
             </span>
-          </nav>
+          </div>
           <button
             type="button"
             onClick={toggleFullscreen}
-            className="inline-flex shrink-0 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 shadow-sm transition hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-white"
+            className="hidden h-9 shrink-0 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-600 shadow-sm transition hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-white sm:inline-flex"
             title={isFullscreen ? "Thoát toàn màn hình" : "Mở toàn màn hình"}
             aria-label={isFullscreen ? "Thoát toàn màn hình" : "Mở toàn màn hình"}
           >
             {isFullscreen ? <IconCollapse /> : <IconExpand />}
-            <span className="hidden sm:inline">{isFullscreen ? "Thu nhỏ" : "Toàn màn hình"}</span>
+            <span>{isFullscreen ? "Thu nhỏ" : "Toàn màn hình"}</span>
           </button>
         </div>
-      </div>
+      </header>
 
-      <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-      <div className="container mx-auto max-w-4xl space-y-8 px-4 py-8 pb-16">
+      <main className="w-full flex-1">
+      <div className={`mx-auto max-w-4xl space-y-5 px-3 py-4 sm:space-y-6 sm:px-4 sm:py-7 ${!isAlreadySubmitted ? "pb-28 sm:pb-16" : "pb-14"}`}>
         {/* Assignment Header Card */}
-        <div className="space-y-4 rounded-3xl border border-white/85 bg-white/90 p-6 shadow-[0_12px_35px_rgba(49,91,125,0.08)] backdrop-blur-md md:p-8 dark:border-slate-800 dark:bg-slate-900/90">
-          <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
-            <div className="space-y-2 flex-1">
+        <div className="space-y-4 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:rounded-3xl sm:p-6 md:p-7">
+          <div className="flex flex-col justify-between gap-4 md:flex-row md:items-start">
+            <div className="flex-1 space-y-2">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="px-3 py-1 bg-rose-500/10 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/20 dark:border-rose-500/25 text-xs font-bold rounded-full uppercase tracking-wider">
+                <span className="rounded-full border border-rose-500/20 bg-rose-500/10 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-rose-600 dark:border-rose-500/25 dark:bg-rose-500/15 dark:text-rose-400">
                   {assignmentTypeLabel(assignment.type || assignment.assignment_type)}
                 </span>
                 {assignment.course_title && (
-                  <span className="px-3 py-1 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 text-xs font-medium rounded-full">
+                  <span className="rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
                     {assignment.course_title}
                   </span>
                 )}
               </div>
 
-              <h1 className="text-2xl md:text-3xl font-black text-slate-900 dark:text-white tracking-tight">
+              <h1 className="text-lg font-black tracking-tight text-slate-900 dark:text-white sm:text-2xl">
                 {assignment.title}
               </h1>
 
-              <p className="text-slate-600 dark:text-slate-300 text-sm leading-relaxed font-light">
+              <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">
                 {assignment.description || "Hãy hoàn thành các yêu cầu bài tập và gửi bài trước thời hạn quy định."}
               </p>
               {assignment.attachment_url && (
@@ -559,30 +578,30 @@ export default function AssignmentSubmitPage() {
                   href={assignment.attachment_url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-700 transition hover:border-indigo-300 hover:bg-indigo-100 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-300 dark:hover:bg-indigo-500/20"
+                  className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-bold text-indigo-700 transition hover:border-indigo-300 hover:bg-indigo-100 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-300 dark:hover:bg-indigo-500/20"
                 >
-                  <span aria-hidden="true">📎</span> Mở file đề bài / tài liệu mẫu
+                  <FiPaperclip size={14} /> Mở file đề bài / tài liệu mẫu
                 </a>
               )}
             </div>
 
             {/* Score & Deadline Metrics */}
-            <div className="flex md:flex-col gap-3 shrink-0">
-              <div className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 text-center min-w-[120px]">
-                <p className="text-[10px] text-slate-500 dark:text-slate-400 uppercase font-bold tracking-wider">Thang điểm</p>
-                <p className="text-2xl font-black text-slate-900 dark:text-white font-mono">{assignment.max_score || "10.0"}</p>
+            <div className="grid shrink-0 grid-cols-2 gap-2.5 md:flex md:flex-col md:min-w-[150px]">
+              <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3 text-center dark:border-slate-800 dark:bg-slate-950">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Thang điểm</p>
+                <p className="mt-0.5 font-mono text-xl font-black tabular-nums text-slate-900 dark:text-white sm:text-2xl">{assignment.max_score || "10.0"}</p>
               </div>
 
               <div
-                className={`bg-slate-50 dark:bg-slate-950 border rounded-2xl p-4 text-center min-w-[120px] ${
+                className={`rounded-2xl border bg-slate-50 p-3 text-center dark:bg-slate-950 ${
                   remaining?.urgent ? "border-rose-500/40" : "border-slate-200 dark:border-slate-800"
                 }`}
               >
-                <p className="text-[10px] text-slate-500 dark:text-slate-400 uppercase font-bold tracking-wider">Hạn nộp bài</p>
-                <p className={`text-xs font-bold ${remaining?.urgent ? "text-rose-500 dark:text-rose-400" : "text-amber-600 dark:text-amber-400"}`}>
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Hạn nộp</p>
+                <p className={`mt-0.5 text-xs font-bold leading-snug ${remaining?.urgent ? "text-rose-500 dark:text-rose-400" : "text-amber-600 dark:text-amber-400"}`}>
                   {remaining?.text}
                 </p>
-                <p className="text-[10px] text-slate-400 dark:text-slate-500 font-mono mt-0.5">
+                <p className="mt-0.5 font-mono text-[10px] text-slate-400 dark:text-slate-500">
                   {assignment.due_date ? new Date(assignment.due_date).toLocaleDateString("vi-VN") : "Hôm nay"}
                 </p>
               </div>
@@ -771,95 +790,177 @@ export default function AssignmentSubmitPage() {
           </div>
         ) : (
           /* VIEW MODE 2: SUBMIT WORKSPACE FORM */
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 md:p-8 space-y-6 shadow-sm dark:shadow-2xl">
+          <div className="space-y-5 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:rounded-3xl sm:p-6 md:p-7">
             {assignment.return_requested && <div className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100"><b>Yêu cầu sửa bài:</b> {assignment.return_reason}<p>Hạn nộp lại: {new Date(assignment.resubmit_until).toLocaleString("vi-VN")}. Phiên bản cũ vẫn được lưu.</p><SubmissionHistory submissionId={assignment.submission_id}/></div>}
             <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
               <div>
-                <h2 className="text-base font-black text-slate-900 dark:text-white">Bài làm của bạn</h2>
+                <h2 className="text-base font-bold text-slate-900 dark:text-white">Bài làm của bạn</h2>
                 <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                  Có thể kết hợp nhiều cách nộp; nội dung ở các mục được gửi cùng nhau khi bạn bấm nộp bài.
+                  Có thể kết hợp nhiều cách nộp; nội dung ở các mục được gửi cùng nhau khi bấm nộp bài.
                 </p>
               </div>
-              <span className="text-[11px] font-semibold text-slate-400">
-                {contentText.trim() ? "Có văn bản" : "Chưa có văn bản"} · {attachedFiles.length} tệp
+              <span className="text-[11px] font-semibold tabular-nums text-slate-500 dark:text-slate-400">
+                {contentText.trim() ? "Đã có văn bản" : "Chưa có văn bản"} · {attachedFiles.length} ảnh/tệp
               </span>
             </div>
 
             {/* Tab navigation for submission methods */}
-            <div className="flex overflow-x-auto border-b border-slate-200 dark:border-slate-800 gap-2 pb-3">
+            <div
+              role="tablist"
+              aria-label="Cách nộp bài tập"
+              className="grid grid-cols-3 gap-1.5 rounded-xl border border-slate-200/90 bg-slate-100/80 p-1 dark:border-slate-800 dark:bg-slate-950/80"
+            >
               <button
                 type="button"
+                role="tab"
+                aria-selected={activeTab === "text"}
                 onClick={() => setActiveTab("text")}
-                className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 whitespace-nowrap ${
+                className={`flex min-h-[42px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-2 text-xs font-bold transition ${
                   activeTab === "text"
-                    ? "bg-rose-600 text-white shadow-md shadow-rose-600/25"
-                    : "text-slate-500 dark:text-slate-400 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white"
+                    ? "bg-white text-rose-600 shadow-sm dark:bg-slate-800 dark:text-rose-400"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
                 }`}
               >
-                <span>✏️ Viết trực tiếp</span>
-                {contentText.trim() && <span className="rounded-full bg-white/20 px-1.5 py-0.5 text-[10px]">✓</span>}
+                <span>Viết bài</span>
+                {contentText.trim() && <span className="h-2 w-2 rounded-full bg-emerald-500" aria-label="Đã có nội dung" />}
               </button>
               <button
                 type="button"
+                role="tab"
+                aria-selected={activeTab === "file"}
                 onClick={() => setActiveTab("file")}
-                className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 whitespace-nowrap ${
+                className={`flex min-h-[42px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-2 text-xs font-bold transition ${
                   activeTab === "file"
-                    ? "bg-rose-600 text-white shadow-md shadow-rose-600/25"
-                    : "text-slate-500 dark:text-slate-400 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white"
+                    ? "bg-white text-rose-600 shadow-sm dark:bg-slate-800 dark:text-rose-400"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
                 }`}
               >
-                <span>📎 Tải ảnh / tệp</span>
-                {attachedFiles.length > 0 && <span className="rounded-full bg-white/20 px-1.5 py-0.5 text-[10px]">{attachedFiles.length}</span>}
+                <span>Ảnh / Tệp</span>
+                {attachedFiles.length > 0 && (
+                  <span className="rounded-full bg-rose-600 px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-white">
+                    {attachedFiles.length}
+                  </span>
+                )}
               </button>
               <button
                 type="button"
+                role="tab"
+                aria-selected={activeTab === "audio"}
                 onClick={() => setActiveTab("audio")}
-                className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 ${
+                className={`flex min-h-[42px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-2 text-xs font-bold transition ${
                   activeTab === "audio"
-                    ? "bg-rose-600 text-white shadow-md shadow-rose-600/25"
-                    : "text-slate-400 hover:text-white"
+                    ? "bg-white text-rose-600 shadow-sm dark:bg-slate-800 dark:text-rose-400"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
                 }`}
               >
-                <span>🎙️ Thu Âm Khẩu Ngữ HSKK</span>
+                <span>Ghi âm</span>
+                {audioAssetId && <span className="h-2 w-2 rounded-full bg-emerald-500" aria-label="Đã có bản ghi" />}
               </button>
             </div>
 
-            {/* TAB 1: TEXT SUBMISSION */}
+            {/* TAB 1: TEXT SUBMISSION (16px on mobile prevents iOS Safari auto-zoom) */}
             {activeTab === "text" && (
               <div className="space-y-3">
-                <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-                  <label className="font-semibold text-slate-700 dark:text-slate-300">Nội dung bài làm trực tuyến:</label>
-                  <span className="font-mono bg-slate-100 dark:bg-slate-950 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-800">
-                    Số chữ Hán: <strong className="text-rose-600 dark:text-rose-400">{chineseCount}</strong> ký tự
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+                  <label htmlFor="assignment-text-input" className="font-semibold text-slate-700 dark:text-slate-300">
+                    Nội dung bài làm trực tuyến:
+                  </label>
+                  <span className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 font-mono tabular-nums dark:border-slate-800 dark:bg-slate-950">
+                    Chữ Hán: <strong className="text-rose-600 dark:text-rose-400">{chineseCount}</strong>
                   </span>
                 </div>
                 <textarea
-                  rows={8}
+                  id="assignment-text-input"
+                  rows={7}
                   value={contentText}
                   onChange={(e) => setContentText(e.target.value)}
                   placeholder="Nhập nội dung bài luận, trả lời câu hỏi bằng tiếng Trung hoặc tiếng Việt..."
-                  className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-rose-500 font-sans leading-relaxed"
+                  className="w-full rounded-2xl border border-slate-200 bg-slate-50 p-3.5 font-sans text-base leading-relaxed text-slate-900 placeholder-slate-400 focus:border-rose-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-rose-500/20 dark:border-slate-800 dark:bg-slate-950 dark:text-white sm:p-4 sm:text-sm"
                 />
+                <div className="flex items-center justify-between rounded-xl border border-slate-200/80 bg-slate-50/80 px-3.5 py-2.5 text-xs dark:border-slate-800 dark:bg-slate-950/60">
+                  <span className="text-slate-600 dark:text-slate-300">Viết tay ra giấy? Chuyển qua chụp ảnh cực nhanh.</span>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("file")}
+                    className="shrink-0 font-bold text-rose-600 hover:underline dark:text-rose-400"
+                  >
+                    Chụp ảnh →
+                  </button>
+                </div>
               </div>
             )}
 
-            {/* TAB 2: FILE ATTACHMENT WITH PROGRESS, PASTE SUPPORT & UP TO 10 PHOTOS */}
+            {/* TAB 2: FILE ATTACHMENT WITH MOBILE CAMERA + DESKTOP DRAG/PASTE + UP TO 10 PHOTOS */}
             {activeTab === "file" && (
               <div className="space-y-4">
-                {/* Paste & Count Hint Banner */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-rose-50/70 dark:bg-rose-950/20 border border-rose-200 dark:border-rose-900/50">
-                  <div className="flex items-center gap-2.5 text-xs text-slate-700 dark:text-slate-300">
-                    <span className="text-lg">📋</span>
-                    <span>
-                      <strong className="text-rose-600 dark:text-rose-400">Dán ảnh cực nhanh:</strong> Bạn có thể nhấn phím <kbd className="px-2 py-0.5 rounded bg-white dark:bg-slate-800 border border-rose-300 dark:border-rose-800 font-mono font-bold text-[11px] shadow-sm text-rose-600 dark:text-rose-400">Ctrl + V</kbd> để dán ảnh copy từ clipboard hoặc ảnh chụp màn hình (Snipping Tool).
-                    </span>
+                {/* Desktop Paste & Count Hint Banner */}
+                <div className="hidden items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50/70 p-3.5 dark:border-rose-900/50 dark:bg-rose-950/20 lg:flex">
+                  <div className="text-xs text-slate-700 dark:text-slate-300">
+                    <strong className="text-rose-600 dark:text-rose-400">Dán ảnh nhanh trên PC:</strong> Nhấn{" "}
+                    <kbd className="rounded border border-rose-300 bg-white px-1.5 py-0.5 font-mono text-[11px] font-bold text-rose-600 shadow-sm dark:border-rose-800 dark:bg-slate-800 dark:text-rose-400">
+                      Ctrl + V
+                    </kbd>{" "}
+                    để dán ảnh chụp màn hình trực tiếp vào đây.
                   </div>
-                  <span className="inline-flex items-center justify-center px-3 py-1 rounded-full text-xs font-bold bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-800 text-rose-600 dark:text-rose-400 shrink-0 font-mono shadow-sm">
-                    {attachedFiles.length} / {MAX_FILES} ảnh hoặc tệp
+                  <span className="inline-flex shrink-0 items-center rounded-full border border-rose-200 bg-white px-3 py-1 font-mono text-xs font-bold tabular-nums text-rose-600 dark:border-rose-800 dark:bg-slate-900 dark:text-rose-400">
+                    {attachedFiles.length} / {MAX_FILES}
                   </span>
                 </div>
 
-                {/* Dropzone (shown when under limit) */}
+                {/* Mobile & Tablet Touch-First Camera + Gallery Buttons */}
+                {attachedFiles.length < MAX_FILES && (
+                  <div className="space-y-2 lg:hidden">
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <label
+                        className={`flex min-h-[54px] items-center justify-center gap-2 rounded-xl bg-rose-600 px-3 py-3 text-xs font-bold text-white shadow-sm transition active:scale-[0.98] ${
+                          isUploadingFile ? "pointer-events-none opacity-50" : "cursor-pointer hover:bg-rose-500"
+                        }`}
+                      >
+                        <FiCamera size={18} className="shrink-0" />
+                        <span>{isUploadingFile ? "Đang tải..." : "Chụp ảnh"}</span>
+                        <input
+                          type="file"
+                          capture="environment"
+                          disabled={isUploadingFile}
+                          accept="image/*"
+                          className="sr-only"
+                          onChange={(e) => {
+                            if (e.target.files && e.target.files.length > 0) {
+                              handleBatchFileUpload(Array.from(e.target.files));
+                              e.target.value = "";
+                            }
+                          }}
+                        />
+                      </label>
+                      <label
+                        className={`flex min-h-[54px] items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-3 text-xs font-bold text-slate-800 shadow-sm transition active:scale-[0.98] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 ${
+                          isUploadingFile ? "pointer-events-none opacity-50" : "cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700"
+                        }`}
+                      >
+                        <FiPaperclip size={17} className="shrink-0 text-rose-600 dark:text-rose-400" />
+                        <span>Thư viện / Tệp</span>
+                        <input
+                          type="file"
+                          multiple
+                          disabled={isUploadingFile}
+                          accept={SUBMISSION_FILE_ACCEPT}
+                          className="sr-only"
+                          onChange={(e) => {
+                            if (e.target.files && e.target.files.length > 0) {
+                              handleBatchFileUpload(Array.from(e.target.files));
+                              e.target.value = "";
+                            }
+                          }}
+                        />
+                      </label>
+                    </div>
+                    <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                      Đã đính kèm <strong className="tabular-nums text-slate-800 dark:text-slate-200">{attachedFiles.length}/{MAX_FILES}</strong> · Tự động nén ảnh &amp; hỗ trợ ảnh iPhone (HEIC), JPG, PNG, PDF.
+                    </p>
+                  </div>
+                )}
+
+                {/* Desktop Dropzone (shown when under limit) */}
                 {attachedFiles.length < MAX_FILES && (
                   <div
                     role="button"
@@ -885,22 +986,23 @@ export default function AssignmentSubmitPage() {
                         document.getElementById("assignment-file-input")?.click();
                       }
                     }}
-                    className={`border-2 border-dashed rounded-3xl p-6 md:p-8 text-center transition space-y-3 ${
-                      dragOver ? "border-rose-500 bg-rose-500/10" : "border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 hover:border-slate-300 dark:hover:border-slate-700"
+                    className={`hidden space-y-3 rounded-3xl border-2 border-dashed p-7 text-center transition lg:block ${
+                      dragOver ? "border-rose-500 bg-rose-500/10" : "border-slate-200 bg-slate-50 hover:border-slate-300 dark:border-slate-800 dark:bg-slate-950/60 dark:hover:border-slate-700"
                     }`}
                   >
-                    <div className="text-slate-400 dark:text-slate-500 flex justify-center">
+                    <div className="flex justify-center text-slate-400 dark:text-slate-500">
                       <IconUpload />
                     </div>
                     <div>
-                      <p className="text-sm font-bold text-slate-900 dark:text-white">Kéo & thả ảnh bài làm hoặc tệp vào đây</p>
-                      <p className="text-xs text-slate-500 mt-1">
-                        Hỗ trợ tối đa <strong>10 ảnh</strong> (JPG, PNG, WEBP, HEIC) hoặc tệp PDF, Word, ZIP (tối đa 25MB/tệp) • Lưu trữ an toàn trên Cloudflare R2
+                      <p className="text-sm font-bold text-slate-900 dark:text-white">Kéo &amp; thả ảnh bài làm hoặc tệp vào đây</p>
+                      <p className="mt-1 text-xs text-slate-500">
+                        Hỗ trợ tối đa <strong>10 ảnh</strong> (JPG, PNG, WEBP, HEIC) hoặc tệp PDF, Word, ZIP (tối đa 25MB/tệp)
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-                      <label className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold transition ${isUploadingFile ? "pointer-events-none bg-slate-200 text-slate-400 dark:bg-slate-800" : "cursor-pointer bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-white"}`}>
-                        <span>📁 Chọn ảnh hoặc tệp</span>
+                      <label className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition ${isUploadingFile ? "pointer-events-none bg-slate-200 text-slate-400 dark:bg-slate-800" : "cursor-pointer bg-slate-200 text-slate-800 hover:bg-slate-300 dark:bg-slate-800 dark:text-white dark:hover:bg-slate-700"}`}>
+                        <FiPaperclip size={14} />
+                        <span>Chọn ảnh hoặc tệp</span>
                         <input
                           type="file"
                           id="assignment-file-input"
@@ -916,23 +1018,7 @@ export default function AssignmentSubmitPage() {
                           }}
                         />
                       </label>
-                      <label className={`sm:hidden inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold transition ${isUploadingFile ? "pointer-events-none bg-slate-200 text-slate-400 dark:bg-slate-800" : "cursor-pointer bg-emerald-600 hover:bg-emerald-500 text-white"}`}>
-                        <span>📷 Chụp ảnh</span>
-                        <input
-                          type="file"
-                          capture="environment"
-                          disabled={isUploadingFile}
-                          accept={SUBMISSION_IMAGE_ONLY_ACCEPT}
-                          className="sr-only"
-                          onChange={(e) => {
-                            if (e.target.files && e.target.files.length > 0) {
-                              handleBatchFileUpload(Array.from(e.target.files));
-                              e.target.value = "";
-                            }
-                          }}
-                        />
-                      </label>
-                      <span className="text-xs text-slate-400 font-mono">hoặc nhấn Ctrl+V để dán</span>
+                      <span className="font-mono text-xs text-slate-400">hoặc nhấn Ctrl+V để dán</span>
                     </div>
                   </div>
                 )}
@@ -988,60 +1074,63 @@ export default function AssignmentSubmitPage() {
                       </button>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+                    <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
                       {attachedFiles.map((item, idx) => (
                         <div
                           key={item.id || idx}
-                          className="relative rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-3 flex flex-col justify-between group hover:border-rose-400 dark:hover:border-rose-500/50 transition shadow-sm"
+                          className="group relative flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950/70"
                         >
-                          <div className="space-y-2">
-                            {item.isImage ? (
-                              <div className="aspect-video w-full rounded-xl overflow-hidden bg-black/5 dark:bg-black/30 border border-slate-200/60 dark:border-slate-800 relative">
-                                <img
-                                  src={item.previewUrl}
-                                  alt={item.name}
-                                  className="w-full h-full object-contain"
-                                />
-                                <span className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-md bg-black/70 text-white text-[10px] font-bold">
-                                  #{idx + 1}
-                                </span>
-                              </div>
-                            ) : (
-                              <div className="aspect-video w-full rounded-xl bg-slate-200/50 dark:bg-slate-900 flex items-center justify-center text-3xl">
-                                <span aria-hidden="true">{fileTypeIcon(item)}</span>
-                              </div>
-                            )}
+                          {item.isImage ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setLightboxRotation(0);
+                                setLightboxItem(item);
+                              }}
+                              className="relative aspect-[4/3] w-full overflow-hidden bg-slate-100 dark:bg-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-rose-500"
+                              title="Chạm để phóng to xem ảnh"
+                            >
+                              <img
+                                src={item.previewUrl}
+                                alt={item.name}
+                                className="h-full w-full object-cover"
+                              />
+                              <span className="absolute left-1.5 top-1.5 rounded-md bg-slate-950/75 px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-white">
+                                #{idx + 1}
+                              </span>
+                              <span className="absolute bottom-1.5 right-1.5 inline-flex h-6 w-6 items-center justify-center rounded-md bg-slate-950/70 text-white">
+                                <FiZoomIn size={12} />
+                              </span>
+                            </button>
+                          ) : (
+                            <a
+                              href={item.previewUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-1 bg-slate-100 text-2xl dark:bg-slate-900"
+                            >
+                              <span aria-hidden="true">{fileTypeIcon(item)}</span>
+                              <span className="text-[10px] font-semibold text-indigo-600 dark:text-indigo-400">Mở tệp ↗</span>
+                            </a>
+                          )}
 
-                            <div className="space-y-0.5">
-                              <p className="text-xs font-bold text-slate-900 dark:text-white truncate" title={item.name}>
+                          <div className="flex items-center justify-between gap-1.5 border-t border-slate-100 px-2.5 py-2 dark:border-slate-800">
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate text-[11px] font-semibold text-slate-900 dark:text-white" title={item.name}>
                                 {item.name}
                               </p>
-                              <div className="flex items-center justify-between text-[10px] text-slate-400 font-mono">
-                                <span>{item.size > 0 ? formatFileSize(item.size) : "Tệp bài làm"}</span>
-                                <span className="text-emerald-600 dark:text-emerald-400 font-semibold">✓ Sẵn sàng</span>
-                              </div>
+                              <p className="font-mono text-[10px] tabular-nums text-slate-400">
+                                {item.size > 0 ? formatFileSize(item.size) : "Sẵn sàng"}
+                              </p>
                             </div>
-                          </div>
-
-                          <div className="flex items-center justify-between pt-2 mt-2 border-t border-slate-200 dark:border-slate-800/80">
-                            {item.previewUrl && (
-                              <a
-                                href={item.previewUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="text-[11px] text-indigo-600 dark:text-indigo-400 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded"
-                              >
-                                {item.isImage ? "Xem ảnh" : "Mở tệp"} ↗
-                              </a>
-                            )}
                             <button
                               type="button"
                               onClick={() => handleRemoveFile(idx)}
                               disabled={isUploadingFile}
                               aria-label={`${item.isImage ? "Xóa ảnh" : "Xóa tệp"} ${item.name}`}
-                              className="text-[11px] text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 font-medium transition ml-auto disabled:cursor-not-allowed disabled:opacity-50"
+                              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 active:scale-95 disabled:opacity-50 dark:hover:bg-rose-950/40 dark:hover:text-rose-400"
                             >
-                              {item.isImage ? "Xóa ảnh" : "Xóa tệp"} ✕
+                              <FiTrash2 size={14} />
                             </button>
                           </div>
                         </div>
@@ -1105,16 +1194,16 @@ export default function AssignmentSubmitPage() {
               </div>
             )}
 
-            {/* Action Buttons */}
-            <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-4">
+            {/* Desktop Action Buttons (Mobile uses sticky bottom bar below) */}
+            <div className="hidden items-center justify-between gap-4 border-t border-slate-200 pt-4 dark:border-slate-800 sm:flex">
               <span className="text-xs text-slate-500">
                 Lưu ý: Sau khi nộp, hệ thống sẽ gửi bài đến giáo viên để chấm điểm.
               </span>
 
-              <div className="flex gap-3 w-full sm:w-auto">
+              <div className="flex gap-3">
                 <Link
                   to={assignmentListPath}
-                  className="flex-1 sm:flex-none px-5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold text-center transition"
+                  className="rounded-xl bg-slate-100 px-5 py-2.5 text-center text-xs font-semibold text-slate-700 transition hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
                 >
                   Quay lại
                 </Link>
@@ -1122,8 +1211,8 @@ export default function AssignmentSubmitPage() {
                 <button
                   type="button"
                   onClick={() => setShowConfirm(true)}
-                  disabled={submitting || isUploadingFile || (!contentText.trim() && attachedFiles.length === 0 && !audioAssetId)}
-                  className="flex-1 sm:flex-none px-7 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white font-bold text-xs transition shadow-lg shadow-rose-600/30"
+                  disabled={submitting || isUploadingFile || !canSubmitNow}
+                  className="rounded-xl bg-rose-600 px-7 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-rose-500 active:scale-[0.98] disabled:opacity-50"
                 >
                   Xác Nhận Nộp Bài →
                 </button>
@@ -1133,6 +1222,86 @@ export default function AssignmentSubmitPage() {
         )}
       </div>
       </main>
+
+      {/* Mobile Sticky Bottom Submit Bar */}
+      {!isAlreadySubmitted && (
+        <div
+          className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200/90 bg-white/95 px-3 pt-2.5 shadow-[0_-4px_20px_rgba(15,23,42,0.06)] backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95 sm:hidden"
+          style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}
+        >
+          <div className="mx-auto flex max-w-lg items-center justify-between gap-3">
+            <div className="min-w-0 text-[11px] leading-tight text-slate-500 dark:text-slate-400">
+              <p className="font-semibold text-slate-800 dark:text-slate-100">
+                {attachedFiles.length > 0 ? `${attachedFiles.length} ảnh/tệp` : "Chưa đính kèm ảnh"}
+              </p>
+              <p className="truncate">
+                {contentText.trim() ? `${chineseCount} chữ Hán` : audioAssetId ? "Có bản ghi âm" : "Thêm nội dung để nộp"}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowConfirm(true)}
+              disabled={submitting || isUploadingFile || !canSubmitNow}
+              className="inline-flex h-11 shrink-0 items-center justify-center rounded-xl bg-rose-600 px-5 text-xs font-bold text-white shadow-sm transition active:scale-[0.97] disabled:opacity-45"
+            >
+              {isUploadingFile ? "Đang tải ảnh..." : "Nộp bài tập"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* In-Page Photo Lightbox Viewer */}
+      {lightboxItem && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Xem ảnh bài làm"
+          onClick={() => setLightboxItem(null)}
+          className="fixed inset-0 z-[1200] flex flex-col bg-slate-950/95 backdrop-blur-sm"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 px-4 py-3 text-white"
+            style={{ paddingTop: "max(0.75rem, env(safe-area-inset-top))" }}
+          >
+            <p className="truncate text-xs font-semibold text-slate-100">
+              {lightboxItem.name || "Ảnh bài làm"}
+            </p>
+            <div className="flex shrink-0 items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setLightboxRotation((deg) => (deg + 90) % 360)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-white/10 px-3 text-xs font-semibold text-white hover:bg-white/20 active:scale-95"
+              >
+                <FiRotateCw size={14} />
+                <span>Xoay</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setLightboxItem(null)}
+                aria-label="Đóng xem ảnh"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-white/15 text-white hover:bg-white/25 active:scale-95"
+              >
+                <FiX size={18} />
+              </button>
+            </div>
+          </div>
+
+          <div
+            onClick={() => setLightboxItem(null)}
+            className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-4"
+            style={{ paddingBottom: "max(1rem, env(safe-area-inset-bottom))" }}
+          >
+            <img
+              src={lightboxItem.previewUrl}
+              alt={lightboxItem.name || "Ảnh bài làm"}
+              onClick={(e) => e.stopPropagation()}
+              style={{ transform: `rotate(${lightboxRotation}deg)` }}
+              className="max-h-full max-w-full rounded-lg object-contain transition-transform duration-200 ease-out"
+            />
+          </div>
+        </div>
+      )}
 
       {/* Submit Confirmation Modal */}
       {showConfirm && (

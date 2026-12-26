@@ -25,11 +25,15 @@ html.dark {
   background: #070b14 !important;
 }
 
-/* Assessments own the viewport; scenic page themes and doodles must not bleed through. */
+/* Assessments own the viewport; scenic page themes and doodles must not bleed through,
+   while native document scrolling stays unlocked for reliable mobile touch & keyboard behavior. */
 html.assessment-mode,
 html.assessment-mode body {
-  overflow: hidden;
+  overflow-x: clip;
+  overflow-y: auto;
+  min-height: 100dvh;
   background: #f8fafc !important;
+  -webkit-overflow-scrolling: touch;
 }
 
 html.assessment-mode.dark,
@@ -38,10 +42,9 @@ html.assessment-mode.dark body {
 }
 
 .assessment-shell {
-  position: fixed;
-  inset: 0;
-  height: 100dvh;
-  overflow: auto;
+  position: relative;
+  min-height: 100dvh;
+  width: 100%;
   isolation: isolate;
   background: #f8fafc;
 }
