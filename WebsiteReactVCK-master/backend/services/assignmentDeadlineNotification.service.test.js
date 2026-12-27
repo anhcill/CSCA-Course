@@ -242,7 +242,7 @@ test("sendHomeworkAssignedEmail runs in sandbox mode when BREVO_API_KEY is unset
       durationMinutes: 30,
       attemptLimit: 2,
       passingScore: 60,
-      actionUrl: "https://www.molycourse.online/lms/quiz/99",
+      actionUrl: "https://www.molycourse.com/lms/quiz/99",
     });
     assert.equal(res.success, true);
     assert.equal(res.mock, true);
@@ -271,7 +271,7 @@ test("sendHomeworkDueReminderEmail renders a gentle test reminder with a direct 
       classTitle: "Tiếng Trung xã hội",
       courseTitle: "CSCA tháng 10",
       sessionTitle: "Buổi 1",
-      actionUrl: "https://www.molycourse.online/lms/quiz/24",
+      actionUrl: "https://www.molycourse.com/lms/quiz/24",
       isTest: true,
     });
 
@@ -280,7 +280,7 @@ test("sendHomeworkDueReminderEmail renders a gentle test reminder with a direct 
     assert.match(payload.htmlContent, /Moly nhắc nhẹ/);
     assert.match(payload.htmlContent, /Hệ thống chưa ghi nhận bài nộp/);
     assert.match(payload.htmlContent, /Quiz Buổi 1/);
-    assert.match(payload.htmlContent, /https:\/\/www\.molycourse\.online\/lms\/quiz\/24/);
+    assert.match(payload.htmlContent, /https:\/\/www\.molycourse\.com\/lms\/quiz\/24/);
   } finally {
     if (previousKey === undefined) delete process.env.BREVO_API_KEY;
     else process.env.BREVO_API_KEY = previousKey;

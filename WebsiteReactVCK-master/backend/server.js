@@ -89,13 +89,19 @@ app.use("/sso/callback", (_req, res, next) => {
   next();
 });
 
-// Keep the root domain on the same canonical host as the sitemap and page metadata.
+// Keep the root domain and legacy .online domain on the same canonical host as the sitemap and page metadata.
 app.use((req, res, next) => {
   const host = req.get("host")?.toLowerCase().replace(/:\d+$/, "");
-  if (host !== "molycourse.online") return next();
+  if (
+    host !== "molycourse.com" &&
+    host !== "molycourse.online" &&
+    host !== "www.molycourse.online"
+  ) {
+    return next();
+  }
 
   const status = req.method === "GET" || req.method === "HEAD" ? 301 : 308;
-  return res.redirect(status, `https://www.molycourse.online${req.originalUrl}`);
+  return res.redirect(status, `https://www.molycourse.com${req.originalUrl}`);
 });
 
 app.use(cors({

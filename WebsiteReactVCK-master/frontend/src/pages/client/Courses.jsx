@@ -47,13 +47,13 @@ const COURSES_STRUCTURED_DATA = {
           "@type": "ListItem",
           "position": 1,
           "name": "Trang chủ",
-          "item": "https://www.molycourse.online/"
+          "item": "https://www.molycourse.com/"
         },
         {
           "@type": "ListItem",
           "position": 2,
           "name": "Khóa học",
-          "item": "https://www.molycourse.online/courses"
+          "item": "https://www.molycourse.com/courses"
         }
       ]
     },
@@ -70,7 +70,7 @@ const COURSES_STRUCTURED_DATA = {
           "provider": {
             "@type": "Organization",
             "name": "Moly Course",
-            "sameAs": "https://www.molycourse.online"
+            "sameAs": "https://www.molycourse.com"
           }
         },
         {
@@ -81,7 +81,7 @@ const COURSES_STRUCTURED_DATA = {
           "provider": {
             "@type": "Organization",
             "name": "Moly Course",
-            "sameAs": "https://www.molycourse.online"
+            "sameAs": "https://www.molycourse.com"
           }
         },
         {
@@ -92,7 +92,7 @@ const COURSES_STRUCTURED_DATA = {
           "provider": {
             "@type": "Organization",
             "name": "Moly Course",
-            "sameAs": "https://www.molycourse.online"
+            "sameAs": "https://www.molycourse.com"
           }
         },
         {
@@ -103,7 +103,7 @@ const COURSES_STRUCTURED_DATA = {
           "provider": {
             "@type": "Organization",
             "name": "Moly Course",
-            "sameAs": "https://www.molycourse.online"
+            "sameAs": "https://www.molycourse.com"
           }
         }
       ]
@@ -501,7 +501,7 @@ const Courses = () => {
         title={t('coursesMetaTitle')}
         description={t('coursesMetaDescription')}
         keywords={t('coursesMetaKeywords')}
-        url="https://www.molycourse.online/courses"
+        url="https://www.molycourse.com/courses"
         structuredData={COURSES_STRUCTURED_DATA}
       />
 

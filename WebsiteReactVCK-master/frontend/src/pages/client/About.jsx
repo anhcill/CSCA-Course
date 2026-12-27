@@ -31,26 +31,26 @@ const ABOUT_STRUCTURED_DATA = {
           "@type": "ListItem",
           "position": 1,
           "name": "Trang chủ",
-          "item": "https://www.molycourse.online/"
+          "item": "https://www.molycourse.com/"
         },
         {
           "@type": "ListItem",
           "position": 2,
           "name": "Về chúng tôi",
-          "item": "https://www.molycourse.online/about"
+          "item": "https://www.molycourse.com/about"
         }
       ]
     },
     {
       "@type": "AboutPage",
-      "@id": "https://www.molycourse.online/about#webpage",
-      "url": "https://www.molycourse.online/about",
+      "@id": "https://www.molycourse.com/about#webpage",
+      "url": "https://www.molycourse.com/about",
       "name": "Giới thiệu về Moly Course",
       "description": "Moly Course là nền tảng học tập & luyện thi trực tuyến chuyên sâu chuẩn đầu vào CSCA, tiếng Trung HSK, HSKK và kế hoạch du học Trung Quốc.",
       "mainEntity": {
         "@type": "EducationalOrganization",
         "name": "Moly Course",
-        "url": "https://www.molycourse.online"
+        "url": "https://www.molycourse.com"
       }
     }
   ]
@@ -63,7 +63,7 @@ export default function About() {
         title="Giới Thiệu Moly Course — Nền Tảng Luyện Thi CSCA & Tiếng Trung"
         description="Tìm hiểu về Moly Course: Sứ mệnh xây dựng lộ trình học tiếng Trung HSK, HSKK, luyện thi chuẩn đầu vào CSCA bài bản và chuẩn bị hồ sơ du học Trung Quốc."
         keywords="Moly Course, về chúng tôi, luyện thi CSCA, học tiếng Trung, HSK, HSKK, du học Trung Quốc"
-        url="https://www.molycourse.online/about"
+        url="https://www.molycourse.com/about"
         structuredData={ABOUT_STRUCTURED_DATA}
       />
       <div className="mx-auto max-w-6xl px-4 sm:px-6">

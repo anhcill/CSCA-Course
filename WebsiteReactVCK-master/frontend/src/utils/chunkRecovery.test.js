@@ -17,7 +17,7 @@ const createMemoryStorage = () => {
 
 test("isChunkLoadError identifies browser dynamic import and Vite preload failures", () => {
   assert.equal(
-    isChunkLoadError(new TypeError("Failed to fetch dynamically imported module: https://www.molycourse.online/assets/Quiz-123.js")),
+    isChunkLoadError(new TypeError("Failed to fetch dynamically imported module: https://www.molycourse.com/assets/Quiz-123.js")),
     true,
   );
   assert.equal(

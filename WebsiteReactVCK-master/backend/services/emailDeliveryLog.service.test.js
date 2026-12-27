@@ -32,10 +32,10 @@ const loadDatabase = async () => {
 
 test("getEffectiveFrontendUrl strips trailing slashes and picks first origin from comma-separated list", () => {
   assert.equal(
-    getEffectiveFrontendUrl("https://www.molycourse.online/, https://admin.molycourse.online"),
-    "https://www.molycourse.online",
+    getEffectiveFrontendUrl("https://www.molycourse.com/, https://admin.molycourse.com"),
+    "https://www.molycourse.com",
   );
-  assert.equal(getEffectiveFrontendUrl("https://www.molycourse.online///"), "https://www.molycourse.online");
+  assert.equal(getEffectiveFrontendUrl("https://www.molycourse.com///"), "https://www.molycourse.com");
 });
 
 test("isRealDeliverySuccess rejects mock responses in production mode", () => {
@@ -72,7 +72,7 @@ test("sendNotificationEmail escapes HTML math symbols (<, >) in plain message an
         username: "<b>Học viên</b>",
         title: "Chấm điểm <Toán>",
         message: "Lưu ý bất đẳng thức x < 5 và y > 3 nhé!",
-        actionUrl: "https://www.molycourse.online/lms/quiz/1",
+        actionUrl: "https://www.molycourse.com/lms/quiz/1",
       },
       { db: null },
     );

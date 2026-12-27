@@ -20,7 +20,7 @@ export const fromBase64Url = (str) => Buffer.from(String(str || ""), "base64url"
 
 /**
  * Resolves the WebAuthn Relying Party ID (rpId) and expected origin from the incoming HTTP request.
- * Uses apex domain 'molycourse.online' for both 'molycourse.online' and 'www.molycourse.online'
+ * Uses apex domain 'molycourse.com' for both 'molycourse.com' and 'www.molycourse.com'
  * so a Face ID / Touch ID credential works seamlessly across both hostnames.
  */
 export const resolveWebAuthnContext = (req) => {
@@ -49,7 +49,9 @@ export const resolveWebAuthnContext = (req) => {
   }
 
   let rpId = hostname;
-  if (hostname === "molycourse.online" || hostname.endsWith(".molycourse.online")) {
+  if (hostname === "molycourse.com" || hostname.endsWith(".molycourse.com")) {
+    rpId = "molycourse.com";
+  } else if (hostname === "molycourse.online" || hostname.endsWith(".molycourse.online")) {
     rpId = "molycourse.online";
   }
 

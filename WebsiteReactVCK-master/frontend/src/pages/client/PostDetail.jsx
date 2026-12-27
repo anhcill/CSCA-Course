@@ -437,7 +437,7 @@ export default function PostDetail() {
         description={article.excerpt}
         keywords={`MOLY COURSE 2026, ${article.tags.join(', ')}`}
         type="article"
-        url={`https://www.molycourse.online/post/${article.id}`}
+        url={`https://www.molycourse.com/post/${article.id}`}
       />
       <div className="mx-auto max-w-4xl px-4 sm:px-6">
         <Link

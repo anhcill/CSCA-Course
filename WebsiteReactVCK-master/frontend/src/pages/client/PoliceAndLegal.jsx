@@ -77,13 +77,13 @@ const LEGAL_STRUCTURED_DATA = {
       "@type": "ListItem",
       "position": 1,
       "name": "Trang chủ",
-      "item": "https://www.molycourse.online/"
+      "item": "https://www.molycourse.com/"
     },
     {
       "@type": "ListItem",
       "position": 2,
       "name": "Chính sách & Pháp lý",
-      "item": "https://www.molycourse.online/policy-and-legal"
+      "item": "https://www.molycourse.com/policy-and-legal"
     }
   ]
 };
@@ -95,7 +95,7 @@ export default function PoliceAndLegal() {
         title="Chính Sách & Điều Khoản Sử Dụng | Moly Course"
         description="Quy định điều khoản sử dụng, chính sách bảo mật thông tin học viên, quyền sở hữu trí tuệ và thông tin liên hệ chính thức của Moly Course."
         keywords="Moly Course, chính sách bảo mật, điều khoản sử dụng, bản quyền khóa học"
-        url="https://www.molycourse.online/policy-and-legal"
+        url="https://www.molycourse.com/policy-and-legal"
         structuredData={LEGAL_STRUCTURED_DATA}
       />
       <div className="mx-auto max-w-5xl px-4 sm:px-6">

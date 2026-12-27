@@ -249,7 +249,7 @@ const DetailCourse = () => {
         title={course?.nameCourse ? `${course.nameCourse} | Moly Course` : (t("courseDetailMetaTitle") || "Chi Tiết Khóa Học - Moly Course")}
         description={course?.description || t("courseDetailMetaDescription")}
         keywords={t("courseDetailMetaKeywords")}
-        url={`https://www.molycourse.online/detail-course/${id}`}
+        url={`https://www.molycourse.com/detail-course/${id}`}
         structuredData={course ? {
           "@context": "https://schema.org",
           "@graph": [
@@ -260,19 +260,19 @@ const DetailCourse = () => {
                   "@type": "ListItem",
                   "position": 1,
                   "name": "Trang chủ",
-                  "item": "https://www.molycourse.online/"
+                  "item": "https://www.molycourse.com/"
                 },
                 {
                   "@type": "ListItem",
                   "position": 2,
                   "name": "Khóa học",
-                  "item": "https://www.molycourse.online/courses"
+                  "item": "https://www.molycourse.com/courses"
                 },
                 {
                   "@type": "ListItem",
                   "position": 3,
                   "name": course.nameCourse || "Chi tiết khóa học",
-                  "item": `https://www.molycourse.online/detail-course/${id}`
+                  "item": `https://www.molycourse.com/detail-course/${id}`
                 }
               ]
             },
@@ -283,7 +283,7 @@ const DetailCourse = () => {
               "provider": {
                 "@type": "Organization",
                 "name": "Moly Course",
-                "sameAs": "https://www.molycourse.online"
+                "sameAs": "https://www.molycourse.com"
               }
             }
           ]

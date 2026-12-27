@@ -805,7 +805,7 @@ export default function VideoCourseWorkspacePage() {
                   courseId={course?.id}
                   liveClassId={sourceClass?.id}
                   initialProgress={activeUnit?.watchProgress}
-                  userEmail={authUser?.email || authUser?.username || "student@molycourse.online"}
+                  userEmail={authUser?.email || authUser?.username || "student@molycourse.com"}
                   prevUnit={prevUnit}
                   nextUnit={nextUnit}
                   seekRequest={seekRequest}

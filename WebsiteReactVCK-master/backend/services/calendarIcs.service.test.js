@@ -5,7 +5,7 @@ import { buildClassCalendarIcs, buildGoogleCalendarUrl, escapeIcsText } from "./
 test("ICS export escapes text and does not include a meeting secret", () => {
   const ics = buildClassCalendarIcs({
     classTitle: "Lớp HSK, 4",
-    calendarUrlBase: "https://www.molycourse.online/lms/courses/2/classes/3",
+    calendarUrlBase: "https://www.molycourse.com/lms/courses/2/classes/3",
     sessions: [{ id: 8, title: "Buổi; 1, ôn tập", start_time: "2026-10-01T12:00:00.000Z", end_time: "2026-10-01T13:30:00.000Z", status: "scheduled" }],
   });
   assert.match(ics, /BEGIN:VCALENDAR/);

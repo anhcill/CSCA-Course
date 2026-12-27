@@ -730,7 +730,7 @@ const Home = () => {
         title={t('homeMetaTitle')}
         description={t('homeMetaDescription')}
         keywords={t('homeMetaKeywords')}
-        url="https://www.molycourse.online/"
+        url="https://www.molycourse.com/"
         structuredData={FAQ_SCHEMA}
       />
       <HeroBanner />

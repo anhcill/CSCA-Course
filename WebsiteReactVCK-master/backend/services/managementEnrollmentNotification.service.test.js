@@ -11,7 +11,7 @@ test("approved Record enrollment emails the student with the video course link",
   const sent = [];
   const result = await notifyApprovedManagementEnrollment({
     membershipId: 42,
-    frontendUrl: "https://www.molycourse.online/",
+    frontendUrl: "https://www.molycourse.com/",
     db: {
       query: async (sql, params) => {
         assert.deepEqual(params, [42]);
@@ -48,7 +48,7 @@ test("approved Record enrollment emails the student with the video course link",
     className: "Toán CSCA - Lớp 01",
     courseName: "Toán CSCA",
     instructorName: "Giảng viên Nguyễn Minh Đức",
-    classUrl: "https://www.molycourse.online/video-courses/record-class-source",
+    classUrl: "https://www.molycourse.com/video-courses/record-class-source",
     learningMode: "recording",
   }]);
 });
@@ -57,7 +57,7 @@ test("approved Live enrollment keeps the Live LMS class link", async () => {
   const sent = [];
   await notifyApprovedManagementEnrollment({
     membershipId: 43,
-    frontendUrl: "https://www.molycourse.online/",
+    frontendUrl: "https://www.molycourse.com/",
     db: { query: async () => ({ rows: [{
       id: 43,
       status: "active",
@@ -75,7 +75,7 @@ test("approved Live enrollment keeps the Live LMS class link", async () => {
     emailSender: async (payload) => { sent.push(payload); return { success: true }; },
   });
 
-  assert.equal(sent[0].classUrl, "https://www.molycourse.online/lms/courses/2/classes/6");
+  assert.equal(sent[0].classUrl, "https://www.molycourse.com/lms/courses/2/classes/6");
   assert.equal(sent[0].learningMode, "live");
 });
 
@@ -83,7 +83,7 @@ test("Record enrollment never falls back to a Live LMS link when its offering is
   const sent = [];
   await notifyApprovedManagementEnrollment({
     membershipId: 44,
-    frontendUrl: "https://www.molycourse.online",
+    frontendUrl: "https://www.molycourse.com",
     db: { query: async () => ({ rows: [{
       id: 44,
       status: "active",
@@ -99,7 +99,7 @@ test("Record enrollment never falls back to a Live LMS link when its offering is
     emailSender: async (payload) => { sent.push(payload); return { success: true }; },
   });
 
-  assert.equal(sent[0].classUrl, "https://www.molycourse.online/courses");
+  assert.equal(sent[0].classUrl, "https://www.molycourse.com/courses");
   assert.doesNotMatch(sent[0].classUrl, /\/lms\/courses/);
 });
 
@@ -149,7 +149,7 @@ test("class enrollment approval email supports Brevo sandbox mode", async () => 
       className: "Toán CSCA - Lớp 01",
       courseName: "Toán CSCA",
       instructorName: "Giảng viên A",
-      classUrl: "https://www.molycourse.online/video-courses/record-class-source",
+      classUrl: "https://www.molycourse.com/video-courses/record-class-source",
       learningMode: "recording",
     });
     assert.equal(result.success, true);
@@ -161,7 +161,7 @@ test("class enrollment approval email supports Brevo sandbox mode", async () => 
       className: "Khóa Record Toán CSCA",
       courseName: "Khóa Record Toán CSCA",
       instructorName: "Giảng viên B",
-      classUrl: "https://www.molycourse.online/video-courses/profile-88",
+      classUrl: "https://www.molycourse.com/video-courses/profile-88",
       learningMode: "recording",
       isIndependentRecord: true,
       grantSource: "moly_purchase",
@@ -185,7 +185,7 @@ test("approved INDEPENDENT Record enrollment passes isIndependentRecord and filt
   const sent = [];
   const result = await notifyApprovedManagementEnrollment({
     membershipId: 99,
-    frontendUrl: "https://www.molycourse.online/",
+    frontendUrl: "https://www.molycourse.com/",
     db: {
       query: async (sql) => {
         assert.match(sql, /vcp\.deleted_at IS NULL/);
@@ -217,7 +217,7 @@ test("approved INDEPENDENT Record enrollment passes isIndependentRecord and filt
 
   assert.equal(result.sent, true);
   assert.equal(sent[0].isIndependentRecord, true);
-  assert.equal(sent[0].classUrl, "https://www.molycourse.online/video-courses/profile-77");
+  assert.equal(sent[0].classUrl, "https://www.molycourse.com/video-courses/profile-77");
 });
 
 test("notifyCourseAccessGranted emails learner when granted access to standalone INDEPENDENT Record course", async () => {
@@ -227,7 +227,7 @@ test("notifyCourseAccessGranted emails learner when granted access to standalone
     courseId: 22,
     videoCourseProfileId: 88,
     grantSource: "moly_purchase",
-    frontendUrl: "https://www.molycourse.online/",
+    frontendUrl: "https://www.molycourse.com/",
     db: {
       query: async (sql) => {
         if (sql.includes("FROM users u")) {
@@ -284,7 +284,7 @@ test("notifyCourseAccessGranted emails learner when granted access to standalone
     className: "Khóa Record Toán CSCA",
     courseName: "Khóa Record Toán CSCA",
     instructorName: "Thầy Đức",
-    classUrl: "https://www.molycourse.online/video-courses/profile-88",
+    classUrl: "https://www.molycourse.com/video-courses/profile-88",
     learningMode: "recording",
     isIndependentRecord: true,
     grantSource: "moly_purchase",
@@ -362,7 +362,7 @@ test("notifyCourseAccessGranted sends Live class link when admin adds learner di
     liveClassId: 33,
     learningMode: "live",
     grantSource: "admin_direct",
-    frontendUrl: "https://www.molycourse.online",
+    frontendUrl: "https://www.molycourse.com",
     db: {
       query: async (sql) => {
         if (sql.includes("FROM users u")) {
@@ -408,7 +408,7 @@ test("notifyCourseAccessGranted sends Live class link when admin adds learner di
 
   assert.equal(result.sent, true);
   assert.equal(result.kind, "live_class");
-  assert.equal(sent[0].classUrl, "https://www.molycourse.online/lms/courses/10/classes/33");
+  assert.equal(sent[0].classUrl, "https://www.molycourse.com/lms/courses/10/classes/33");
   assert.equal(sent[0].grantSource, "admin_direct");
 });
 

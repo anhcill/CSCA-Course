@@ -321,7 +321,7 @@ export default function Post() {
         title="Cộng Đồng Học Tập & Trao Đổi Kiến Thức CSCA | Moly Course"
         description="Mạng xã hội học tập thu nhỏ dành cho học viên và giảng viên CSCA & Tiếng Trung: hỏi đáp bài tập, trao đổi giải đề, tìm bạn học nhóm và chia sẻ tài liệu."
         keywords="Cộng đồng CSCA, hỏi đáp toán CSCA, nhóm học tập, tài liệu luyện thi CSCA, Moly Course"
-        url="https://www.molycourse.online/post"
+        url="https://www.molycourse.com/post"
       />
 
       <div

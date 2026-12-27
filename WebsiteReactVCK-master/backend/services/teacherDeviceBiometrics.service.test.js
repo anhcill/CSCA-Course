@@ -18,12 +18,12 @@ const buildAuthData = ({ rpId, flags = 0x05, signCount = 1 }) => {
   return Buffer.concat([rpIdHash, flagBuf, countBuf]);
 };
 
-test("resolveWebAuthnContext normalizes www.molycourse.online and molycourse.online to shared rpId", () => {
-  const a = resolveWebAuthnContext({ headers: { origin: "https://www.molycourse.online" } });
-  const b = resolveWebAuthnContext({ headers: { origin: "https://molycourse.online" } });
-  assert.equal(a.rpId, "molycourse.online");
-  assert.equal(b.rpId, "molycourse.online");
-  assert.equal(a.expectedOrigin, "https://www.molycourse.online");
+test("resolveWebAuthnContext normalizes www.molycourse.com and molycourse.com to shared rpId", () => {
+  const a = resolveWebAuthnContext({ headers: { origin: "https://www.molycourse.com" } });
+  const b = resolveWebAuthnContext({ headers: { origin: "https://molycourse.com" } });
+  assert.equal(a.rpId, "molycourse.com");
+  assert.equal(b.rpId, "molycourse.com");
+  assert.equal(a.expectedOrigin, "https://www.molycourse.com");
 });
 
 test("Full WebAuthn ECDSA P-256 registration & verification round-trip succeeds and rejects tampered signatures or missing UV", async () => {
@@ -79,17 +79,17 @@ test("Full WebAuthn ECDSA P-256 registration & verification round-trip succeeds 
     teacherId: 42,
     username: "gv_an",
     fullName: "Cô An",
-    rpId: "molycourse.online",
-    expectedOrigin: "https://molycourse.online",
+    rpId: "molycourse.com",
+    expectedOrigin: "https://molycourse.com",
     db: mockDb,
   });
 
   const regClientData = Buffer.from(JSON.stringify({
     type: "webauthn.create",
     challenge: regBegin.publicKey.challenge,
-    origin: "https://molycourse.online",
+    origin: "https://molycourse.com",
   }));
-  const regAuthData = buildAuthData({ rpId: "molycourse.online", flags: 0x45, signCount: 0 });
+  const regAuthData = buildAuthData({ rpId: "molycourse.com", flags: 0x45, signCount: 0 });
 
   const saved = await completeTeacherBiometricRegistration({
     teacherId: 42,
@@ -112,17 +112,17 @@ test("Full WebAuthn ECDSA P-256 registration & verification round-trip succeeds 
     purpose: "attendance",
     sessionId: 99,
     type: "check_in",
-    rpId: "molycourse.online",
-    expectedOrigin: "https://molycourse.online",
+    rpId: "molycourse.com",
+    expectedOrigin: "https://molycourse.com",
     db: mockDb,
   });
 
   const assertClientData = Buffer.from(JSON.stringify({
     type: "webauthn.get",
     challenge: assertBegin.publicKey.challenge,
-    origin: "https://molycourse.online",
+    origin: "https://molycourse.com",
   }));
-  const assertAuthData = buildAuthData({ rpId: "molycourse.online", flags: 0x05, signCount: 2 });
+  const assertAuthData = buildAuthData({ rpId: "molycourse.com", flags: 0x05, signCount: 2 });
   const clientHash = crypto.createHash("sha256").update(assertClientData).digest();
   const sig = crypto.sign("sha256", Buffer.concat([assertAuthData, clientHash]), privateKey);
 
@@ -144,7 +144,7 @@ test("Full WebAuthn ECDSA P-256 registration & verification round-trip succeeds 
   assert.equal(verified.signCount, 2);
 
   // 3. Reject when UV flag (Face ID / Fingerprint) is missing (flags = 0x01 only UP)
-  const noUvAuthData = buildAuthData({ rpId: "molycourse.online", flags: 0x01, signCount: 3 });
+  const noUvAuthData = buildAuthData({ rpId: "molycourse.com", flags: 0x01, signCount: 3 });
   const noUvSig = crypto.sign("sha256", Buffer.concat([noUvAuthData, clientHash]), privateKey);
   await assert.rejects(
     () => verifyTeacherBiometricAssertion({
@@ -174,7 +174,7 @@ test("Full WebAuthn ECDSA P-256 registration & verification round-trip succeeds 
       challengeToken: assertBegin.challengeToken,
       credentialId: credId,
       clientDataJSON: toBase64Url(assertClientData),
-      authenticatorData: toBase64Url(buildAuthData({ rpId: "molycourse.online", flags: 0x05, signCount: 4 })),
+      authenticatorData: toBase64Url(buildAuthData({ rpId: "molycourse.com", flags: 0x05, signCount: 4 })),
       signature: toBase64Url(badSig),
       db: mockDb,
     }),

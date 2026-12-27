@@ -10,7 +10,7 @@ try {
   console.warn('[SEO Prerender] Could not load molyArticles.js:', err.message);
 }
 
-const BASE_URL = 'https://www.molycourse.online';
+const BASE_URL = 'https://www.molycourse.com';
 const DEFAULT_IMAGE = `${BASE_URL}/og-image.png`;
 const DEFAULT_TITLE = 'Moly Course — Hệ thống Khóa học & Luyện thi Trực tuyến';
 const DEFAULT_DESCRIPTION = 'Moly Course — Nền tảng học tập & luyện thi trực tuyến chất lượng cao: chuyên sâu chuẩn đầu vào CSCA, tiếng Trung HSK, HSKK, hệ thống LMS làm bài tập & thi thử 24/7.';
